@@ -1,0 +1,788 @@
+#include "world.hpp"
+
+namespace wz {
+
+static constexpr int kMaxRewindTicks = 15; // 250 ms of lag compensation at most
+static constexpr float kChest = 0.35f;     // extra reach added to a wizard's radius for hit tests
+
+static float approach(float v, float dt) { return std::max(0.f, v - dt); }
+
+World::World(const GameData& g, const Arena& a, u32 seed) : gd(g), arena(a), m_rng(seed) {}
+
+u8 World::addActor(u8 team, bool dummy, u8 slot) {
+    // Players use the first slots, dummies the rest.
+    int from = dummy ? kMaxPlayers : 0, to = dummy ? kMaxActors : kMaxPlayers;
+    if (slot != kNoActor) {
+        from = slot;
+        to = std::min(to, slot + 1);
+    }
+    for (int i = from; i < to; ++i)
+        if (!actors[i].used) {
+            actors[i] = {};
+            actors[i].used = true;
+            actors[i].dummy = dummy;
+            actors[i].team = team;
+            return u8(i);
+        }
+    return kNoActor;
+}
+
+void World::removeActor(u8 id) {
+    if (id >= kMaxActors) return;
+    actors[id] = {};
+    std::erase_if(projectiles, [&](auto& p) { return p.owner == id; });
+    std::erase_if(structures, [&](auto& s) { return s.owner == id; });
+    std::erase_if(storms, [&](auto& s) { return s.owner == id; });
+    std::erase_if(meteors, [&](auto& s) { return s.owner == id; });
+    for (Actor& a : actors) {
+        if (a.lastHitBy == id) a.lastHitBy = kNoActor;
+        if (a.burnSource == id) a.burnSource = kNoActor;
+    }
+}
+
+void World::spawn(u8 id, const Spawn& at) {
+    Actor& a = actors[id];
+    u32 seq = a.core.castSeq;
+    a.core = {};
+    a.core.castSeq = seq;
+    a.core.pos = at.pos;
+    a.core.facing = at.facing;
+    a.core.alive = true;
+    a.core.castHeld = true; // a button that is still down from before does not count as a new press
+    a.health = a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health;
+    a.ward = a.wardTime = a.resistTime = a.regen = a.regenTime = a.wet = a.burn = a.freezeImmune = 0;
+    a.resistMask = 0;
+    a.lastHitBy = a.burnSource = kNoActor;
+    a.lastHitAge = a.sinceHit = 1000;
+    a.protect = a.dummy ? 0 : gd.wizard.spawnProtection;
+    a.deadTime = a.shownDamage = a.shownHeal = 0;
+    a.sustained = {};
+    a.history.fill(at.pos);
+    emit(EventType::Respawn, id, at.pos);
+}
+
+void World::clearSpells() {
+    projectiles.clear();
+    structures.clear();
+    storms.clear();
+    meteors.clear();
+}
+
+GameEvent& World::emit(EventType t, u8 actor, vec2 pos) {
+    GameEvent e;
+    e.type = t;
+    e.tick = tick;
+    e.actor = actor;
+    e.pos = pos;
+    return events.emplace_back(e);
+}
+
+std::vector<Obb> World::solidWalls() const {
+    std::vector<Obb> v;
+    for (const Structure& s : structures)
+        if (s.solid()) v.push_back(s.box);
+    return v;
+}
+
+World::Payload World::payload(const ElementSet& s) const {
+    Payload p;
+    for (int i = 0; i < kElementCount; ++i) p.mag[i] = gd.stack(s.count(Element(i)));
+    return p;
+}
+
+float World::payloadDamage(const Payload& p) const {
+    float d = 0;
+    for (int i = 0; i < kElementCount; ++i) d += gd.elements[i].damage * p.mag[i];
+    return d;
+}
+
+// ---------------------------------------------------------------- damage and statuses
+
+void World::kill(u8 victim, u8 killer, u8 flags) {
+    Actor& a = actors[victim];
+    // A wizard who dies to their own spell (or the storm) still gives credit to whoever hurt them last.
+    if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, m_reflected = a.lastHitReflected;
+    a.health = 0;
+    a.core.alive = false;
+    a.core.cast = CastState::None;
+    a.core.queue.clear();
+    a.core.spell.clear();
+    a.core.castWant = 0;
+    a.core.laterCount = 0;
+    a.core.vel = {};
+    a.core.haste = a.core.chill = a.core.freeze = 0;
+    a.wet = a.burn = a.ward = a.resistTime = a.regen = a.regenTime = 0;
+    a.resistMask = 0;
+    a.deadTime = 0;
+    GameEvent& e = emit(EventType::Death, victim, a.core.pos);
+    e.other = killer;
+    e.flags = u8(flags | (m_reflected ? DeathReflected : 0));
+    deaths.push_back({victim, killer, m_reflected});
+}
+
+// Tells the clients how a hit felt. Never changes the outcome.
+void World::emitHit(u8 id, u8 attacker, float amount, vec2 dir, float push, const ElementSet& elems, u8 flags) {
+    const Actor& a = actors[id];
+    GameEvent& e = emit(EventType::Hit, id, a.core.pos);
+    e.other = attacker;
+    e.value = u16(std::min(amount * 10, 60000.f));
+    e.pos2 = dir;
+    e.a = push;
+    e.elems = elems;
+    e.flags = flags;
+}
+
+// Sends the damage number collected so far.
+void World::flushDamage(u8 id) {
+    Actor& a = actors[id];
+    if (a.shownDamage < 0.5f) return;
+    GameEvent& e = emit(EventType::Damage, id, a.core.pos);
+    e.other = a.lastHitBy;
+    e.value = u16(std::min(a.shownDamage * 10, 60000.f));
+    a.shownDamage = 0;
+}
+
+void World::damage(u8 id, u8 attacker, float amount) {
+    Actor& a = actors[id];
+    if (!a.used || !a.core.alive || amount <= 0 || a.protect > 0 || friendlyPhase) return;
+    if (attacker != kNoActor && attacker != id) {
+        a.lastHitBy = attacker;
+        a.lastHitReflected = m_reflected;
+        a.lastHitAge = 0;
+    }
+    a.sinceHit = 0;
+    float soaked = std::min(a.ward, amount);
+    a.ward -= soaked;
+    a.health -= amount - soaked;
+    a.shownDamage += amount;
+    if (a.health <= 0) {
+        GameEvent& e = emit(EventType::Damage, id, a.core.pos);
+        e.other = attacker;
+        e.value = u16(std::min(a.shownDamage * 10, 60000.f));
+        a.shownDamage = 0;
+        kill(id, attacker);
+    }
+}
+
+void World::heal(u8 id, float amount) {
+    Actor& a = actors[id];
+    if (!a.core.alive || amount <= 0) return;
+    float max = a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health;
+    float before = a.health;
+    a.health = std::min(max, a.health + amount);
+    a.shownHeal += a.health - before;
+}
+
+// dt = 0 for a single hit, or the tick length for sprays and beams (scale is then per second).
+void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, float knockScale, float dt) {
+    Actor& a = actors[id];
+    if (!a.used || !a.core.alive || a.protect > 0 || friendlyPhase) return;
+    using enum Element;
+    auto mag = [&](Element e) { return p.mag[int(e)]; };
+    auto resist = [&](Element e) { return a.resistMask >> int(e) & 1 ? gd.ward.resistance : 0.f; };
+    auto affects = [&](Element e) { return mag(e) > 0 && resist(e) < 0.5f; };
+    float time = dt > 0 ? dt : 1.f;
+
+    // Statuses first: Fire dries, then Cold may freeze whoever is still Wet.
+    bool wasWet = a.wet > 0;
+    float earth = a.core.freeze > 0 ? gd.frozen.earthMultiplier : 1.f; // rocks crack the ice, even hot ones that melt it
+    if (affects(Fire)) {
+        a.core.freeze = a.core.chill = 0;
+        if (wasWet) a.wet = 0;
+        else {
+            a.burn = gd.burning.duration;
+            a.burnSource = attacker;
+            a.burnReflected = m_reflected;
+        }
+        wasWet = false;
+    }
+    if (affects(Cold) || affects(Ice)) {
+        if (affects(Cold)) a.burn = 0;
+        if (affects(Cold) && wasWet && a.freezeImmune <= 0) {
+            a.core.freeze = gd.frozen.duration;
+            a.freezeImmune = gd.frozen.duration + gd.frozen.immunity;
+            a.wet = 0;
+            emit(EventType::Freeze, id, a.core.pos);
+        } else {
+            a.core.chill = std::max(a.core.chill, affects(Cold) ? gd.chilled.duration : gd.chilled.duration * 0.4f);
+        }
+    }
+    float lightning = wasWet ? gd.wet.lightningMultiplier : 1.f;
+    if (affects(Water)) {
+        a.burn = 0;
+        a.wet = gd.wet.duration;
+    }
+    if (affects(Steam)) a.wet = gd.wet.duration;
+
+    // Knockback
+    float kb = 0, pushed = 0;
+    for (Element e : {Water, Earth}) kb += gd.elements[int(e)].knockback * mag(e) * (1 - resist(e));
+    if (kb > 0 && knockScale > 0) {
+        pushed = kb * knockScale * time;
+        a.core.push += dir * kb * knockScale * time;
+        if (attacker != kNoActor && attacker != id) a.lastHitBy = attacker, a.lastHitReflected = m_reflected, a.lastHitAge = 0; // even if a ward takes the damage
+        float len = glm::length(a.core.push);
+        if (len > gd.wizard.maxKnockback) a.core.push *= gd.wizard.maxKnockback / len;
+    }
+
+    float total = 0, healing = 0;
+    for (int i = 0; i < kElementCount; ++i) {
+        float d = gd.elements[i].damage * p.mag[i] * (1 - resist(Element(i)));
+        if (Element(i) == Lightning) d *= id == attacker ? 0.f : lightning; // your own lightning never hurts you
+        if (Element(i) == Earth) d *= earth;
+        total += d;
+        healing += gd.elements[i].heal * p.mag[i];
+    }
+    heal(id, healing * scale * time);
+    float amount = total * scale * time;
+    if (amount > 0) {
+        ElementSet elems;
+        for (int i = 0; i < kElementCount; ++i)
+            if (p.mag[i] > 0) elems.add(Element(i));
+        bool lethal = a.health - std::max(0.f, amount - a.ward) <= 0, warded = a.ward >= amount;
+        u8 flags = u8((lethal ? HitLethal : 0) | (warded ? HitWarded : 0) | (earth > 1 && mag(Earth) > 0 ? HitCracked : 0));
+        if (dt <= 0) emitHit(id, attacker, amount, dir, pushed, elems, flags);
+        else {
+            auto& s = a.sustained;
+            s.damage += amount;
+            s.dir = dir;
+            s.elems = elems;
+            s.by = attacker;
+            s.warded = s.warded && warded;
+            if (lethal) emitHit(id, attacker, s.damage, dir, pushed, elems, u8(flags | HitSustained));
+        }
+    }
+    damage(id, attacker, amount);
+    if (dt <= 0 && a.core.alive) flushDamage(id); // the number appears together with the impact
+}
+
+// Freezes someone who is not Wet: Frost Nova and Cold mines.
+void World::freeze(u8 id, float duration) {
+    Actor& a = actors[id];
+    if (!a.core.alive || a.protect > 0 || friendlyPhase || a.freezeImmune > gd.frozen.duration || (a.resistMask >> int(Element::Cold) & 1)) return;
+    a.core.freeze = duration;
+    a.freezeImmune = duration + gd.frozen.immunity;
+    emit(EventType::Freeze, id, a.core.pos);
+}
+
+void World::blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner) {
+    for (u8 i = 0; i < kMaxActors; ++i) {
+        const Actor& a = actors[i];
+        if (!a.used || !a.core.alive || (i == owner && !hitOwner)) continue;
+        vec2 d = a.core.pos - pos;
+        float len = glm::length(d);
+        if (len > radius + gd.wizard.radius || !canReach(pos, a.core.pos)) continue;
+        // Full strength near the middle, half at the rim.
+        float falloff = 1.f - 0.5f * glm::clamp((len - gd.wizard.radius) / radius, 0.f, 1.f);
+        hit(i, owner, p, scale * falloff, len > 0.01f ? d / len : vec2(1, 0), knock * falloff);
+    }
+    float dmg = payloadDamage(p) * scale;
+    for (Structure& s : structures)
+        if (distanceTo(s.box, pos) < radius) {
+            if (s.kind == StructureKind::Mine && s.owner == owner) continue; // do not chain through a whole own minefield
+            damageStructure(s, dmg);
+        }
+}
+
+// ---------------------------------------------------------------- queries
+
+vec2 World::seenPos(u8 target, u32 viewTick) const {
+    const Actor& a = actors[target];
+    u32 oldest = tick > u32(kMaxRewindTicks) ? tick - kMaxRewindTicks : 0;
+    u32 t = glm::clamp(viewTick, oldest, tick);
+    return t >= tick ? a.core.pos : a.history[t % a.history.size()];
+}
+
+float World::blockDistance(vec2 from, vec2 dir, float range, int* wall) const {
+    float best = arena.raycast(from, dir, range);
+    if (wall) *wall = -1;
+    for (int i = 0; i < int(structures.size()); ++i) {
+        if (!structures[i].solid()) continue;
+        if (auto t = rayObb(from, dir, best, structures[i].box); t && *t < best) {
+            best = *t;
+            if (wall) *wall = i;
+        }
+    }
+    return best;
+}
+
+bool World::canReach(vec2 a, vec2 b) const { return pathClear(a, b, arena, solidWalls()); }
+
+// ---------------------------------------------------------------- casting
+
+void World::applyInput(u8 id, const InputCmd& in) {
+    Actor& a = actors[id];
+    if (!a.used) return;
+    m_viewTick[id] = in.viewTick;
+    std::vector<Obb> walls = solidWalls();
+    std::vector<vec2> others;
+    for (u8 i = 0; i < kMaxActors; ++i)
+        if (i != id && actors[i].used && actors[i].core.alive) others.push_back(actors[i].core.pos);
+    std::vector<CastEvent> casts;
+    stepCore(a.core, in, {gd, arena, walls, others}, casts);
+    for (const CastEvent& c : casts)
+        if (c.kind != CastKind::Fail) onCast(id, c, in.viewTick);
+}
+
+void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
+    Actor& a = actors[id];
+    a.protect = 0; // casting ends spawn protection
+    GameEvent& e = emit(EventType::Cast, id, c.pos);
+    e.value = u16(c.kind);
+    e.elems = c.spell;
+    e.a = c.facing;
+    e.pos2 = {c.charge, 0};
+    e.castSeq = c.seq;
+
+    switch (c.kind) {
+    case CastKind::Projectile: {
+        auto shots = projectileShots(c, gd);
+        for (size_t i = 0; i < shots.size(); ++i) {
+            const Shot& s = shots[i];
+            projectiles.push_back({m_nextId++, id, s.kind, c.spell, s.pos, s.vel, s.radius, s.life, s.damageScale, c.charge, c.seq, u8(i)});
+        }
+        break;
+    }
+    case CastKind::Lightning: castLightning(id, c, viewTick); break;
+    case CastKind::Structure: castStructure(id, c, false); break;
+    case CastKind::Area: castArea(id, c); break;
+    case CastKind::Self: castSelf(id, c); break;
+    case CastKind::Magick: {
+        GameEvent& m = emit(EventType::MagickCast, id, c.pos);
+        m.pos2 = c.target;
+        m.value = u16(c.magick);
+        if (c.magick == Magick::MeteorStorm) {
+            storms.push_back({id, c.target, gd.meteor.duration, 0});
+        } else if (c.magick == Magick::FrostNova) {
+            blast(c.pos, gd.nova.radius, id, payload(c.spell), gd.nova.damageScale, 0, false);
+            for (u8 i = 0; i < kMaxActors; ++i) {
+                const Actor& t = actors[i];
+                if (i == id || !t.used || glm::length(t.core.pos - c.pos) > gd.nova.radius + gd.wizard.radius || !canReach(c.pos, t.core.pos)) continue;
+                freeze(i, gd.nova.freezeDuration);
+            }
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+void World::castLightning(u8 id, const CastEvent& c, u32 viewTick) {
+    Payload p = payload(c.spell);
+    std::vector<int> index; // solid structures behind the walls of the plan
+    for (int i = 0; i < int(structures.size()); ++i)
+        if (structures[i].solid()) index.push_back(i);
+    std::vector<LightningTarget> targets;
+    for (u8 i = 0; i < kMaxActors; ++i)
+        if (i != id && actors[i].used && actors[i].core.alive) targets.push_back({i, seenPos(i, viewTick)});
+    vec2 dir = dirFromAngle(c.facing);
+    for (const LightningBolt& b : planLightning(c, gd, arena, solidWalls(), targets)) {
+        GameEvent& e = emit(EventType::Bolt, id, b.from);
+        e.other = b.target;
+        e.pos2 = b.to;
+        e.elems = c.spell;
+        e.castSeq = c.seq;
+        vec2 d = b.to - b.from;
+        if (b.target != kNoActor) hit(b.target, id, p, b.scale, glm::length(d) > 0.01f ? glm::normalize(d) : dir, 0.5f);
+        else if (b.wall >= 0) damageStructure(structures[size_t(index[size_t(b.wall)])], payloadDamage(p) * b.scale);
+    }
+    removeDeadStructures();
+}
+
+void World::castStructure(u8 id, const CastEvent& c, bool ring) {
+    StructurePlan plan = planStructure(c.spell, c.pos, c.facing, ring, gd, arena, capture);
+    const auto& d = gd.structure(plan.kind);
+    if (isShield(plan.kind) && !plan.boxes.empty()) std::erase_if(structures, [&](const Structure& s) { return s.owner == id && isShield(s.kind); }); // one at a time
+    for (size_t i = 0; i < plan.boxes.size(); ++i) structures.push_back({m_nextId++, id, plan.kind, plan.spell, plan.boxes[i], d.health, d.duration, 0, c.seq, u8(i)});
+    int own = int(std::count_if(structures.begin(), structures.end(), [&](auto& s) { return s.owner == id; }));
+    for (auto it = structures.begin(); it != structures.end() && own > gd.maxStructures;) {
+        if (it->owner == id) {
+            it = structures.erase(it);
+            --own;
+        } else ++it;
+    }
+}
+
+void World::castArea(u8 id, const CastEvent& c) {
+    GameEvent& e = emit(EventType::Area, id, c.pos);
+    e.elems = c.spell;
+    e.a = gd.area.radius;
+    if (c.spell.has(Element::Shield)) {
+        e.a = gd.structure(shieldStructure(c.spell)).ringRadius;
+        castStructure(id, c, true);
+        return;
+    }
+    blast(c.pos, gd.area.radius, id, payload(c.spell), gd.area.damageScale, 1.0f, false);
+    removeDeadStructures();
+}
+
+void World::castSelf(u8 id, const CastEvent& c) {
+    Actor& a = actors[id];
+    GameEvent& e = emit(EventType::Self, id, c.pos);
+    e.elems = c.spell;
+    Payload p = payload(c.spell);
+    if (!c.spell.has(Element::Shield)) { // everyone close gets a share, friend or enemy
+        e.a = gd.self.burstRadius;
+        blast(c.pos, gd.self.burstRadius, id, p, gd.self.burstScale, gd.self.burstScale / std::max(gd.area.damageScale, 0.01f), false);
+        removeDeadStructures();
+        if (!a.core.alive) return; // a mine went off
+    }
+    float healing = gd.elements[int(Element::Life)].heal * p.mag[int(Element::Life)] * gd.self.healScale;
+    p.mag[int(Element::Life)] = 0;
+
+    if (c.spell.has(Element::Shield)) {
+        ElementSet rest = withoutShield(c.spell);
+        u16 mask = 0;
+        for (int i = 0; i < rest.n; ++i)
+            if (rest.e[i] != Element::Life) mask |= u16(1u << int(rest.e[i]));
+        if (mask) {
+            a.resistMask = mask;
+            a.resistTime = gd.ward.resistanceDuration;
+        }
+        if (rest.has(Element::Life)) { // a heal shield: absorbs nothing, but heals bit by bit
+            a.regen = payload(c.spell).mag[int(Element::Life)] * gd.elements[int(Element::Life)].heal * gd.ward.healPerSecondScale;
+            a.regenTime = gd.ward.healDuration;
+        } else if (!mask) {
+            a.ward = gd.ward.absorb;
+            a.wardTime = gd.ward.duration;
+        }
+        return;
+    }
+    heal(id, healing);
+    if (c.spell.count(Element::Life) < c.spell.n) hit(id, id, p, gd.self.damageScale, dirFromAngle(c.facing), 0);
+}
+
+// Who a reflected beam counts for: the owner of the last barrier it came from, or the caster if that barrier
+// belongs to the victim or to one of their allies.
+u8 World::beamCredit(u8 caster, u8 mirrorOwner, u8 victim) const {
+    if (victim == caster || mirrorOwner == kNoActor || mirrorOwner == victim || !actors[mirrorOwner].used) return caster;
+    if (teams && actors[mirrorOwner].team == actors[victim].team) return caster;
+    return mirrorOwner;
+}
+
+// Beams and sprays, once per world tick while they are held.
+void World::sustain(u8 id) {
+    Actor& a = actors[id];
+    if (!a.core.alive) return;
+    Payload p = payload(a.core.spell);
+    vec2 from = a.core.pos, dir = dirFromAngle(a.core.facing);
+    u32 view = m_viewTick[id];
+
+    if (a.core.cast == CastState::Beam) {
+        Payload onWizards = p; // healing has a scale of its own
+        onWizards.mag[int(Element::Life)] *= gd.beam.healScale / std::max(gd.beam.damageScale, 0.01f);
+        std::vector<BeamWall> walls;
+        std::vector<size_t> index; // structures behind the walls
+        for (size_t i = 0; i < structures.size(); ++i)
+            if (structures[i].stopsBeams()) walls.push_back({structures[i].box, structures[i].kind == StructureKind::Barrier, structures[i].owner}), index.push_back(i);
+        std::vector<BeamTarget> targets;
+        for (u8 i = 0; i < kMaxActors; ++i)
+            if (actors[i].used && actors[i].core.alive) targets.push_back({i, i == id ? from : seenPos(i, view)});
+        for (const BeamLeg& leg : traceBeam(from, dir, id, gd, arena, walls, targets)) {
+            if (leg.wall >= 0) damageStructure(structures[index[size_t(leg.wall)]], payloadDamage(p) * gd.beam.structureScale * kDt);
+            if (leg.target == kNoActor) continue;
+            vec2 d = leg.to - leg.from;
+            float len = glm::length(d);
+            m_reflected = leg.mirrorOwner != kNoActor;
+            hit(leg.target, beamCredit(id, leg.mirrorOwner, leg.target), onWizards, gd.beam.damageScale, len > 0.01f ? d / len : dir, 0.4f, kDt);
+            m_reflected = false;
+        }
+    } else if (a.core.cast == CastState::Spray) {
+        const float range = gd.sprayRange(a.core.spell);
+        for (u8 i = 0; i < kMaxActors; ++i) {
+            if (i == id || !actors[i].used || !actors[i].core.alive) continue;
+            vec2 at = seenPos(i, view), d = at - from;
+            float len = glm::length(d);
+            if (len > range + kChest) continue;
+            float slack = std::asin(std::min(1.f, gd.wizard.radius / std::max(len, 0.01f)));
+            if (len > gd.wizard.radius && std::abs(wrapAngle(angleOf(d) - a.core.facing)) > gd.spray.cone / 2 + slack) continue;
+            if (!canReach(from, at)) continue;
+            hit(i, id, p, gd.spray.damageScale, len > 0.01f ? d / len : dir, gd.spray.knockbackPerSecond, kDt);
+        }
+        int wall;
+        blockDistance(from, dir, range, &wall);
+        if (wall >= 0) damageStructure(structures[wall], payloadDamage(p) * gd.spray.damageScale * kDt);
+    }
+}
+
+// ---------------------------------------------------------------- stepping
+
+void World::damageStructure(Structure& s, float amount) {
+    s.health -= s.kind == StructureKind::StormWall || s.kind == StructureKind::Field ? 0 : amount;
+}
+
+void World::removeDeadStructures() {
+    // Mines that were shot go off, which can set off others.
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t i = 0; i < structures.size(); ++i) {
+            if (structures[i].health > 0) continue;
+            Structure s = structures[i];
+            structures.erase(structures.begin() + long(i));
+            GameEvent& e = emit(s.kind == StructureKind::Mine ? EventType::MineBlast : EventType::StructureBreak, s.owner, s.box.pos);
+            e.elems = s.spell;
+            e.value = u16(s.kind);
+            e.a = s.kind == StructureKind::Mine ? gd.mineType(s.spell).blastRadius : s.box.angle;
+            if (s.kind == StructureKind::Mine) explodeMine(s);
+            again = true;
+            break;
+        }
+    }
+}
+
+// Arcane mines harm everyone. Life mines heal their owner's side and only harm the others.
+void World::explodeMine(const Structure& s) {
+    const auto& type = gd.mineType(s.spell);
+    const vec2 pos = s.box.pos;
+    const bool life = s.spell.has(Element::Life);
+    Payload harm = payload(s.spell), healing;
+    std::swap(harm.mag[int(Element::Life)], healing.mag[int(Element::Life)]);
+    const bool harmful = payloadDamage(harm) * type.damageScale > 0;
+
+    std::vector<std::pair<float, u8>> struck; // by lightning, nearest first
+    for (u8 i = 0; i < kMaxActors; ++i) {
+        const Actor& a = actors[i];
+        if (!a.used || !a.core.alive) continue;
+        vec2 d = a.core.pos - pos;
+        float len = glm::length(d);
+        if (len > type.blastRadius + gd.wizard.radius || !canReach(pos, a.core.pos)) continue;
+        vec2 dir = len > 0.01f ? d / len : vec2(1, 0);
+        float falloff = 1.f - 0.5f * glm::clamp((len - gd.wizard.radius) / type.blastRadius, 0.f, 1.f);
+        if (life && friends(s.owner, i)) hit(i, s.owner, healing, gd.mines.healScale * falloff, dir, 0);
+        else if (type.bolts > 0) {
+            if (i != s.owner) struck.push_back({len, i});
+        } else if (harmful) {
+            hit(i, s.owner, harm, type.damageScale * falloff, dir, type.knockback * falloff);
+            if (type.freeze > 0) freeze(i, type.freeze);
+        }
+    }
+    std::sort(struck.begin(), struck.end());
+    for (size_t k = 0; k < struck.size() && k < size_t(type.bolts); ++k) {
+        u8 i = struck[k].second;
+        vec2 to = actors[i].core.pos;
+        GameEvent& e = emit(EventType::Bolt, s.owner, pos);
+        e.other = i;
+        e.pos2 = to;
+        e.elems = s.spell;
+        hit(i, s.owner, harm, type.damageScale, struck[k].first > 0.01f ? (to - pos) / struck[k].first : vec2(1, 0), 0);
+    }
+    if (type.bolts == 0)
+        for (Structure& o : structures)
+            if (distanceTo(o.box, pos) < type.blastRadius && !(o.kind == StructureKind::Mine && o.owner == s.owner)) // do not chain through a whole own minefield
+                damageStructure(o, payloadDamage(harm) * type.damageScale);
+    if (type.fieldDuration > 0) structures.push_back({m_nextId++, s.owner, StructureKind::Field, s.spell, {pos, 0, vec2(type.fieldRadius)}, 1, type.fieldDuration});
+}
+
+void World::stepProjectiles() {
+    // Nothing in here creates projectiles, so work through a copy of the list and keep the survivors.
+    std::vector<Projectile> flying;
+    flying.swap(projectiles);
+    for (Projectile& p : flying) {
+        float speed = glm::length(p.vel), stepLen = speed * kDt;
+        vec2 dir = p.vel / speed;
+        u8 victim = kNoActor;
+        int wall = -1;
+        float best = stepLen;
+
+        bool stop = arena.hitsTall(p.pos, p.radius * 0.5f);
+        if (stop) best = 0;
+        if (float d = arena.raycast(p.pos, dir, best, p.radius * 0.5f); d < best) { best = d; stop = true; }
+        for (int s = 0; s < int(structures.size()); ++s) {
+            if (!structures[s].solid()) continue;
+            if (auto t = rayObb(p.pos, dir, best, structures[s].box, p.radius)) { best = *t; wall = s; stop = true; }
+        }
+        for (u8 a = 0; a < kMaxActors; ++a) {
+            if (a == p.owner || !actors[a].used || !actors[a].core.alive) continue;
+            if (auto t = rayCircle(p.pos, dir, best, actors[a].core.pos, p.radius + gd.wizard.radius)) { best = *t; victim = a; wall = -1; stop = true; }
+        }
+        p.life -= kDt;
+        if (!stop && p.life > 0) {
+            p.pos += p.vel * kDt;
+            projectiles.push_back(p);
+            continue;
+        }
+
+        p.pos += dir * best;
+        GameEvent& e = emit(EventType::Impact, p.owner, p.pos);
+        e.elems = p.spell;
+        e.castSeq = p.castSeq;
+        e.value = p.index;
+        e.other = victim;
+        e.a = p.kind == ProjectileKind::Rock ? 1.f + p.charge : 0.f;
+        e.pos2 = dir;
+
+        Payload pay = payload(p.spell);
+        if (p.kind == ProjectileKind::Rock) {
+            Payload body, extra = pay;
+            body.mag[int(Element::Earth)] = pay.mag[int(Element::Earth)];
+            extra.mag[int(Element::Earth)] = 0;
+            float knock = p.charge >= gd.rock.heavyCharge ? p.charge : 0.f;
+            if (victim != kNoActor) hit(victim, p.owner, body, p.damageScale, dir, knock);
+            if (wall >= 0) damageStructure(structures[wall], payloadDamage(body) * p.damageScale);
+            bool any = false;
+            for (float m : extra.mag) any = any || m > 0;
+            if (any) blast(p.pos, gd.rock.splashRadius, p.owner, extra, p.damageScale, 0.7f, true);
+        } else {
+            for (int k = 0; k < kElementCount; ++k)
+                if (Element(k) == Element::Ice) pay.mag[k] = 1; // more Ice means more shards, not stronger ones
+                else pay.mag[k] *= gd.shards.extraElementScale;
+            if (victim != kNoActor) hit(victim, p.owner, pay, p.damageScale, dir, 0.3f);
+            if (wall >= 0) damageStructure(structures[wall], payloadDamage(pay) * p.damageScale);
+        }
+        removeDeadStructures();
+    }
+}
+
+void World::stepStructures() {
+    for (Structure& s : structures) {
+        s.age += kDt;
+        s.life -= kDt;
+        if (s.kind == StructureKind::Mine) {
+            const auto& type = gd.mineType(s.spell);
+            if (s.age < type.armTime) continue;
+            const bool life = s.spell.has(Element::Life);
+            for (u8 i = 0; i < kMaxActors; ++i) {
+                const Actor& a = actors[i];
+                if (!a.used || !a.core.alive || glm::length(a.core.pos - s.box.pos) >= type.triggerRadius + gd.wizard.radius * 0.5f) continue;
+                if (life && friends(s.owner, i)) { // waits for someone it can heal
+                    if (a.health >= (a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health)) continue;
+                } else if (life && mineElement(s.spell) == Element::Life) continue; // nothing in it for enemies
+                else if (type.bolts > 0 && i == s.owner) continue;
+                s.health = 0;
+            }
+        } else if (s.kind == StructureKind::Field) {
+            const auto& type = gd.mineType(s.spell);
+            Payload p;
+            p.mag[int(mineElement(s.spell))] = 1;
+            for (u8 i = 0; i < kMaxActors; ++i) {
+                const Actor& a = actors[i];
+                if (!a.used || !a.core.alive || (s.spell.has(Element::Life) && friends(s.owner, i))) continue;
+                vec2 d = a.core.pos - s.box.pos;
+                float len = glm::length(d);
+                if (len < type.fieldRadius + gd.wizard.radius * 0.5f && canReach(s.box.pos, a.core.pos)) hit(i, s.owner, p, type.fieldScale, len > 0.01f ? d / len : vec2(1, 0), 0, kDt);
+            }
+        } else if (s.kind == StructureKind::StormWall || (s.kind == StructureKind::SolidWall && !s.spell.empty())) {
+            // Storm walls hurt whoever stands in them; solid walls pass on their extra elements when touched.
+            Payload p = payload(s.spell);
+            bool storm = s.kind == StructureKind::StormWall;
+            if (!storm) p.mag[int(Element::Earth)] = p.mag[int(Element::Ice)] = 0;
+            float reach = gd.wizard.radius + (storm ? 0.f : gd.solidWall.touchReach);
+            for (u8 i = 0; i < kMaxActors; ++i)
+                if (actors[i].used && actors[i].core.alive && distanceTo(s.box, actors[i].core.pos) < reach) {
+                    vec2 d = actors[i].core.pos - s.box.pos;
+                    float len = glm::length(d);
+                    hit(i, s.owner, p, storm ? gd.stormWall.damageScale : gd.solidWall.damageScale, len > 0.01f ? d / len : vec2(1, 0), storm ? 1.5f : 0.f, kDt);
+                }
+        }
+    }
+    std::erase_if(structures, [](const Structure& s) { return s.life <= 0 && s.health > 0; });
+    removeDeadStructures();
+}
+
+void World::stepStorms() {
+    const auto& M = gd.meteor;
+    for (Storm& s : storms) {
+        s.left -= kDt;
+        s.next -= kDt;
+        if (s.next <= 0 && s.left > 0) {
+            s.next += M.interval;
+            std::uniform_real_distribution<float> u(0, 1);
+            float a = u(m_rng) * 2 * kPi, r = std::sqrt(u(m_rng)) * M.radius;
+            vec2 at = s.pos + dirFromAngle(a) * r;
+            arena.clampInside(at, 0);
+            meteors.push_back({s.owner, at, M.fallTime});
+            emit(EventType::MeteorFall, s.owner, at).a = M.fallTime;
+        }
+    }
+    std::erase_if(storms, [](const Storm& s) { return s.left <= 0; });
+
+    ElementSet spell;
+    spell.add(Element::Fire);
+    spell.add(Element::Earth);
+    std::vector<Meteor> landed;
+    for (Meteor& m : meteors)
+        if ((m.fall -= kDt) <= 0) landed.push_back(m);
+    std::erase_if(meteors, [](const Meteor& m) { return m.fall <= 0; });
+    for (const Meteor& m : landed) {
+        emit(EventType::MeteorHit, m.owner, m.pos).a = M.blastRadius;
+        blast(m.pos, M.blastRadius, m.owner, payload(spell), M.damageScale, 0.6f, true);
+        removeDeadStructures();
+    }
+}
+
+void World::stepActor(u8 id) {
+    Actor& a = actors[id];
+    a.history[tick % a.history.size()] = a.core.pos;
+    if (!a.core.alive) {
+        a.deadTime += kDt;
+        return;
+    }
+    if (a.dummy) { // dummies only get pushed around
+        InputCmd idle;
+        idle.aim = a.core.pos;
+        std::vector<CastEvent> none;
+        std::vector<Obb> walls = solidWalls();
+        stepCore(a.core, idle, {gd, arena, walls, {}}, none);
+        if (a.sinceHit > gd.sandbox.dummyRegenDelay) a.health = std::min(gd.sandbox.dummyHealth, a.health + gd.sandbox.dummyRegen * kDt);
+    }
+    if (a.core.fell) {
+        kill(id, kNoActor, DeathFell);
+        m_reflected = false;
+        return;
+    }
+    tickCoreStatus(a.core);
+    a.protect = approach(a.protect, kDt);
+    a.wet = approach(a.wet, kDt);
+    a.freezeImmune = approach(a.freezeImmune, kDt);
+    if (!arena.water.empty() && arena.inWater(a.core.pos)) {
+        a.burn = 0;
+        if (!(a.resistMask >> int(Element::Water) & 1)) a.wet = gd.wet.duration;
+    }
+    a.lastHitAge += kDt;
+    a.sinceHit += kDt;
+    if ((a.wardTime = approach(a.wardTime, kDt)) <= 0) a.ward = 0;
+    if ((a.resistTime = approach(a.resistTime, kDt)) <= 0) a.resistMask = 0;
+    if (a.regenTime > 0) {
+        heal(id, a.regen * std::min(kDt, a.regenTime));
+        a.regenTime = approach(a.regenTime, kDt);
+    }
+    if (a.burn > 0) {
+        a.burn = approach(a.burn, kDt);
+        float resist = (a.resistMask >> int(Element::Fire)) & 1 ? gd.ward.resistance : 0.f;
+        float amount = gd.burning.dps * kDt * (1 - resist);
+        if (a.protect <= 0 && !friendlyPhase && amount > a.ward && a.health - (amount - a.ward) <= 0) {
+            ElementSet fire;
+            fire.add(Element::Fire);
+            emitHit(id, a.burnSource, amount, {0, 0}, 0, fire, HitLethal | HitSustained);
+        }
+        m_reflected = a.burnReflected;
+        damage(id, a.burnSource, amount);
+        m_reflected = false;
+    }
+    if (a.core.alive && tick % 12 == id % 12) { // batch damage numbers to 5 per second
+        if (a.sustained.damage > 0.3f) {
+            const auto& s = a.sustained;
+            emitHit(id, s.by, s.damage, s.dir, 0, s.elems, u8(HitSustained | (s.warded ? HitWarded : 0)));
+            a.sustained = {};
+        }
+        flushDamage(id);
+        if (a.shownHeal >= 0.5f) {
+            emit(EventType::Heal, id, a.core.pos).value = u16(std::min(a.shownHeal * 10, 60000.f));
+            a.shownHeal = 0;
+        }
+    }
+}
+
+void World::step() {
+    ++tick;
+    for (u8 i = 0; i < kMaxActors; ++i)
+        if (actors[i].used && (actors[i].core.cast == CastState::Beam || actors[i].core.cast == CastState::Spray)) sustain(i);
+    removeDeadStructures();
+    stepProjectiles();
+    stepStructures();
+    stepStorms();
+    for (u8 i = 0; i < kMaxActors; ++i)
+        if (actors[i].used) stepActor(i);
+}
+
+} // namespace wz

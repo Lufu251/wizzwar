@@ -1,0 +1,69 @@
+# Building and developing
+
+## Build
+
+You need CMake 3.25+, Ninja, Git, a C++20 compiler (GCC 14+, or Visual Studio 2022) and, on Linux, `curl zip unzip tar pkg-config`. No Vulkan SDK is needed. To play you need a graphics card and driver with Vulkan 1.3.
+
+Get vcpkg into the project folder once. It then downloads and builds all libraries, which takes a while the first time.
+
+```sh
+git clone https://github.com/microsoft/vcpkg .vcpkg
+git -C .vcpkg checkout 0cd8f102740ded67d1f23db399054666f3b95c90
+.vcpkg/bootstrap-vcpkg.sh -disableMetrics     # Windows: .vcpkg\bootstrap-vcpkg.bat -disableMetrics
+```
+
+**Linux.** On Debian/Ubuntu first run `sudo apt install libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxrender-dev libxtst-dev libwayland-dev libxkbcommon-dev libegl-dev` (on Arch: the matching `libx*`, `wayland` and `libxkbcommon` packages).
+
+```sh
+cmake --preset linux && cmake --build --preset linux
+scripts/test.sh
+```
+
+**Windows**, in the "x64 Native Tools Command Prompt for VS 2022":
+
+```bat
+cmake --preset windows && cmake --build --preset windows
+```
+
+**Windows .exe built on Linux** with MinGW-w64: use the preset `windows-cross`.
+
+The result is in `build/<preset>/bin`. To give the game to a friend, send them that folder: `wizzwar`, `assets`, `shaders` and `data` belong together.
+
+## Run what you built
+
+```sh
+build/linux/bin/wizzwar_server     # terminal 1
+build/linux/bin/wizzwar            # then Play > Join, address 127.0.0.1
+```
+
+`wizzwar --help` lists the command line options, for example `--connect host:port --name Merla`.
+
+## Test a bad connection
+
+Tick "Simulate a bad connection" when joining, or start with `--sim-latency 100 --sim-loss 2`. This delays, shuffles and drops the real UDP packets below the network library. F3 shows ping, loss and how far the prediction had to be corrected.
+
+## How it fits together
+
+| Folder | Content |
+| --- | --- |
+| `shared` | the simulation, spell rules, data loading and network messages; used by both sides |
+| `server` | the dedicated server: lobby, matches, checks everything clients send |
+| `client` | Vulkan 1.3 renderer, input, sound, interface, prediction |
+| `tests` | rules, spells, matches, and real client/server connections with latency and loss |
+
+The server runs the only true simulation at 60 ticks per second and sends 30 snapshots per second. Clients send inputs, never results. A client applies its own inputs immediately through the same code as the server (`shared/src/core.cpp`), and replays the unconfirmed ones on top of every snapshot. Other players are shown 100 ms in the past, and the server takes that into account when a beam or lightning is aimed at them.
+
+### Libraries
+
+SDL3 (window, input), GLM, vk-bootstrap, VMA, ENet, cgltf, stb, miniaudio, Dear ImGui and nlohmann/json, plus two additions:
+
+- **volk** loads Vulkan at run time. The game needs no Vulkan loader or SDK to build and shows a proper message if there is no driver.
+- **glslang**, only while building, compiles the shaders. That also removes the need for the SDK.
+
+Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because their vcpkg versions pull in extra audio packages and the Vulkan loader. Small replacements are in `client/src/ui_common.cpp` and `client/src/gfx/renderer.cpp`.
+
+### Scripted runs
+
+`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed.
+
+Sources and licences of models and fonts are listed in [ASSETS.md](../ASSETS.md).

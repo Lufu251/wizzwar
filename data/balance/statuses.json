@@ -1,0 +1,6 @@
+{
+  "wet":     { "duration": 7.0, "lightningMultiplier": 1.6 },
+  "burning": { "duration": 4.0, "damagePerSecond": 5.0 },
+  "chilled": { "duration": 3.5, "speedScale": 0.55 },
+  "frozen":  { "duration": 1.8, "immunity": 3.5, "earthMultiplier": 1.6 }   // cannot walk or cast. Earth hurts this much more
+}

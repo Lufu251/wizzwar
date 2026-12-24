@@ -1,0 +1,512 @@
+{
+  // The look of each arena: light, mist, colour grading, painted ground, plants, weather and decoration. Collision and layout stay in data/maps.
+  //
+  // "styles":   gives every kind of block in the map file its look. build: bricks, rock, crystal, hedge, pillar, rubble, tree, beacon or model.
+  //             "fit" makes a model narrower than its block, "repeat" puts copies side by side, "sides" gives west and east their own model.
+  //             The look always fills the block and never goes beyond it. "border" is the wall around the map.
+  // "ground":   the lowest layer of paint. "paint": more layers, the later ones cover the earlier ones.
+  //             layer: grass, moss, dirt, sand, rock, ash, flagstones, tiles, cobble, snow, ice, basalt, field, leaves, planks or plain, in the colours a and b.
+  //             where: "box" [x, z, half x, half z, degrees], "circle" [x, z, radius], "ring" [x, z, radius] or "line" [[x, z], ...] with "width"; nothing = everywhere.
+  //             "near" walls, water, gaps or edge "within" some distance. "noise" 0-1 leaves only patches. "rough": how uneven the edge is. "name": to tell equal layers apart.
+  //             All of it is repeated like the map itself, unless "once" is true.
+  // "foliage":  grass, reed, wheat, flower or fern "on" some layers, at most 0.62 high. "density": plants per square unit. "clump" 0-1: grows in groups.
+  // "scatter":  small things on the ground. "surround": scenery behind the edge. "models": single models without collision, "model2" for the other team's side.
+  // "decor":    lights and fires. No collision: keep it off the floor or flat. "mirror": copies "decor" like the map file does.
+  // "weather":  snow, leaves, ash, embers, fireflies or pollen.
+
+  "sunken_courtyard": {
+    // Blue moonlight on old flagstones, with a glowing pool in the middle.
+    "moon":    { "color": [0.40, 0.58, 1.0], "dir": [-0.50, -1.0, -0.42] },
+    "ambient": [0.060, 0.086, 0.160],
+    "sky":     { "top": [0.010, 0.016, 0.045], "bottom": [0.022, 0.036, 0.078] },
+    "mist":    { "color": [0.022, 0.038, 0.075], "density": 0.36, "falloff": 1.5, "drift": 0.10, "scale": 0.13, "spellGlow": 0.028, "wisps": 5, "wispAlpha": 0.28 },
+    "grade":   { "exposure": 1.12, "contrast": 0.16, "saturation": 1.2, "lift": [0.000, 0.003, 0.012], "gain": [1.0, 0.99, 0.96], "vignette": 0.5 },
+    "bloom":   { "strength": 0.20, "threshold": 1.1 },
+    "occlusion": 0.78, "scenery": [0.62, 0.72, 0.90],
+    "wizard":  { "fill": [0.16, 0.18, 0.23], "rim": 0.7 },
+    "dust":    { "rate": 5, "color": [0.5, 0.6, 0.85] },
+    "weather": { "kind": "fireflies", "rate": 7, "color": [0.5, 1.3, 0.9] },
+    "torches": [], "mirror": true, "ambience": "garden", "water": [0.03, 0.16, 0.24],
+    "styles": {
+      "arcade":  { "build": "bricks", "color": [0.33, 0.37, 0.44], "moss": [0.09, 0.2, 0.09], "mossy": 0.45, "broken": 0.25 },
+      "statue":  { "build": "model", "round": ["statue_head"], "fit": 0.86, "tint": [0.75, 0.82, 0.92], "foot": [0.32, 0.36, 0.43] },
+      "planter": { "build": "hedge", "color": [0.08, 0.2, 0.09], "flower": [0.7, 0.75, 1.0], "flowers": 0.2 },
+      "border":  { "build": "bricks", "color": [0.23, 0.26, 0.33], "moss": [0.08, 0.18, 0.09], "mossy": 0.35, "brick": 1.7 }
+    },
+    "ground": { "layer": "grass", "a": [0.045, 0.115, 0.060], "b": [0.070, 0.160, 0.075] },
+    "paint": [
+      { "layer": "flagstones", "a": [0.155, 0.185, 0.235], "b": [0.215, 0.245, 0.300], "box": [0, 0, 22.5, 12.5], "rough": 0.9 },
+      { "layer": "flagstones", "a": [0.155, 0.185, 0.235], "b": [0.215, 0.245, 0.300], "line": [[-28, 0], [28, 0]], "width": 2.6, "rough": 0.5 },
+      { "layer": "moss", "a": [0.050, 0.120, 0.060], "b": [0.075, 0.165, 0.075], "noise": 0.60, "noiseScale": 0.22 },
+      { "layer": "tiles", "a": [0.21, 0.25, 0.32], "b": [0.27, 0.31, 0.38], "ring": [0, 0, 7.6], "width": 1.15, "rough": 0 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": ["grass", "moss"], "density": 5, "height": [0.16, 0.34], "colors": [[0.08, 0.24, 0.10], [0.11, 0.30, 0.13], [0.07, 0.22, 0.13]] },
+      { "kind": "flower", "on": "grass", "density": 0.9, "clump": 0.52, "height": [0.2, 0.34], "colors": [[0.75, 0.80, 1.0], [0.40, 0.50, 1.0]], "stem": [0.06, 0.2, 0.08] },
+      { "kind": "fern", "near": "walls", "within": 1.0, "density": 0.7, "height": [0.2, 0.34], "colors": [[0.08, 0.25, 0.12]] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 110, "color": [0.24, 0.28, 0.34] },
+      { "kind": "lily", "count": 260, "color": [0.7, 0.9, 0.8] },
+      { "kind": "model", "models": ["stump_old", "log"], "on": ["grass"], "count": 26, "size": [0.24, 0.4], "color": [0.45, 0.55, 0.65] }
+    ],
+    "surround": [ { "models": ["Tree_1_C_Color1", "Tree_1_B_Color1", "Tree_4_C_Color1"], "count": 60, "size": [0.8, 1.2], "from": 4, "to": 14, "tint": [0.35, 0.55, 0.6] } ],
+    "decor": [
+      { "kind": "glow", "pos": [-3.2, 1.5], "y": 0.9, "color": [0.12, 0.55, 0.80], "power": 6, "radius": 9 },
+      { "kind": "brazier", "pos": [-15, -11], "y": 3.05, "size": 0.7, "color": [1.0, 0.50, 0.16], "power": 13, "radius": 10 },
+      { "kind": "brazier", "pos": [-15, 11], "y": 3.05, "size": 0.7, "color": [1.0, 0.50, 0.16], "power": 13, "radius": 10 },
+      { "kind": "brazier", "pos": [-28.6, 0], "y": 2.8, "size": 0.7, "color": [1.0, 0.50, 0.16], "power": 12, "radius": 10 }
+    ]
+  },
+
+  "pumpkin_hollow": {
+    // Low harvest moon over a violet dusk: warm light from the side, cold shadows, fallen leaves everywhere.
+    "moon":    { "color": [1.10, 0.66, 0.34], "dir": [0.80, -0.92, -0.30] },
+    "ambient": [0.098, 0.072, 0.165],
+    "sky":     { "top": [0.020, 0.010, 0.040], "bottom": [0.075, 0.036, 0.075] },
+    "mist":    { "color": [0.062, 0.040, 0.092], "density": 0.46, "falloff": 1.3, "drift": 0.07, "scale": 0.11, "spellGlow": 0.030, "wisps": 7, "wispAlpha": 0.30 },
+    "grade":   { "exposure": 1.12, "contrast": 0.18, "saturation": 1.16, "lift": [0.004, 0.000, 0.010], "gain": [1.0, 0.98, 0.95], "vignette": 0.55 },
+    "bloom":   { "strength": 0.20, "threshold": 1.1 },
+    "occlusion": 0.78, "scenery": [0.72, 0.72, 0.82],
+    "wizard":  { "fill": [0.19, 0.18, 0.22], "rim": 0.75 },
+    "dust":    { "rate": 4, "color": [0.8, 0.55, 0.3] },
+    "weather": { "kind": "leaves", "rate": 9, "color": [0.85, 0.34, 0.07] },
+    "torches": [], "mirror": true, "ambience": "wind",
+    "styles": {
+      "graveyard": { "build": "bricks", "color": [0.36, 0.33, 0.39], "moss": [0.16, 0.2, 0.07], "mossy": 0.35, "broken": 0.25 },
+      "crypt":     { "build": "model", "box": ["crypt"], "tint": [0.72, 0.68, 0.85], "foot": [0.24, 0.22, 0.28] },
+      "pumpkin":   { "build": "model", "round": ["pumpkin_orange"], "tint": [1.2, 1, 0.9] },
+      "border":    { "build": "bricks", "color": [0.44, 0.38, 0.42], "moss": [0.2, 0.2, 0.06], "mossy": 0.4, "broken": 0.2, "brick": 1.3 }
+    },
+    "ground": { "layer": "leaves", "a": [0.105, 0.075, 0.050], "b": [0.52, 0.19, 0.035] },
+    "paint": [
+      { "layer": "grass", "a": [0.115, 0.125, 0.045], "b": [0.160, 0.160, 0.055], "noise": 0.55, "noiseScale": 0.16 },
+      { "layer": "dirt", "a": [0.185, 0.130, 0.095], "b": [0.235, 0.165, 0.115], "ring": [0, 0, 14], "width": 2.1, "rough": 0.6 },
+      { "layer": "dirt", "a": [0.185, 0.130, 0.095], "b": [0.235, 0.165, 0.115], "line": [[0, 0], [15, 0]], "width": 1.3, "rough": 0.6 },
+      { "layer": "grass", "name": "graves", "a": [0.095, 0.120, 0.060], "b": [0.130, 0.155, 0.070], "circle": [0, 0, 9.2], "rough": 0.5 },
+      { "layer": "cobble", "a": [0.20, 0.18, 0.21], "b": [0.27, 0.24, 0.27], "circle": [0, 0, 4.4], "rough": 0.7 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": ["grass", "graves"], "density": 5, "height": [0.16, 0.36], "colors": [[0.24, 0.24, 0.07], [0.30, 0.25, 0.08], [0.18, 0.22, 0.08]] },
+      { "kind": "grass", "on": "leaves", "density": 0.8, "clump": 0.45, "height": [0.2, 0.4], "colors": [[0.36, 0.25, 0.08], [0.30, 0.18, 0.06]] },
+      { "kind": "flower", "on": "graves", "density": 0.5, "clump": 0.5, "height": [0.18, 0.3], "colors": [[0.7, 0.62, 0.8], [0.6, 0.2, 0.12]], "stem": [0.12, 0.16, 0.05] }
+    ],
+    "scatter": [
+      { "kind": "model", "models": ["pumpkin_orange_small", "pumpkin_orange", "pumpkin_yellow"], "on": ["leaves", "grass"], "count": 60, "size": [0.2, 0.4], "color": [1, 0.95, 0.9] },
+      { "kind": "model", "models": ["mushroom_tanGroup", "mushroom_redGroup"], "on": ["leaves", "grass"], "count": 60, "size": [0.16, 0.28], "color": [0.8, 0.7, 0.75] },
+      { "kind": "model", "models": ["bone_A", "skull", "bone_C", "candle_triple", "plaque_candles"], "on": ["graves"], "count": 34, "size": [0.14, 0.3], "color": [0.9, 0.9, 0.95] },
+      { "kind": "pebble", "count": 90, "color": [0.27, 0.23, 0.26] }
+    ],
+    "surround": [
+      { "models": ["tree_pine_orange_large", "tree_pine_orange_medium", "tree_pine_yellow_medium", "tree_dead_large", "tree_dead_medium"], "count": 85, "size": [0.8, 1.3], "from": 3.5, "to": 15 },
+      { "models": ["gravestone", "grave_A", "gravemarker_A", "gravemarker_B", "pumpkin_orange", "lantern_standing", "post_skull", "shrine_candles", "bench"], "count": 44, "size": [0.8, 1.1], "from": 2.2, "to": 7 }
+    ],
+    "models": [
+      { "model": "arch_gate", "pos": [27.5, 0], "height": 4.6, "turn": 90 },
+      { "model": "arch", "pos": [20.2, 20.2], "height": 3.6, "turn": 45 }
+    ],
+    "decor": [
+      { "kind": "brazier", "pos": [23.6, 0], "y": 2.0, "size": 0.65, "color": [1.0, 0.44, 0.12], "power": 12, "radius": 10 },
+      { "kind": "brazier", "pos": [16.7, 16.7], "y": 2.0, "size": 0.65, "color": [1.0, 0.44, 0.12], "power": 12, "radius": 10 },
+      { "kind": "glow", "pos": [10.3, 9.6], "y": 1.0, "color": [1.0, 0.52, 0.16], "power": 7, "radius": 7 },
+      { "kind": "wisp", "pos": [6.6, 6.6], "y": 1.7, "size": 0.5, "color": [0.45, 0.80, 0.62], "power": 3, "radius": 5.5 }
+    ]
+  },
+
+  "sunken_ruins": {
+    // Drowned city: pale green moon, wet stone, light from below the water.
+    "moon":    { "color": [0.42, 0.78, 0.82], "dir": [-0.55, -1.0, -0.35] },
+    "ambient": [0.052, 0.104, 0.130],
+    "sky":     { "top": [0.008, 0.020, 0.032], "bottom": [0.020, 0.052, 0.062] },
+    "mist":    { "color": [0.020, 0.056, 0.062], "density": 0.46, "falloff": 1.4, "drift": 0.09, "scale": 0.12, "spellGlow": 0.030, "wisps": 7, "wispAlpha": 0.28 },
+    "grade":   { "exposure": 1.14, "contrast": 0.15, "saturation": 1.18, "lift": [0.000, 0.006, 0.008], "gain": [0.97, 1.0, 0.97], "vignette": 0.5 },
+    "bloom":   { "strength": 0.20, "threshold": 1.1 },
+    "occlusion": 0.78, "scenery": [0.66, 0.90, 0.86],
+    "wizard":  { "fill": [0.16, 0.19, 0.21], "rim": 0.75 },
+    "dust":    { "rate": 5, "color": [0.45, 0.75, 0.70] },
+    "weather": { "kind": "fireflies", "rate": 9, "color": [0.25, 1.4, 1.0] },
+    "torches": [], "mirror": true, "ambience": "water", "water": [0.020, 0.170, 0.180], "gapColor": [0.20, 0.25, 0.25],
+    "styles": {
+      "wall":     { "build": "bricks", "color": [0.33, 0.38, 0.36], "moss": [0.08, 0.20, 0.08], "mossy": 0.55, "broken": 0.45, "brick": 1.15 },
+      "border":   { "build": "bricks", "color": [0.22, 0.27, 0.27], "moss": [0.08, 0.18, 0.08], "mossy": 0.4, "broken": 0.35, "brick": 1.7 },
+      "temple":   { "build": "bricks", "color": [0.42, 0.44, 0.38], "roof": [0.30, 0.34, 0.31], "moss": [0.08, 0.20, 0.08], "mossy": 0.6, "broken": 0.5, "window": [0.12, 0.9, 0.75] },
+      "pillar":   { "build": "pillar", "color": [0.42, 0.46, 0.42], "moss": [0.09, 0.22, 0.09], "mossy": 0.7, "broken": 0.5 },
+      "rubble":   { "build": "rubble", "color": [0.33, 0.37, 0.35] }
+    },
+    "ground": { "layer": "moss", "a": [0.050, 0.130, 0.080], "b": [0.075, 0.175, 0.095] },
+    "paint": [
+      { "layer": "flagstones", "a": [0.150, 0.190, 0.180], "b": [0.215, 0.255, 0.230], "noise": 0.36, "noiseScale": 0.10 },
+      { "layer": "sand", "a": [0.135, 0.150, 0.115], "b": [0.180, 0.190, 0.140], "near": "gaps", "within": 1.1, "rough": 0.8 },
+      { "layer": "tiles", "a": [0.23, 0.27, 0.25], "b": [0.29, 0.33, 0.30], "box": [0, 0, 14.5, 2.4], "rough": 0.2 },
+      { "layer": "tiles", "a": [0.23, 0.27, 0.25], "b": [0.29, 0.33, 0.30], "line": [[-14.5, -14.2], [-4.6, -14.2]], "width": 1.9, "rough": 0.2 },
+      { "layer": "tiles", "a": [0.23, 0.27, 0.25], "b": [0.29, 0.33, 0.30], "line": [[-14.5, 14.2], [-4.6, 14.2]], "width": 1.9, "rough": 0.2 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "moss", "density": 4.5, "height": [0.15, 0.34], "colors": [[0.08, 0.26, 0.13], [0.11, 0.32, 0.15], [0.06, 0.24, 0.17]] },
+      { "kind": "reed", "near": "gaps", "within": 1.5, "on": ["sand", "moss"], "density": 4, "clump": 0.42, "height": [0.4, 0.62], "colors": [[0.12, 0.30, 0.12], [0.16, 0.34, 0.14], [0.22, 0.12, 0.05]], "stem": [0.16, 0.26, 0.10] },
+      { "kind": "fern", "near": "walls", "within": 1.2, "density": 0.8, "height": [0.2, 0.36], "colors": [[0.07, 0.28, 0.16]] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 170, "color": [0.26, 0.31, 0.29] },
+      { "kind": "lily", "count": 150, "color": [0.7, 1, 0.9] },
+      { "kind": "model", "models": ["waterplant_A", "waterplant_B", "waterplant_C"], "on": ["sand"], "count": 90, "size": [0.24, 0.42], "color": [0.6, 0.95, 0.8] },
+      { "kind": "model", "models": ["statue_block", "statue_ring"], "on": ["moss"], "count": 24, "size": [0.24, 0.42], "color": [0.5, 0.62, 0.58] },
+      { "kind": "mushroom", "count": 60, "color": [0.20, 0.60, 0.50], "glow": [0.02, 0.22, 0.17] }
+    ],
+    "surround": [
+      { "build": "bricks", "count": 34, "size": [1.2, 2.6], "tall": 2.4, "from": 3, "to": 13, "color": [0.17, 0.22, 0.22], "broken": 0.6, "brick": 1.8 },
+      { "models": ["Tree_2_C_Color1", "Tree_4_B_Color1", "statue_obelisk", "statue_column", "statue_columnDamaged"], "count": 60, "size": [0.9, 1.4], "from": 3, "to": 14, "tint": [0.3, 0.62, 0.55] }
+    ],
+    "decor": [
+      { "kind": "glow", "pos": [-10, 7.2], "y": 0.3, "color": [0.08, 0.50, 0.55], "power": 3, "radius": 7 },
+      { "kind": "glow", "pos": [-10, -7.2], "y": 0.3, "color": [0.08, 0.50, 0.55], "power": 3, "radius": 7 },
+      { "kind": "crystal", "pos": [-4.6, -2.3], "y": 3.35, "size": 0.7, "color": [0.20, 0.95, 0.80], "power": 7, "radius": 8 },
+      { "kind": "brazier", "pos": [-22.8, -4.6], "y": 2.85, "size": 0.75, "color": [1.0, 0.52, 0.18], "power": 13, "radius": 10 },
+      { "kind": "brazier", "pos": [-22.8, 5.4], "y": 2.85, "size": 0.75, "color": [1.0, 0.52, 0.18], "power": 13, "radius": 10 },
+      { "kind": "brazier", "pos": [-17, -10.6], "y": 3.65, "size": 0.85, "color": [1.0, 0.52, 0.18], "power": 14, "radius": 11 }
+    ]
+  },
+
+  "overgrown_monastery": {
+    // First light before dawn: soft gold from the east, warm lanterns, everything green and in bloom.
+    "moon":    { "color": [1.20, 1.04, 0.74], "dir": [0.62, -1.0, -0.45] },
+    "ambient": [0.110, 0.128, 0.160],
+    "sky":     { "top": [0.022, 0.028, 0.058], "bottom": [0.105, 0.090, 0.095] },
+    "mist":    { "color": [0.080, 0.090, 0.085], "density": 0.34, "falloff": 1.6, "drift": 0.06, "scale": 0.12, "spellGlow": 0.028, "wisps": 5, "wispAlpha": 0.22 },
+    "grade":   { "exposure": 1.05, "contrast": 0.16, "saturation": 1.2, "lift": [0.002, 0.003, 0.006], "gain": [1.0, 0.99, 0.94], "vignette": 0.45 },
+    "bloom":   { "strength": 0.18, "threshold": 1.15 },
+    "occlusion": 0.75, "scenery": [0.75, 0.82, 0.74],
+    "wizard":  { "fill": [0.16, 0.16, 0.19], "rim": 0.7 },
+    "dust":    { "rate": 5, "color": [0.85, 0.80, 0.45] },
+    "weather": { "kind": "pollen", "rate": 10, "color": [1.1, 0.95, 0.5] },
+    "torches": [], "mirror": true, "ambience": "garden",
+    "styles": {
+      "wall":     { "build": "bricks", "color": [0.46, 0.42, 0.35], "moss": [0.11, 0.22, 0.06], "mossy": 0.55, "broken": 0.15 },
+      "border":   { "build": "bricks", "color": [0.32, 0.30, 0.27], "moss": [0.11, 0.23, 0.07], "mossy": 0.5, "broken": 0.12, "brick": 1.7 },
+      "tree":     { "build": "tree", "bark": [0.22, 0.15, 0.10], "leaf": [0.42, 0.22, 0.28], "blossom": [0.72, 0.42, 0.50] },
+      "hedge":    { "build": "hedge", "color": [0.11, 0.26, 0.07], "flower": [0.95, 0.55, 0.62], "flowers": 0.2 }
+    },
+    "ground": { "layer": "grass", "a": [0.075, 0.180, 0.045], "b": [0.105, 0.225, 0.055] },
+    "paint": [
+      { "layer": "tiles", "a": [0.27, 0.24, 0.19], "b": [0.34, 0.30, 0.24], "ring": [0, 0, 99], "width": 0.1 },
+      { "layer": "tiles", "a": [0.27, 0.24, 0.19], "b": [0.34, 0.30, 0.24], "line": [[-15.2, -11.2], [15.2, -11.2]], "width": 1.7, "rough": 0.3 },
+      { "layer": "tiles", "a": [0.27, 0.24, 0.19], "b": [0.34, 0.30, 0.24], "line": [[-15.2, -11.2], [-15.2, 11.2]], "width": 1.7, "rough": 0.3 },
+      { "layer": "dirt", "a": [0.29, 0.24, 0.16], "b": [0.36, 0.30, 0.20], "line": [[-30, 0], [30, 0]], "width": 1.3, "rough": 0.5 },
+      { "layer": "dirt", "a": [0.29, 0.24, 0.16], "b": [0.36, 0.30, 0.20], "line": [[0, -13], [0, 13]], "width": 1.1, "rough": 0.5 },
+      { "layer": "grass", "a": [0.075, 0.180, 0.045], "b": [0.105, 0.225, 0.055], "circle": [0, 0, 3.4], "rough": 0.4 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "grass", "density": 6, "height": [0.16, 0.36], "colors": [[0.13, 0.36, 0.07], [0.18, 0.42, 0.08], [0.11, 0.32, 0.09]] },
+      { "kind": "flower", "on": "grass", "density": 1.8, "clump": 0.48, "height": [0.2, 0.36], "colors": [[1.0, 0.86, 0.90], [0.95, 0.40, 0.50], [1.0, 0.80, 0.25]], "stem": [0.10, 0.26, 0.06] },
+      { "kind": "fern", "near": "walls", "within": 0.9, "density": 0.9, "height": [0.2, 0.36], "colors": [[0.12, 0.34, 0.08]] }
+    ],
+    "scatter": [
+      { "kind": "leaf", "count": 320, "color": [0.80, 0.42, 0.50] },
+      { "kind": "model", "models": ["mushroom_tan", "mushroom_redGroup"], "on": ["grass"], "count": 50, "size": [0.14, 0.24], "color": [0.9, 0.85, 0.8] },
+      { "kind": "model", "models": ["stump_round", "log"], "on": ["grass"], "count": 20, "size": [0.22, 0.38], "color": [0.8, 0.6, 0.45] },
+      { "kind": "pebble", "count": 80, "color": [0.36, 0.33, 0.28] }
+    ],
+    "surround": [
+      { "models": ["Tree_1_B_Color1", "Tree_1_C_Color1", "Tree_3_B_Color1", "Tree_3_C_Color1"], "count": 90, "size": [0.8, 1.2], "from": 4, "to": 15, "tint": [0.62, 0.75, 0.6] },
+      { "models": ["Bush_1_C_Color1", "Bush_3_A_Color1"], "count": 60, "size": [1, 1.8], "from": 2, "to": 9, "tint": [0.6, 0.75, 0.6] }
+    ],
+    "decor": [
+      { "kind": "wisp", "pos": [-5.0, -3.6], "y": 1.9, "size": 0.45, "color": [0.75, 0.85, 0.35], "power": 3, "radius": 6 },
+      { "kind": "brazier", "pos": [-10.3, -7.8], "y": 2.85, "size": 0.6, "color": [1.0, 0.58, 0.22], "power": 11, "radius": 9.5 },
+      { "kind": "brazier", "pos": [-10.3, 7.8], "y": 2.85, "size": 0.6, "color": [1.0, 0.58, 0.22], "power": 11, "radius": 9.5 },
+      { "kind": "brazier", "pos": [-20.3, -6], "y": 2.85, "size": 0.7, "color": [1.0, 0.58, 0.22], "power": 11, "radius": 9.5 },
+      { "kind": "brazier", "pos": [-20.3, 6], "y": 2.85, "size": 0.7, "color": [1.0, 0.58, 0.22], "power": 11, "radius": 9.5 },
+      { "kind": "brazier", "pos": [0, -14.6], "y": 2.85, "size": 0.7, "color": [1.0, 0.58, 0.22], "power": 11, "radius": 9.5 }
+    ]
+  },
+
+  "shattered_span": {
+    // The last light of the evening on bare rock, and a chasm full of violet mist.
+    "moon":    { "color": [1.25, 0.72, 0.66], "dir": [-0.75, -0.90, -0.30] },
+    "ambient": [0.120, 0.096, 0.190],
+    "sky":     { "top": [0.020, 0.012, 0.050], "bottom": [0.120, 0.060, 0.110] },
+    "mist":    { "color": [0.080, 0.050, 0.110], "density": 0.32, "falloff": 1.4, "drift": 0.14, "scale": 0.11, "spellGlow": 0.032, "wisps": 6, "wispAlpha": 0.24 },
+    "grade":   { "exposure": 1.10, "contrast": 0.17, "saturation": 1.18, "lift": [0.004, 0.000, 0.010], "gain": [1.0, 0.98, 0.97], "vignette": 0.5 },
+    "bloom":   { "strength": 0.20, "threshold": 1.1 },
+    "occlusion": 0.8, "scenery": [0.85, 0.72, 0.82],
+    "wizard":  { "fill": [0.18, 0.18, 0.23], "rim": 0.8 },
+    "dust":    { "rate": 7, "color": [0.9, 0.6, 0.8] },
+    "torches": [], "mirror": true, "ambience": "heights", "abyss": [0.040, 0.019, 0.078], "gapColor": [0.40, 0.27, 0.29],
+    "styles": {
+      "cliff":  { "build": "rock", "color": [0.44, 0.31, 0.31] },
+      "ledge":  { "build": "rubble", "color": [0.42, 0.31, 0.31] },
+      "border": { "build": "rock", "color": [0.30, 0.21, 0.24] }
+    },
+    "ground": { "layer": "rock", "a": [0.240, 0.165, 0.165], "b": [0.305, 0.210, 0.195] },
+    "paint": [
+      { "layer": "grass", "a": [0.215, 0.165, 0.070], "b": [0.270, 0.205, 0.085], "noise": 0.50, "noiseScale": 0.13 },
+      { "layer": "rock", "name": "path", "a": [0.310, 0.225, 0.205], "b": [0.360, 0.265, 0.235], "line": [[-34, 6], [-19, 2.5], [0, 0]], "width": 1.6, "rough": 0.7 },
+      { "layer": "rock", "name": "path", "a": [0.310, 0.225, 0.205], "b": [0.360, 0.265, 0.235], "line": [[-32, -14], [-19, -14.5], [0, -14.9], [19, -14.5], [23, -6]], "width": 1.6, "rough": 0.7 },
+      { "layer": "flagstones", "a": [0.27, 0.225, 0.26], "b": [0.36, 0.30, 0.33], "circle": [0, 0, 5.2], "rough": 0.5 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "grass", "density": 5, "height": [0.18, 0.42], "colors": [[0.50, 0.36, 0.13], [0.42, 0.30, 0.12], [0.55, 0.42, 0.18]] },
+      { "kind": "grass", "on": "rock", "density": 0.8, "clump": 0.50, "height": [0.16, 0.34], "colors": [[0.42, 0.28, 0.14]] },
+      { "kind": "flower", "on": "grass", "density": 0.5, "clump": 0.55, "height": [0.2, 0.34], "colors": [[0.80, 0.35, 0.85], [0.55, 0.30, 0.95]], "stem": [0.25, 0.22, 0.08] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 330, "color": [0.40, 0.29, 0.29] },
+      { "kind": "model", "models": ["Rock_1_A_Color1", "Rock_1_C_Color1", "Rock_1_J_Color1", "Rock_2_A_Color1", "Rock_3_A_Color1", "Rock_3_E_Color1"], "count": 60, "size": [0.2, 0.38], "color": [1.1, 0.75, 0.75] },
+      { "kind": "model", "models": ["Bush_4_A_Color1", "Bush_4_C_Color1"], "on": ["grass"], "count": 34, "size": [0.3, 0.42], "color": [2.4, 1.0, 0.5] }
+    ],
+    "surround": [
+      { "build": "rock", "count": 60, "size": [1.8, 4.6], "tall": 1.5, "from": 4, "to": 16, "color": [0.20, 0.135, 0.165] },
+      { "models": ["Tree_Bare_1_B_Color1", "Tree_Bare_2_B_Color1"], "count": 34, "size": [1.0, 1.7], "from": 2.5, "to": 11, "tint": [0.6, 0.45, 0.55] }
+    ],
+    "decor": [
+      { "kind": "brazier", "pos": [-12.6, 2.6], "y": 0.1, "size": 0.7, "color": [1.0, 0.50, 0.18], "power": 10, "radius": 9 },
+      { "kind": "brazier", "pos": [-25.5, -2.4], "y": 3.4, "size": 0.8, "color": [0.35, 0.50, 1.0], "power": 10, "radius": 10 },
+      { "kind": "glow", "pos": [-5, -9], "y": -1.5, "color": [0.60, 0.28, 1.0], "power": 8, "radius": 10 },
+      { "kind": "glow", "pos": [5, -9], "y": -1.5, "color": [0.60, 0.28, 1.0], "power": 8, "radius": 10 }
+    ]
+  },
+
+  "frostmere": {
+    // A pale winter dawn: the brightest map, with long blue shadows. The ice is clearly bluer than the snow, because it is slippery.
+    "moon":    { "color": [1.05, 0.80, 0.66], "dir": [0.75, -0.85, -0.35] },
+    "ambient": [0.150, 0.190, 0.290],
+    "sky":     { "top": [0.050, 0.070, 0.140], "bottom": [0.200, 0.190, 0.240] },
+    "mist":    { "color": [0.200, 0.230, 0.300], "density": 0.24, "falloff": 1.6, "drift": 0.12, "scale": 0.10, "spellGlow": 0.026, "wisps": 5, "wispAlpha": 0.20 },
+    "grade":   { "exposure": 0.92, "contrast": 0.17, "saturation": 1.2, "lift": [0.000, 0.003, 0.010], "gain": [1.0, 0.99, 1.0], "vignette": 0.45 },
+    "bloom":   { "strength": 0.18, "threshold": 1.2 },
+    "occlusion": 0.7, "scenery": [0.75, 0.84, 0.95],
+    "wizard":  { "fill": [0.14, 0.14, 0.17], "rim": 0.6 },
+    "dust":    { "rate": 0, "color": [1, 1, 1] },
+    "weather": { "kind": "snow", "rate": 46, "color": [1.5, 1.6, 1.8] },
+    "torches": [], "mirror": true, "ambience": "snow", "water": [0.010, 0.060, 0.110], "gapColor": [0.42, 0.60, 0.78],
+    "styles": {
+      "iceberg": { "build": "rock", "color": [0.36, 0.60, 0.80], "crystals": [0.35, 0.75, 1.0] },
+      "border":  { "build": "rock", "color": [0.20, 0.27, 0.38] }
+    },
+    "ground": { "layer": "snow", "a": [0.56, 0.62, 0.72], "b": [0.68, 0.73, 0.82] },
+    "ice":    { "a": [0.120, 0.290, 0.440], "b": [0.190, 0.390, 0.540], "rough": 0.9 },
+    "paint": [
+      { "layer": "rock", "a": [0.27, 0.30, 0.36], "b": [0.34, 0.37, 0.43], "near": "walls", "within": 0.8, "rough": 1.0 },
+      { "layer": "grass", "a": [0.33, 0.34, 0.27], "b": [0.42, 0.42, 0.33], "noise": 0.68, "noiseScale": 0.20 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "grass", "density": 3, "height": [0.2, 0.4], "colors": [[0.52, 0.46, 0.30], [0.62, 0.58, 0.44]] },
+      { "kind": "grass", "on": "snow", "density": 0.35, "clump": 0.45, "height": [0.16, 0.3], "colors": [[0.60, 0.56, 0.42]] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 90, "color": [0.42, 0.47, 0.55] },
+      { "kind": "shard", "count": 60, "color": [0.45, 0.75, 0.95], "glow": [0.02, 0.06, 0.10] },
+      { "kind": "model", "models": ["log", "stump_old", "Rock_2_A_Color1"], "on": ["snow", "grass"], "count": 34, "size": [0.24, 0.4], "color": [0.75, 0.7, 0.75] }
+    ],
+    "surround": [
+      { "models": ["Tree_4_A_Color1", "Tree_4_B_Color1", "Tree_4_C_Color1"], "count": 110, "size": [0.7, 1.2], "from": 3.5, "to": 16, "tint": [0.9, 1.0, 1.6] },
+      { "build": "rock", "count": 34, "size": [1.4, 3.6], "tall": 1.1, "from": 3, "to": 14, "color": [0.36, 0.42, 0.52] }
+    ],
+    "models": [ // a camp on the shore
+      { "model": "tent_detailedOpen", "pos": [-34, -6], "height": 3.4, "turn": 80, "tint": [0.8, 0.45, 0.35] },
+      { "model": "canoe", "pos": [-32.5, 4.5], "height": 0.9, "turn": 20, "tint": [0.8, 0.6, 0.5] },
+      { "model": "log_stack", "pos": [-34.5, 1.5], "height": 1.3, "turn": 100, "tint": [0.8, 0.6, 0.5] }
+    ],
+    "decor": [
+      { "kind": "brazier", "pos": [-28.6, 0], "y": 2.6, "size": 0.8, "color": [1.0, 0.50, 0.18], "power": 12, "radius": 10 },
+      { "kind": "brazier", "pos": [0, -28.6], "y": 2.6, "size": 0.8, "color": [1.0, 0.50, 0.18], "power": 12, "radius": 10 },
+      { "kind": "glow", "pos": [9.5, -17], "y": 0.4, "color": [0.15, 0.55, 1.0], "power": 6, "radius": 7 }
+    ]
+  },
+
+  "crystal_cavern": {
+    // Hardly any light from above. Crystals and mushrooms light the caves: cold blue in the hall, violet and green further out.
+    "moon":    { "color": [0.34, 0.42, 0.70], "dir": [-0.28, -1.0, -0.30] },
+    "ambient": [0.070, 0.082, 0.150],
+    "sky":     { "top": [0.006, 0.006, 0.018], "bottom": [0.018, 0.016, 0.042] },
+    "mist":    { "color": [0.026, 0.026, 0.072], "density": 0.42, "falloff": 1.3, "drift": 0.05, "scale": 0.10, "spellGlow": 0.036, "wisps": 6, "wispAlpha": 0.26 },
+    "grade":   { "exposure": 1.20, "contrast": 0.16, "saturation": 1.22, "lift": [0.002, 0.000, 0.010], "gain": [0.98, 0.98, 1.0], "vignette": 0.5 },
+    "bloom":   { "strength": 0.22, "threshold": 1.05 },
+    "occlusion": 0.8, "scenery": [0.6, 0.6, 0.75],
+    "wizard":  { "fill": [0.18, 0.18, 0.23], "rim": 0.8 },
+    "dust":    { "rate": 5, "color": [0.45, 0.60, 1.0] },
+    "weather": { "kind": "fireflies", "rate": 12, "color": [0.35, 0.9, 1.6] },
+    "torches": [], "mirror": true, "ambience": "cave",
+    "styles": {
+      "rock":     { "build": "rock", "color": [0.33, 0.30, 0.42], "crystals": [0.22, 0.60, 1.0] },
+      "border":   { "build": "rock", "color": [0.22, 0.20, 0.30] },
+      "crystal":  { "build": "crystal", "color": [0.14, 0.50, 0.95], "color2": [0.52, 0.24, 0.92], "base": [0.17, 0.155, 0.22], "glow": 0.42, "light": [11, 13] }
+    },
+    "ground": { "layer": "rock", "a": [0.125, 0.120, 0.165], "b": [0.175, 0.165, 0.215] },
+    "paint": [
+      { "layer": "moss", "a": [0.040, 0.125, 0.130], "b": [0.055, 0.165, 0.155], "noise": 0.52, "noiseScale": 0.11 },
+      { "layer": "basalt", "a": [0.140, 0.125, 0.205], "b": [0.190, 0.170, 0.265], "circle": [0, 0, 8.5], "rough": 1.2 },
+      { "layer": "rock", "name": "gravel", "a": [0.210, 0.190, 0.270], "b": [0.260, 0.235, 0.320], "near": "walls", "within": 0.7, "rough": 0.7 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "moss", "density": 4, "height": [0.12, 0.28], "colors": [[0.10, 0.50, 0.44], [0.13, 0.60, 0.50], [0.14, 0.40, 0.60]] },
+      { "kind": "fern", "on": "moss", "density": 0.7, "clump": 0.45, "height": [0.2, 0.36], "colors": [[0.12, 0.42, 0.50], [0.28, 0.20, 0.55]] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 420, "color": [0.24, 0.22, 0.31] },
+      { "kind": "shard", "count": 150, "color": [0.12, 0.35, 0.60], "glow": [0.05, 0.20, 0.38] },
+      { "kind": "mushroom", "count": 330, "on": ["moss"], "color": [0.20, 0.60, 0.55], "glow": [0.03, 0.30, 0.25] },
+      { "kind": "mushroom", "count": 120, "on": ["moss"], "color": [0.50, 0.25, 0.70], "glow": [0.18, 0.05, 0.30] }
+    ],
+    "surround": [ { "build": "rock", "count": 90, "size": [2.5, 5.5], "tall": 1.7, "from": 5, "to": 16, "color": [0.10, 0.095, 0.145], "crystals": [0.16, 0.42, 0.75] } ],
+    "decor": [
+      { "kind": "glow", "pos": [-22, 0], "y": 2.6, "color": [0.16, 0.50, 1.00], "power": 14, "radius": 15 },
+      { "kind": "glow", "pos": [-21, 20.5], "y": 2.6, "color": [0.75, 0.25, 1.00], "power": 16, "radius": 16 },
+      { "kind": "glow", "pos": [-21, -20.5], "y": 2.6, "color": [0.10, 0.95, 0.65], "power": 15, "radius": 16 },
+      { "kind": "glow", "pos": [-40, 0], "y": 2.6, "color": [0.95, 0.50, 0.20], "power": 10, "radius": 13 }
+    ]
+  },
+
+  "forgotten_citadel": {
+    // A cold, clear night on a fortress. Fires on the walls mark the lanes, banners the way home.
+    "moon":    { "color": [0.62, 0.72, 0.98], "dir": [-0.60, -1.0, -0.40] },
+    "ambient": [0.076, 0.088, 0.150],
+    "sky":     { "top": [0.010, 0.014, 0.036], "bottom": [0.036, 0.046, 0.086] },
+    "mist":    { "color": [0.034, 0.042, 0.072], "density": 0.32, "falloff": 1.5, "drift": 0.12, "scale": 0.12, "spellGlow": 0.028, "wisps": 5, "wispAlpha": 0.24 },
+    "grade":   { "exposure": 1.12, "contrast": 0.17, "saturation": 1.14, "lift": [0.001, 0.001, 0.009], "gain": [1.0, 0.99, 0.97], "vignette": 0.5 },
+    "bloom":   { "strength": 0.20, "threshold": 1.1 },
+    "occlusion": 0.78, "scenery": [0.80, 0.82, 0.95],
+    "wizard":  { "fill": [0.18, 0.18, 0.22], "rim": 0.75 },
+    "dust":    { "rate": 7, "color": [0.7, 0.75, 1.0] },
+    "torches": [], "mirror": true, "ambience": "heights",
+    "styles": {
+      "wall":   { "build": "bricks", "color": [0.40, 0.41, 0.47], "roof": [0.30, 0.31, 0.36], "crenel": true, "banner": ["banner_patternA_blue", "banner_patternA_red"] },
+      "tower":  { "build": "model", "round": ["building_tower_A_blue", "building_tower_A_red"], "sides": true, "foot": [0.32, 0.33, 0.38] },
+      "keep":   { "build": "bricks", "color": [0.46, 0.40, 0.36], "roof": [0.20, 0.17, 0.20], "window": [1.6, 0.72, 0.22], "vary": 0.13, "banner": ["banner_patternA_blue", "banner_patternA_red"] },
+      "border": { "build": "bricks", "color": [0.27, 0.28, 0.34], "crenel": true, "brick": 1.7 }
+    },
+    "ground": { "layer": "grass", "a": [0.082, 0.115, 0.062], "b": [0.110, 0.145, 0.075] },
+    "paint": [
+      { "layer": "dirt", "a": [0.150, 0.130, 0.110], "b": [0.190, 0.165, 0.135], "noise": 0.55, "noiseScale": 0.12 },
+      { "layer": "tiles", "a": [0.195, 0.200, 0.225], "b": [0.255, 0.260, 0.285], "box": [0, 0, 41, 6.4], "rough": 0.35 },
+      { "layer": "cobble", "a": [0.180, 0.175, 0.185], "b": [0.240, 0.230, 0.240], "line": [[-42, -21.5], [42, -21.5]], "width": 2.7, "rough": 0.8 },
+      { "layer": "cobble", "a": [0.180, 0.175, 0.185], "b": [0.240, 0.230, 0.240], "line": [[0, -21], [0, 0]], "width": 1.7, "rough": 0.7 },
+      { "layer": "cobble", "a": [0.180, 0.175, 0.185], "b": [0.240, 0.230, 0.240], "line": [[-42, -21.5], [-42, 21.5]], "width": 2.2, "rough": 0.8 },
+      { "layer": "plain", "name": "carpet", "a": [0.055, 0.095, 0.330], "b": [0.055, 0.095, 0.330], "box": [-25, 0, 13.5, 0.95], "rough": 0.12, "once": true },
+      { "layer": "plain", "name": "carpet", "a": [0.330, 0.050, 0.050], "b": [0.330, 0.050, 0.050], "box": [25, 0, 13.5, 0.95], "rough": 0.12, "once": true }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "grass", "density": 5, "height": [0.15, 0.33], "colors": [[0.15, 0.24, 0.10], [0.19, 0.28, 0.11], [0.24, 0.26, 0.12]] },
+      { "kind": "flower", "on": "grass", "density": 0.35, "clump": 0.55, "height": [0.18, 0.3], "colors": [[0.85, 0.85, 1.0], [0.9, 0.75, 0.35]], "stem": [0.12, 0.2, 0.08] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 330, "color": [0.30, 0.30, 0.34] },
+      { "kind": "model", "models": ["sack", "barrel", "resource_lumber", "log_stack"], "on": ["dirt"], "count": 40, "size": [0.2, 0.4], "color": [0.9, 0.85, 0.85] }
+    ],
+    "surround": [
+      { "build": "bricks", "count": 30, "size": [1.8, 3.6], "tall": 2.6, "from": 6, "to": 16, "color": [0.18, 0.19, 0.24], "crenel": true, "brick": 2.2 },
+      { "models": ["Tree_4_B_Color1", "Tree_4_C_Color1"], "count": 60, "size": [0.8, 1.3], "from": 4, "to": 16, "tint": [0.35, 0.45, 0.6] }
+    ],
+    "models": [
+      { "model": "building_castle_blue", "model2": "building_castle_red", "pos": [-56, -4], "height": 17, "turn": 90 },
+      { "model": "building_tower_A_blue", "model2": "building_tower_A_red", "pos": [-51.5, -17], "height": 9, "turn": 90 },
+      { "model": "building_tower_A_blue", "model2": "building_tower_A_red", "pos": [-51.5, 13], "height": 9, "turn": 90 }
+    ],
+    "decor": [
+      { "kind": "brazier", "pos": [-19.7, -10.8], "y": 3.7, "size": 0.85, "color": [1.0, 0.50, 0.16], "power": 14, "radius": 12 },
+      { "kind": "brazier", "pos": [-19.7, 10.8], "y": 3.7, "size": 0.85, "color": [1.0, 0.50, 0.16], "power": 14, "radius": 12 },
+      { "kind": "brazier", "pos": [-3.6, -10.8], "y": 3.7, "size": 0.85, "color": [1.0, 0.50, 0.16], "power": 14, "radius": 12 },
+      { "kind": "brazier", "pos": [-33, -10.8], "y": 3.7, "size": 0.85, "color": [1.0, 0.50, 0.16], "power": 14, "radius": 12 },
+      { "kind": "brazier", "pos": [-20, 0], "y": 4.6, "size": 0.9, "color": [1.0, 0.50, 0.16], "power": 14, "radius": 12 },
+      { "kind": "glow", "pos": [-15.5, -17.8], "y": 1.8, "color": [1.0, 0.55, 0.22], "power": 8, "radius": 9 }
+    ]
+  },
+
+  "ember_rift": {
+    // Black rock and ash. The lava is the strongest light on the map.
+    "moon":    { "color": [0.78, 0.42, 0.34], "dir": [0.45, -1.0, -0.50] },
+    "ambient": [0.110, 0.080, 0.105],
+    "sky":     { "top": [0.020, 0.008, 0.012], "bottom": [0.120, 0.040, 0.025] },
+    "mist":    { "color": [0.075, 0.036, 0.030], "density": 0.34, "falloff": 1.4, "drift": 0.12, "scale": 0.12, "spellGlow": 0.028, "wisps": 5, "wispAlpha": 0.24 },
+    "grade":   { "exposure": 1.14, "contrast": 0.17, "saturation": 1.12, "lift": [0.005, 0.000, 0.003], "gain": [1.0, 0.98, 0.96], "vignette": 0.5 },
+    "bloom":   { "strength": 0.22, "threshold": 1.05 },
+    "occlusion": 0.8, "scenery": [0.75, 0.62, 0.62],
+    "wizard":  { "fill": [0.20, 0.19, 0.22], "rim": 0.85 },
+    "dust":    { "rate": 3, "color": [1.0, 0.50, 0.25] },
+    "weather": { "kind": "embers", "rate": 22, "color": [2.4, 0.75, 0.15] },
+    "torches": [], "mirror": true, "ambience": "lava", "gapColor": [0.19, 0.125, 0.115],
+    "styles": {
+      "basalt": { "build": "rock", "color": [0.215, 0.180, 0.190] },
+      "border": { "build": "rock", "color": [0.135, 0.110, 0.115] }
+    },
+    "ground": { "layer": "basalt", "a": [0.112, 0.095, 0.102], "b": [0.170, 0.142, 0.146] },
+    "paint": [
+      { "layer": "ash", "a": [0.190, 0.165, 0.160], "b": [0.235, 0.205, 0.195], "noise": 0.48, "noiseScale": 0.09 },
+      { "layer": "ash", "name": "path", "a": [0.255, 0.215, 0.195], "b": [0.300, 0.250, 0.225], "line": [[-47, 2], [-32, 3], [-20, 1.5], [0, 0]], "width": 1.7, "rough": 0.9 },
+      { "layer": "ash", "name": "path", "a": [0.255, 0.215, 0.195], "b": [0.300, 0.250, 0.225], "line": [[-34, -16], [-18, -17], [-3, -13], [8, -13], [24, -13], [32, -3]], "width": 1.5, "rough": 0.9 },
+      { "layer": "basalt", "name": "bank", "a": [0.085, 0.070, 0.075], "b": [0.120, 0.095, 0.098], "near": "gaps", "within": 1.5, "rough": 0.7 }
+    ],
+    "foliage": [
+      { "kind": "grass", "on": "ash", "density": 1.6, "clump": 0.42, "height": [0.16, 0.36], "colors": [[0.30, 0.20, 0.14], [0.36, 0.16, 0.09], [0.24, 0.18, 0.15]] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 520, "color": [0.20, 0.165, 0.17] },
+      { "kind": "model", "models": ["Rock_1_A_Color1", "Rock_1_C_Color1", "Rock_2_C_Color1", "Rock_3_K_Color1", "Rock_3_R_Color1"], "count": 60, "size": [0.2, 0.4], "color": [0.55, 0.42, 0.42] },
+      { "kind": "model", "models": ["ribcage", "bone_A", "skull"], "on": ["ash"], "count": 22, "size": [0.2, 0.4], "color": [1.0, 0.85, 0.75] }
+    ],
+    "surround": [
+      { "build": "rock", "count": 80, "size": [2.0, 5.0], "tall": 1.7, "from": 4, "to": 16, "color": [0.095, 0.070, 0.075] },
+      { "models": ["tree_dead_large", "tree_dead_medium"], "count": 30, "size": [1.0, 1.6], "from": 3, "to": 11, "tint": [0.6, 0.45, 0.45] }
+    ],
+    "decor": []
+  },
+
+  "harvest_vale": {
+    // The golden hour before sunset over wheat fields, the warmest map of all.
+    "moon":    { "color": [1.70, 1.02, 0.48], "dir": [0.85, -0.80, -0.30] },
+    "ambient": [0.150, 0.132, 0.190],
+    "sky":     { "top": [0.060, 0.060, 0.120], "bottom": [0.320, 0.190, 0.130] },
+    "mist":    { "color": [0.200, 0.135, 0.090], "density": 0.16, "falloff": 1.6, "drift": 0.08, "scale": 0.10, "spellGlow": 0.024, "wisps": 3, "wispAlpha": 0.16 },
+    "grade":   { "exposure": 0.98, "contrast": 0.17, "saturation": 1.16, "lift": [0.003, 0.001, 0.006], "gain": [1.0, 0.985, 0.95], "vignette": 0.42 },
+    "bloom":   { "strength": 0.18, "threshold": 1.2 },
+    "occlusion": 0.72, "scenery": [0.85, 0.80, 0.78],
+    "wizard":  { "fill": [0.14, 0.14, 0.17], "rim": 0.6 },
+    "dust":    { "rate": 4, "color": [1.0, 0.8, 0.45] },
+    "weather": { "kind": "pollen", "rate": 16, "color": [1.6, 1.1, 0.5] },
+    "torches": [], "mirror": true, "ambience": "field",
+    "styles": {
+      "barn":     { "build": "model", "box": ["building_home_B_yellow", "building_home_A_yellow"], "foot": [0.40, 0.38, 0.36] },
+      "windmill": { "build": "model", "round": ["building_windmill_yellow"], "fit": 0.84, "foot": [0.42, 0.40, 0.38] },
+      "church":   { "build": "model", "box": ["building_church_yellow"], "turn": false, "foot": [0.42, 0.40, 0.38] },
+      "hay":      { "build": "bricks", "color": [0.70, 0.50, 0.15], "brick": 0.8, "vary": 0.2 },
+      "fence":    { "build": "model", "box": ["fence_simple"], "repeat": true, "tint": [0.9, 0.6, 0.4] },
+      "border":   { "build": "hedge", "color": [0.14, 0.24, 0.05], "flower": [0.9, 0.6, 0.2], "flowers": 0.05 }
+    },
+    "ground": { "layer": "grass", "a": [0.150, 0.190, 0.045], "b": [0.200, 0.235, 0.055] },
+    "paint": [
+      { "layer": "field", "name": "wheat", "a": [0.330, 0.220, 0.075], "b": [0.400, 0.270, 0.090], "box": [-6.5, -20, 6.2, 8.4, 8], "rough": 0.6, "angle": 8 },
+      { "layer": "field", "name": "wheat", "a": [0.330, 0.220, 0.075], "b": [0.400, 0.270, 0.090], "box": [-38, 21, 6.5, 7, -6], "rough": 0.6, "angle": -6 },
+      { "layer": "field", "name": "soil", "a": [0.200, 0.125, 0.075], "b": [0.240, 0.150, 0.085], "box": [-20, 26.5, 7.5, 4, 0], "rough": 0.5, "angle": 0 },
+      { "layer": "field", "name": "soil", "a": [0.200, 0.125, 0.075], "b": [0.240, 0.150, 0.085], "box": [-36, -20, 5, 6, 12], "rough": 0.5, "angle": 102 },
+      { "layer": "dirt", "a": [0.360, 0.250, 0.150], "b": [0.420, 0.300, 0.185], "line": [[-47, 1], [-32.5, 1.2], [-30, 5.4], [-19.5, 5.2], [-10, 1.5], [0, 0]], "width": 1.6, "rough": 0.7 },
+      { "layer": "dirt", "a": [0.360, 0.250, 0.150], "b": [0.420, 0.300, 0.185], "line": [[-10, 1.5], [-18, -9], [-28, -11], [-47, -12]], "width": 1.3, "rough": 0.7 },
+      { "layer": "dirt", "a": [0.360, 0.250, 0.150], "b": [0.420, 0.300, 0.185], "line": [[-20, 5.2], [-20, 17], [-13.5, 19.5]], "width": 1.3, "rough": 0.7 },
+      { "layer": "dirt", "a": [0.360, 0.250, 0.150], "b": [0.420, 0.300, 0.185], "circle": [-20, 17, 3.8], "rough": 0.7 },
+      { "layer": "dirt", "a": [0.360, 0.250, 0.150], "b": [0.420, 0.300, 0.185], "circle": [0, 0, 4.4], "rough": 0.8 }
+    ],
+    "foliage": [
+      { "kind": "wheat", "on": "wheat", "density": 9, "height": [0.44, 0.58], "colors": [[0.95, 0.66, 0.20], [0.85, 0.56, 0.16], [1.0, 0.74, 0.28]], "stem": [0.62, 0.46, 0.14] },
+      { "kind": "grass", "on": "grass", "density": 5, "height": [0.16, 0.38], "colors": [[0.30, 0.38, 0.08], [0.38, 0.42, 0.09], [0.26, 0.34, 0.08]] },
+      { "kind": "fern", "on": "soil", "density": 1.6, "height": [0.2, 0.32], "colors": [[0.20, 0.38, 0.08], [0.24, 0.42, 0.10]] },
+      { "kind": "flower", "on": "grass", "density": 0.9, "clump": 0.52, "height": [0.22, 0.38], "colors": [[0.95, 0.18, 0.10], [1.0, 0.80, 0.20], [0.95, 0.92, 0.85]], "stem": [0.22, 0.32, 0.08] }
+    ],
+    "scatter": [
+      { "kind": "pebble", "count": 150, "color": [0.46, 0.38, 0.30] },
+      { "kind": "model", "models": ["pumpkin_orange", "crop_melon"], "on": ["soil"], "count": 60, "size": [0.22, 0.4], "color": [1, 1, 0.9] },
+      { "kind": "model", "models": ["stump_round", "log_large", "Bush_2_A_Color1", "Bush_1_A_Color1"], "on": ["grass"], "count": 60, "size": [0.24, 0.42], "color": [1.0, 0.85, 0.6] }
+    ],
+    "surround": [
+      { "models": ["Tree_1_A_Color1", "Tree_1_B_Color1", "Tree_1_C_Color1", "Tree_3_B_Color1"], "count": 90, "size": [0.8, 1.2], "from": 4, "to": 16, "tint": [0.95, 0.75, 0.5] },
+      { "models": ["Bush_1_C_Color1", "Bush_3_A_Color1"], "count": 60, "size": [1, 1.8], "from": 2.5, "to": 10, "tint": [0.95, 0.8, 0.5] }
+    ],
+    "models": [
+      { "model": "building_market_yellow", "pos": [-52, 18], "height": 5, "turn": 90 },
+      { "model": "building_home_A_yellow", "pos": [-53, -8], "height": 6, "turn": 90 },
+      { "model": "building_well_yellow", "pos": [-51, 5], "height": 3, "turn": 90 },
+      { "model": "building_blacksmith_yellow", "pos": [-53, -20], "height": 5.5, "turn": 90 },
+      { "model": "wheelbarrow", "pos": [-49.5, 9], "height": 1.1, "turn": 40 },
+      { "model": "building_watermill_yellow", "pos": [-30, -38.5], "height": 7, "turn": 0 }
+    ],
+    "decor": []
+  }
+}

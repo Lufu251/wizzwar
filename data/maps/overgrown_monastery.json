@@ -1,0 +1,31 @@
+{
+  // The narrow map: cloister walks around an open garden, with rooms in the corners. Every wall has several openings.
+  "title": "Overgrown Monastery",
+  "mode": "lws",
+  "size": "medium",
+  "players": [4, 6],
+  "bounds": {"rect": [30, 21]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.8},
+  "safeEnd": [0, 0],
+  "points": [[-15, 11], [0, 0], [15, -11]],
+  "teamSpawns": [[-27.2, -7.5, 0], [-27.2, -2.5, 0], [-27.2, 2.5, 0], [-27.2, 7.5, 0]],
+  "ffaSpawns": [[-27, -18, 0], [-27, 18, 0], [-4, -18.2, 90], [-15.2, 0, 0]],
+  "sandbox": [[-7.5, 0, 0]],
+  "dummies": [[0, 0, 180], [6, -4, 180], [7, 3.5, 180], [2, 3, 180], [14, 0, 180]],
+  "blocks": [
+    {"kind": "wall", "box": [4, 0.7], "pos": [-7, -7.8], "h": 2.8},
+    {"kind": "wall", "box": [4, 0.7], "pos": [-7, 7.8], "h": 2.8},
+    {"kind": "wall", "box": [0.7, 2.2], "pos": [-10.3, -5.3], "h": 2.8},
+    {"kind": "wall", "box": [0.7, 2.2], "pos": [-10.3, 5.3], "h": 2.8},
+    {"kind": "wall", "box": [4.8, 0.7], "pos": [-13.5, -14.6], "h": 2.8},
+    {"kind": "wall", "box": [4.8, 0.7], "pos": [-13.5, 14.6], "h": 2.8},
+    {"kind": "wall", "box": [3.2, 0.7], "pos": [0, -14.6], "h": 2.8},
+    {"kind": "wall", "box": [0.7, 4], "pos": [-20.3, -6], "h": 2.8},
+    {"kind": "wall", "box": [0.7, 4], "pos": [-20.3, 6], "h": 2.8},
+    {"kind": "tree", "circle": 0.9, "pos": [-5, 0], "h": 4.5},
+    {"kind": "hedge", "box": [1.8, 0.5], "pos": [0, -4.6], "h": 0.8, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.1, 0.17, 0.08], "groundB": [0.14, 0.21, 0.09], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

@@ -1,0 +1,32 @@
+{
+  // One chasm splits the map and each team owns a side. Three bridges cross it; the middle one widens into a platform. Mind the edge.
+  "title": "Shattered Span",
+  "mode": "tdm",
+  "size": "medium",
+  "players": [4, 6],
+  "bounds": {"rect": [34, 21]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.4},
+  "safeEnd": [0, 0],
+  "points": [[-19, -14.5], [0, 0], [19, 14.5]],
+  "teamSpawns": [[-31.5, -7.5, 0], [-31.5, -2.5, 0], [-31.5, 2.5, 0], [-31.5, 7.5, 0]],
+  "ffaSpawns": [[-32, -18, 0], [-32, 18, 0], [-13, -18.5, 90], [-13.4, 4, 0]],
+  "sandbox": [[-13, 0, 0]],
+  "dummies": [[-7, 0, 180], [0, -2, 180], [0, 3, 180], [12, 0, 180], [16, 0, 180]],
+  "gaps": [
+    {"box": [11, 1.7], "pos": [0, -19.6]},
+    {"box": [11, 3.4], "pos": [0, -9]},
+    {"box": [2.5, 1.8], "pos": [-8.5, -4.3]},
+    {"box": [2.5, 1.8], "pos": [8.5, -4.3]},
+    {"circle": 2.6, "pos": [-10.2, -9.2]},
+    {"circle": 2.4, "pos": [10.6, -8.6]}
+  ],
+  "blocks": [
+    {"kind": "cliff", "box": [1.6, 5.6], "pos": [-25.5, -2.4], "rot": 4, "h": 3.6},
+    {"kind": "cliff", "circle": 2.9, "pos": [-25, 8.6], "h": 3.4},
+    {"kind": "cliff", "box": [2.6, 1.8], "pos": [-18.4, -8], "rot": -20, "h": 3.2},
+    {"kind": "ledge", "box": [0.55, 2], "pos": [-13.8, -3.6], "h": 0.8, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.17, 0.15, 0.17], "groundB": [0.2, 0.18, 0.19], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

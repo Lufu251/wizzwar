@@ -1,0 +1,28 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base", "hidden": true, "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/.vcpkg/scripts/buildsystems/vcpkg.cmake",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    { "name": "linux", "inherits": "base", "displayName": "Linux client, server and tests",
+      "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-linux" } },
+    { "name": "windows", "inherits": "base", "displayName": "Windows with Visual Studio (run from a developer prompt)",
+      "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-windows-static-md" } },
+    { "name": "windows-cross", "inherits": "base", "displayName": "Windows .exe built on Linux with MinGW-w64",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "Windows",
+        "CMAKE_C_COMPILER": "x86_64-w64-mingw32-gcc", "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-g++", "CMAKE_RC_COMPILER": "x86_64-w64-mingw32-windres",
+        "VCPKG_TARGET_TRIPLET": "x64-mingw-static", "VCPKG_HOST_TRIPLET": "x64-linux" } },
+    { "name": "server", "inherits": "base", "displayName": "Server only, no graphics dependencies",
+      "cacheVariables": { "WIZZWAR_CLIENT": "OFF", "WIZZWAR_TESTS": "OFF", "VCPKG_MANIFEST_NO_DEFAULT_FEATURES": "ON" } }
+  ],
+  "buildPresets": [
+    { "name": "linux", "configurePreset": "linux" },
+    { "name": "windows", "configurePreset": "windows" },
+    { "name": "windows-cross", "configurePreset": "windows-cross" },
+    { "name": "server", "configurePreset": "server" }
+  ]
+}

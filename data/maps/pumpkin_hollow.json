@@ -1,0 +1,24 @@
+{
+  // A ring road around a walled graveyard with four openings. The middle is open and belongs to whoever dares to stand in it.
+  "title": "Pumpkin Hollow",
+  "mode": "lws",
+  "size": "duel",
+  "players": [1, 4],
+  "bounds": {"circle": 23},
+  "symmetry": 4,
+  "border": {"kind": "border", "h": 2},
+  "safeEnd": [0, 0],
+  "points": [[0, 0]],
+  "teamSpawns": [[-20.8, -3, 0], [-20.8, 3, 0], [-19.4, -8, 0], [-19.4, 8, 0]],
+  "ffaSpawns": [[20.6, 3.5, 190], [8.13, 19.15, 247]],
+  "sandbox": [[-5, 0, 0]],
+  "dummies": [[2, -2, 180], [4, 1.5, 180], [0, 5, 180], [14, 0, 180], [0, -14, 90]],
+  "blocks": [
+    {"kind": "graveyard", "box": [2.65, 0.6], "pos": [8.57, 5.15], "rot": 59, "h": 1.9},
+    {"kind": "graveyard", "box": [2.65, 0.6], "pos": [5.15, 8.57], "rot": 31, "h": 1.9},
+    {"kind": "crypt", "box": [2.5, 2], "pos": [12.02, 12.02], "rot": 45, "h": 3.4},
+    {"kind": "pumpkin", "circle": 1.15, "pos": [16.34, 2.3], "h": 0.95, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.165, 0.135, 0.115], "groundB": [0.205, 0.165, 0.125], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

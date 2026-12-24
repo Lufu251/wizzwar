@@ -1,0 +1,375 @@
+// Everything that goes over the wire.
+#pragma once
+#include "bytes.hpp"
+#include "core.hpp"
+#include "match.hpp"
+#include <optional>
+
+namespace wz {
+
+constexpr u32 kProtocolVersion = 8; // bump on any change to this file, PlayerCore or stepCore
+constexpr u16 kDefaultPort = 27500;
+
+// ENet channels
+constexpr u8 kChControl = 0; // reliable
+constexpr u8 kChState = 1;   // unreliable: inputs and snapshots
+constexpr u8 kChEvents = 2;  // reliable: game events
+constexpr int kChannels = 3;
+
+constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
+constexpr int kMaxInputsPerPacket = 12;
+
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Count };
+
+// ---- client to server
+
+struct HelloMsg {
+    static constexpr Msg kId = Msg::Hello;
+    u32 version = kProtocolVersion; // must stay the first field forever
+    std::string name, password;
+    template <class A> void serialize(A& a) { a.raw(version); a.str(name, 64); a.str(password, kMaxPassword); }
+};
+struct SetTeamMsg {
+    static constexpr Msg kId = Msg::SetTeam;
+    u8 team = 0;
+    template <class A> void serialize(A& a) { a.en(team, 2); }
+};
+struct SetReadyMsg {
+    static constexpr Msg kId = Msg::SetReady;
+    u8 ready = 0;
+    template <class A> void serialize(A& a) { a.en(ready, 2); }
+};
+constexpr u8 kNoVote = 0xff;
+struct VoteMsg { // for the next match, replaces the previous vote of this player
+    static constexpr Msg kId = Msg::Vote;
+    std::string map;   // empty = no vote
+    u8 mode = kNoVote; // Mode
+    template <class A> void serialize(A& a) { a.str(map, 64); a.raw(mode); }
+};
+struct LeaveSandboxMsg {
+    static constexpr Msg kId = Msg::LeaveSandbox;
+    template <class A> void serialize(A&) {}
+};
+struct InputsMsg { // the newest inputs, oldest first; repeats unacknowledged ones so a lost packet costs nothing
+    static constexpr Msg kId = Msg::Inputs;
+    u8 matchId = 0;
+    std::vector<InputCmd> cmds;
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.size(cmds, kMaxInputsPerPacket);
+        for (InputCmd& c : cmds) {
+            a.raw(c.seq);
+            a.raw(c.viewTick);
+            a.quant(c.aim.x, 256);
+            a.quant(c.aim.y, 256);
+            a.en(c.buttons, 64);
+            a.en(c.pressCount, kMaxPressesPerInput + 1);
+            for (int i = 0; i < c.pressCount; ++i) a.en(c.presses[i], kBasicElementCount);
+        }
+    }
+};
+
+// ---- server to client
+
+struct RejectMsg {
+    static constexpr Msg kId = Msg::Reject;
+    u32 version = kProtocolVersion;
+    std::string reason;
+    template <class A> void serialize(A& a) { a.raw(version); a.str(reason, 256); }
+};
+struct WelcomeMsg {
+    static constexpr Msg kId = Msg::Welcome;
+    u8 slot = 0;
+    std::string serverName;
+    std::string balance; // merged balance JSON
+    struct MapInfo { std::string id; u64 checksum = 0; };
+    std::vector<MapInfo> maps; // the rotation, to compare with our own files
+    template <class A> void serialize(A& a) {
+        a.raw(slot);
+        a.str(serverName, 64);
+        a.str(balance, 128 * 1024);
+        a.size(maps, 64);
+        for (MapInfo& m : maps) { a.str(m.id, 64); a.raw(m.checksum); }
+    }
+};
+struct RosterEntry {
+    u8 slot = 0;
+    std::string name;
+    u8 team = 0, ready = 0;
+    u16 ping = 0;
+    i16 kills = 0, deaths = 0, score = 0;
+    u8 mapVote = kNoVote, modeVote = kNoVote; // index into candidates, Mode
+};
+struct MapChoice { // a map that can be voted for
+    std::string id, title;
+    u8 least = 1, most = 8;
+    MapSize size = MapSize::Duel;
+};
+struct RosterMsg { // lobby and scoreboard
+    static constexpr Msg kId = Msg::Roster;
+    u8 inMatch = 0;
+    Mode mode = Mode::TeamDeathmatch;
+    std::string mapTitle, notice, mapId;
+    u8 maxPlayers = 8, mapMin = 1, mapMax = 8;
+    MapSize mapSize = MapSize::Duel;
+    std::vector<MapChoice> candidates; // empty = no vote on the map
+    u8 modeVote = 0;                   // the mode can be voted on
+    std::vector<RosterEntry> players;
+    template <class A> void serialize(A& a) {
+        a.en(inMatch, 2);
+        a.en(mode, kModeCount);
+        a.str(mapTitle, 64);
+        a.str(notice, 200);
+        a.raw(maxPlayers);
+        a.str(mapId, 64);
+        a.raw(mapMin);
+        a.raw(mapMax);
+        a.en(mapSize, 3);
+        a.size(candidates, 64);
+        for (MapChoice& m : candidates) {
+            a.str(m.id, 64);
+            a.str(m.title, 64);
+            a.raw(m.least);
+            a.raw(m.most);
+            a.en(m.size, 3);
+        }
+        a.en(modeVote, 2);
+        a.size(players, kMaxPlayers);
+        for (RosterEntry& p : players) {
+            a.en(p.slot, kMaxPlayers);
+            a.str(p.name, 64);
+            a.en(p.team, 2);
+            a.en(p.ready, 2);
+            a.raw(p.ping); a.raw(p.kills); a.raw(p.deaths); a.raw(p.score);
+            a.raw(p.mapVote); a.raw(p.modeVote);
+        }
+    }
+};
+struct MatchStartMsg {
+    static constexpr Msg kId = Msg::MatchStart;
+    u8 matchId = 0;
+    Mode mode = Mode::Sandbox;
+    std::string mapId, mapJson, balance;
+    u64 mapSum = 0;
+    u16 killsToWin = 0, roundsToWin = 0, scoreToWin = 0;
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.en(mode, kModeCount);
+        a.str(mapId, 64);
+        a.str(mapJson, 512 * 1024);
+        a.raw(mapSum);
+        a.str(balance, 128 * 1024);
+        a.raw(killsToWin);
+        a.raw(roundsToWin);
+        a.raw(scoreToWin);
+    }
+};
+
+enum StatusBits : u8 { StWet = 1, StBurning = 2, StChilled = 4, StFrozen = 8, StHaste = 16, StProtected = 32, StAlive = 64, StDummy = 128 };
+
+template <class A> void serializeElements(A& a, ElementSet& s) { // 3 x 4 bits
+    u16 bits = 0;
+    if constexpr (!A::reading)
+        for (int i = 0; i < kQueueSize; ++i) bits |= u16((i < s.n ? int(s.e[i]) : 15) << (4 * i));
+    a.raw(bits);
+    if constexpr (A::reading) {
+        s.clear();
+        for (int i = 0; i < kQueueSize; ++i)
+            if (int v = bits >> (4 * i) & 15; v < kElementCount) s.add(Element(v));
+    }
+}
+template <class A> void serializePos(A& a, vec2& v) { a.quant(v.x, 256); a.quant(v.y, 256); }
+template <class A> void serializeAngle(A& a, float& v) { // any number of turns: only the direction counts
+    if constexpr (!A::reading) v = wrapAngle(v);
+    a.quant(v, 32767 / 7.f);
+}
+
+struct ActorState {
+    u8 id = 0, status = 0;
+    vec2 pos{0};
+    float facing = 0, health = 0, ward = 0;
+    ElementSet queue, spell;
+    CastState cast = CastState::None;
+    float castTime = 0;
+    u16 resistMask = 0; // one bit per element. Life: a heal shield is at work
+    template <class A> void serialize(A& a) {
+        a.en(id, kMaxActors);
+        a.raw(status);
+        serializePos(a, pos);
+        serializeAngle(a, facing);
+        a.quant(health, 100);
+        a.quant(ward, 100);
+        serializeElements(a, queue);
+        serializeElements(a, spell);
+        a.en(cast, 4);
+        a.quant(castTime, 256);
+        a.raw(resistMask);
+    }
+};
+struct ProjectileState {
+    u16 id = 0;
+    u8 owner = 0;
+    ProjectileKind kind{};
+    ElementSet spell;
+    vec2 pos{0}, vel{0};
+    u32 castSeq = 0;
+    u8 index = 0;
+    template <class A> void serialize(A& a) {
+        a.raw(id);
+        a.en(owner, kMaxActors);
+        a.en(kind, 2);
+        serializeElements(a, spell);
+        serializePos(a, pos);
+        serializePos(a, vel);
+        a.raw(castSeq);
+        a.raw(index);
+    }
+};
+struct StructureState {
+    u16 id = 0;
+    u8 owner = 0;
+    StructureKind kind{};
+    ElementSet spell;
+    Obb box;
+    float health = 1; // 0..1
+    float age = 0;
+    u32 castSeq = 0;
+    u8 index = 0;
+    template <class A> void serialize(A& a) {
+        a.raw(id);
+        a.en(owner, kMaxActors);
+        a.en(kind, int(StructureKind::Count));
+        a.raw(castSeq);
+        a.raw(index);
+        serializeElements(a, spell);
+        serializePos(a, box.pos);
+        serializeAngle(a, box.angle);
+        serializePos(a, box.half);
+        a.quant(health, 1000);
+        a.quant(age, 100);
+    }
+};
+
+struct SnapshotMsg {
+    static constexpr Msg kId = Msg::Snapshot;
+    u8 matchId = 0;
+    u32 tick = 0;
+    Phase phase{};
+    float timer = 0, safeRadius = 0;
+    u8 round = 0, winner = kNoActor;
+    i16 teamScore[2]{};
+    u32 ackSeq = 0;  // last input of the receiving client that is included in this state
+    PlayerCore self; // exact state for prediction
+    float respawnIn = 0;
+    std::vector<ActorState> actors;
+    std::vector<ProjectileState> projectiles;
+    std::vector<StructureState> structures;
+    std::vector<PointState> points; // like arena.points
+
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.raw(tick);
+        a.en(phase, 5);
+        a.f32(timer);
+        a.f32(safeRadius);
+        a.raw(round);
+        a.raw(winner);
+        a.raw(teamScore[0]);
+        a.raw(teamScore[1]);
+        a.raw(ackSeq);
+        a.f32(self.pos.x); a.f32(self.pos.y);
+        a.f32(self.vel.x); a.f32(self.vel.y);
+        a.f32(self.push.x); a.f32(self.push.y);
+        a.f32(self.facing);
+        serializeElements(a, self.queue);
+        a.en(self.cast, 4);
+        serializeElements(a, self.spell);
+        a.f32(self.castTime);
+        a.f32(self.castWant);
+        a.raw(self.wantButton);
+        a.en(self.laterCount, kMaxLaterElements + 1);
+        for (int i = 0; i < self.laterCount; ++i) a.en(self.later[i], kBasicElementCount);
+        a.en(self.castHeld, 2);
+        a.f32(self.cooldown);
+        for (float& c : self.magickCd) a.f32(c);
+        a.f32(self.haste); a.f32(self.chill); a.f32(self.freeze);
+        a.raw(self.castSeq);
+        a.en(self.alive, 2);
+        a.f32(respawnIn);
+        a.size(actors, kMaxActors);
+        for (auto& x : actors) x.serialize(a);
+        a.size(projectiles, 400);
+        for (auto& x : projectiles) x.serialize(a);
+        a.size(structures, 200);
+        for (auto& x : structures) x.serialize(a);
+        a.size(points, kMaxPoints);
+        for (PointState& p : points) {
+            a.raw(p.owner);
+            if constexpr (A::reading) if (p.owner > 1 && p.owner != kNoActor) a.fail();
+            a.quant(p.hold, 10000);
+            a.en(p.contested, 2);
+        }
+    }
+};
+
+struct EventsMsg {
+    static constexpr Msg kId = Msg::Events;
+    u8 matchId = 0;
+    std::vector<GameEvent> events;
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.size(events, 1000);
+        for (GameEvent& e : events) {
+            a.en(e.type, int(EventType::Count));
+            a.raw(e.tick);
+            a.raw(e.actor);
+            a.raw(e.other);
+            if constexpr (A::reading) {
+                if (e.actor >= kMaxActors && e.actor != kNoActor) a.fail();
+                if (e.other >= kMaxActors && e.other != kNoActor) a.fail();
+            }
+            serializePos(a, e.pos);
+            serializePos(a, e.pos2);
+            a.quant(e.a, 256);
+            serializeElements(a, e.elems);
+            a.raw(e.value);
+            a.raw(e.castSeq);
+            a.raw(e.flags);
+        }
+    }
+};
+
+// ---- packing
+
+template <class M> std::vector<u8> encode(M m) { // by value: writing clamps oversized containers
+    Writer w;
+    u8 id = u8(M::kId);
+    w.raw(id);
+    m.serialize(w);
+    return std::move(w.data);
+}
+// Empty if the packet is truncated, oversized or contains invalid values.
+template <class M> std::optional<M> decode(const u8* data, size_t n) {
+    if (n < 1 || data[0] != u8(M::kId)) return {};
+    Reader r(data + 1, n - 1);
+    M m;
+    m.serialize(r);
+    if (!r.done()) return {};
+    return m;
+}
+
+// The version field of a Hello from any protocol version.
+inline std::optional<u32> helloVersion(const u8* data, size_t n) {
+    if (n < 5 || data[0] != u8(Msg::Hello)) return {};
+    u32 v;
+    std::memcpy(&v, data + 1, 4);
+    return v;
+}
+
+// Printable name of at most kMaxName bytes, never empty.
+std::string cleanName(const std::string& s);
+
+SnapshotMsg makeSnapshot(const Match& m, u8 matchId);                                // shared part
+void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq);               // per client part
+
+} // namespace wz

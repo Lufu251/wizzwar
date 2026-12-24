@@ -1,0 +1,6 @@
+{
+  "name": "pthread-stubs",
+  "version": "0.5",
+  "port-version": 1,
+  "description": "Empty stand-in: glibc and mingw already provide every symbol. Avoids needing xorg-macros and autotools on the build machine."
+}

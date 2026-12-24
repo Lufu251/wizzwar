@@ -1,0 +1,19 @@
+{
+  // Base numbers per element. Every spell form multiplies these by its own "damageScale".
+  // damage / heal : hit points for ONE copy of the element at scale 1 (per second for beams and sprays)
+  // knockback     : push speed in units/second
+  // "stacking"    : multiplier for 1, 2 or 3 copies of the same element in a spell
+  "stacking": [1.0, 1.75, 2.4],
+  "elements": {
+    "water":     { "damage": 3,  "heal": 0,  "knockback": 9 },
+    "life":      { "damage": 0,  "heal": 14, "knockback": 0 },
+    "shield":    { "damage": 0,  "heal": 0,  "knockback": 0 },
+    "cold":      { "damage": 9,  "heal": 0,  "knockback": 0 },
+    "lightning": { "damage": 15, "heal": 0,  "knockback": 0 },
+    "arcane":    { "damage": 17, "heal": 0,  "knockback": 0 },
+    "earth":     { "damage": 22, "heal": 0,  "knockback": 11 },
+    "fire":      { "damage": 12, "heal": 0,  "knockback": 0 },
+    "steam":     { "damage": 14, "heal": 0,  "knockback": 0 },
+    "ice":       { "damage": 8,  "heal": 0,  "knockback": 0 }
+  }
+}

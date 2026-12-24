@@ -1,0 +1,8 @@
+{
+  // "elements" may be queued in any order.
+  "teleport":    { "elements": ["lightning", "lightning", "arcane"], "cooldown": 7,  "range": 9.5 },
+  "haste":       { "elements": ["lightning", "arcane", "fire"],      "cooldown": 14, "duration": 5, "speedScale": 1.6 },
+  "meteorStorm": { "elements": ["fire", "fire", "earth"],            "cooldown": 22, "range": 14, "radius": 5.2, "duration": 4.0,
+                   "interval": 0.24, "fallTime": 0.75, "blastRadius": 1.9, "damageScale": 0.75 },
+  "frostNova":   { "elements": ["cold", "cold", "arcane"],           "cooldown": 16, "radius": 6.0, "damageScale": 0.7, "freezeDuration": 1.8 }
+}

@@ -1,0 +1,144 @@
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="Wizzwar: ten wizards, each behind a different magic shield" width="100%">
+</p>
+
+<p align="center">
+  <b>A chaotic wizard arena for 1 to 8 friends.</b><br>
+  Eight elements, three slots, and friendly fire that is always on.
+</p>
+
+<p align="center">
+  <a href="../../releases">Download</a> ·
+  <a href="#start-playing">Start playing</a> ·
+  <a href="#the-maps">Maps</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="docs/hosting.md">Host a server</a> ·
+  <a href="docs/modding.md">Mod it</a>
+</p>
+
+## See it in action
+
+<p align="center">
+  <img src="docs/images/gameplay.webp" alt="A team fight with beams, meteors, ice and fire on three maps" width="100%">
+</p>
+
+There is no spell list to pick from. You press up to three elements, and what you mixed is what comes out: a beam, a boulder, a wall of fire, or a very embarrassing accident.
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/beam.webp" alt="Bounce a beam" width="100%"><br><b>Bounce a beam</b><br>Barriers are mirrors. Aim around the corner, or straight back at whoever is frying you.<br><code>S S A</code></td>
+<td width="33%" valign="top"><img src="docs/images/lightning.webp" alt="Chain lightning" width="100%"><br><b>Chain lightning</b><br>Jumps from wizard to wizard, friends included. Wet ones take 60 % more.<br><code>A A F</code></td>
+<td width="33%" valign="top"><img src="docs/images/rock.webp" alt="Throw a flaming boulder" width="100%"><br><b>Throw a flaming boulder</b><br>Hold to charge it. The longer you hold, the harder it lands.<br><code>D D F</code></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/ring.webp" alt="Wall yourself in" width="100%"><br><b>Wall yourself in</b><br>A ring of burning stone. Nobody gets in. Nobody mentions getting out.<br><code>E D F, all around</code></td>
+<td width="33%" valign="top"><img src="docs/images/nova.webp" alt="Freeze everyone" width="100%"><br><b>Freeze everyone</b><br>Frozen wizards cannot walk or cast, and rocks crack them for extra damage.<br><code>R R S, magick</code></td>
+<td width="33%" valign="top"><img src="docs/images/meteor.webp" alt="Drop the sky" width="100%"><br><b>Drop the sky</b><br>Meteor Storm. Stand somewhere else.<br><code>F F D, magick</code></td>
+</tr>
+</table>
+
+## Mix your magic
+
+| 💧 Water | 💚 Life | 🛡️ Shield | ❄️ Cold | ⚡ Lightning | 🔮 Arcane | 🪨 Earth | 🔥 Fire |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Q` | `W` | `E` | `R` | `A` | `S` | `D` | `F` |
+
+Every mix can be cast **forward**, **all around you** or **on yourself**. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out. The best tricks take two steps:
+
+- **Soak, then shock.** Lightning hurts wet wizards far more.
+- **Soak, chill, smash.** Cold freezes a wet wizard solid. Then bring a rock.
+- **Shove.** Chasms, lava and deep water kill. A strong push throws people in, and the kill is yours.
+- **Reflect.** A plain shield lets everything through except beams. Those it sends right back.
+- **Hide something.** Shield with Arcane lays mines. Add Fire, Cold, Water, Lightning or Steam for a different surprise.
+
+Some mixes are also **magicks**, cast with `Space`: Teleport `A A S`, Haste `A S F`, Meteor Storm `F F D` and Frost Nova `R R S`. The full rules are in the game, under **Spellbook**.
+
+## The maps
+
+Everyone votes in the lobby for the next map and mode.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/maps/sunken_courtyard.jpg" alt="Sunken Courtyard from above" width="100%"><br><b>Sunken Courtyard</b> · 1-4 players<br>An open court around a wide pool. Do not get wet.</td>
+<td width="50%" valign="top"><img src="assets/maps/pumpkin_hollow.jpg" alt="Pumpkin Hollow from above" width="100%"><br><b>Pumpkin Hollow</b> · 1-4 players<br>A ring road around a walled graveyard.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/maps/sunken_ruins.jpg" alt="Sunken Ruins from above" width="100%"><br><b>Sunken Ruins</b> · 4-6 players<br>Islands between deep canals, bridges and fords.</td>
+<td width="50%" valign="top"><img src="assets/maps/overgrown_monastery.jpg" alt="Overgrown Monastery from above" width="100%"><br><b>Overgrown Monastery</b> · 4-6 players<br>Narrow cloister walks around a quiet garden.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/maps/shattered_span.jpg" alt="Shattered Span from above" width="100%"><br><b>Shattered Span</b> · 4-6 players<br>Two sides of a chasm. Three bridges. Good luck.</td>
+<td width="50%" valign="top"><img src="assets/maps/frostmere.jpg" alt="Frostmere from above" width="100%"><br><b>Frostmere</b> · 4-6 players<br>A huge frozen lake where nobody can brake.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/maps/crystal_cavern.jpg" alt="Crystal Cavern from above" width="100%"><br><b>Crystal Cavern</b> · 6-8 players<br>Glowing caves joined by short tunnels.</td>
+<td width="50%" valign="top"><img src="assets/maps/forgotten_citadel.jpg" alt="Forgotten Citadel from above" width="100%"><br><b>Forgotten Citadel</b> · 6-8 players<br>Three long lanes between castle walls.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/maps/ember_rift.jpg" alt="Ember Rift from above" width="100%"><br><b>Ember Rift</b> · 6-8 players<br>A river of lava with islands and crossings.</td>
+<td width="50%" valign="top"><img src="assets/maps/harvest_vale.jpg" alt="Harvest Vale from above" width="100%"><br><b>Harvest Vale</b> · 6-8 players<br>Wide fields, a windmill, a church and barns.</td>
+</tr>
+</table>
+
+## Three ways to settle it
+
+| Mode | How to win |
+| --- | --- |
+| ⚔️ **Team Deathmatch** | The team with the most kills wins. Killing a teammate costs a point. |
+| 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
+| 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. [More about it](docs/capture-mode.md) |
+
+Alone on a server? Then you get a sandbox with training dummies to blow up.
+
+## Start playing
+
+1. **Get the game** for Windows or Linux from the [releases page](../../releases) and unpack it, or [build it yourself](docs/building.md). You need a graphics card and driver with Vulkan 1.3.
+2. **One of you hosts:** start `wizzwar_server` and open UDP port 27500. [How to host](docs/hosting.md)
+3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address.
+
+To try it alone, start both on your own computer and join `127.0.0.1`. Everybody needs the same version of the game.
+
+## Controls
+
+Everything can be rebound under Settings > Controls.
+
+| Input | Action |
+| --- | --- |
+| Hold left mouse | walk towards the cursor |
+| Q W E R / A S D F | Water, Life, Shield, Cold / Lightning, Arcane, Earth, Fire |
+| Right mouse | cast forward; hold to charge projectiles or sustain beams and sprays |
+| Shift + right mouse | cast around yourself |
+| Middle mouse | cast on yourself |
+| Space | cast a magick, if the queue matches one |
+| C | clear all elements that are not cast yet |
+| Tab | scoreboard |
+| Mouse wheel | zoom |
+| Esc, F3, F11 | menu, network statistics, fullscreen |
+
+<details>
+<summary><b>Graphics and comfort settings</b></summary>
+
+Under Settings > Graphics:
+
+| Setting | What it does |
+| --- | --- |
+| Quality | **High** has everything. **Medium** has softer edges, fewer particles and only two spell lights that cast shadows. **Low** also drops contact shading and the shadows of spell lights. All of them show every spell, danger zone and mark, so nobody has an advantage. |
+| Brightness | for dark screens or bright rooms |
+| Glow | the shine around spells |
+| Flash intensity | turn it down if flashes bother you; at 0 lightning fades instead of flickering |
+| Camera shake | at 0 the camera stays calm |
+| Camera follows cursor | how far the picture leans towards the cursor, 0 to 100 % |
+| Render resolution | the quickest way to more frames on a weak graphics card |
+
+</details>
+
+## Under the hood
+
+Wizzwar is written in C++20 with its own Vulkan 1.3 renderer. A dedicated server runs the only true simulation, and your own wizard still reacts at once, even on a bad connection.
+
+| Read more | |
+| --- | --- |
+| [Building and developing](docs/building.md) | compile it, test it, find your way around the code |
+| [Hosting a server](docs/hosting.md) | settings, voting, Docker |
+| [Changing the game](docs/modding.md) | balance, your own maps, how spells look and sound |
+| [Assets](ASSETS.md) | where models and fonts come from, with their licences |

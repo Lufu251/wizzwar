@@ -1,0 +1,531 @@
+#include "session.hpp"
+#include "log.hpp"
+#include "json_util.hpp"
+
+namespace wz {
+
+static constexpr double kInterpTicks = 6; // other wizards are drawn 100 ms in the past
+
+Session::Session() = default;
+Session::~Session() { disconnect(); }
+
+template <class M> void Session::send(const M& m, u8 channel, bool reliable) {
+    if (!m_peer) return;
+    auto d = encode(m);
+    ENetPacket* p = enet_packet_create(d.data(), d.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+    if (enet_peer_send(m_peer, channel, p) < 0) enet_packet_destroy(p);
+}
+
+void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag) {
+    disconnect();
+    error.clear();
+    m_name = name;
+    m_password = password;
+    state = State::Connecting;
+    m_connectStart = m_now;
+    // Looking up a host name can block for seconds, so do it in the background.
+    m_resolving = std::async(std::launch::async, [host, port, simulateLag, lagSettings = lag]() -> Resolved {
+        Resolved r;
+        try {
+            if (simulateLag) {
+                r.proxy = std::make_unique<LagProxy>(host, port, lagSettings);
+                enet_address_set_host_ip(&r.addr, "127.0.0.1");
+                r.addr.port = r.proxy->port();
+            } else {
+                if (enet_address_set_host(&r.addr, host.c_str()) < 0) r.error = "Cannot find the server \"" + host + "\".";
+                r.addr.port = port;
+            }
+        } catch (const std::exception& e) {
+            r.error = e.what();
+        }
+        return r;
+    });
+}
+
+void Session::openConnection(const ENetAddress& addr) {
+    m_host = enet_host_create(nullptr, 1, kChannels, 0, 0);
+    if (!m_host) return fail("Cannot open a network socket.");
+    m_host->maximumPacketSize = 2 * 1024 * 1024;
+    m_peer = enet_host_connect(m_host, &addr, kChannels, kProtocolVersion);
+    if (!m_peer) return fail("Cannot start the connection.");
+    enet_peer_timeout(m_peer, 32, 3000, 8000);
+}
+
+void Session::close() {
+    if (m_host) enet_host_destroy(m_host);
+    m_host = nullptr;
+    m_peer = nullptr;
+    m_proxy.reset();
+    state = State::Offline;
+    arena.reset();
+    m_snaps.clear();
+    m_events.clear();
+    m_pending.clear();
+    m_predicted.clear();
+    m_rejected.clear();
+    m_shownImpacts.clear();
+    m_shownBolts.clear();
+    m_wallBorn.clear();
+    ghosts.clear();
+    ghostWalls.clear();
+    presentationLag = 0;
+    lastDeath = {};
+    roster = {};
+}
+
+void Session::fail(const std::string& why) {
+    logInfo("connection ended: {}", why);
+    close();
+    error = why;
+}
+
+void Session::disconnect() {
+    if (m_resolving.valid()) m_resolving.wait();
+    m_resolving = {};
+    if (m_peer && state != State::Offline) {
+        enet_peer_disconnect(m_peer, 0);
+        ENetEvent ev;
+        for (int i = 0; i < 10; ++i) { // up to 100 ms for the goodbye
+            int r = enet_host_service(m_host, &ev, 10);
+            if (r > 0 && ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
+            if (r > 0 && ev.type == ENET_EVENT_TYPE_DISCONNECT) break;
+        }
+    }
+    close();
+}
+
+void Session::update(double now) {
+    double dt = std::clamp(now - m_now, 0.0, 0.25);
+    m_now = now;
+    m_smooth *= float(std::exp(-dt * 12));
+    if (state == State::Offline) return;
+
+    if (m_resolving.valid()) {
+        if (m_resolving.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        Resolved r = m_resolving.get();
+        if (!r.error.empty()) return fail(r.error);
+        m_proxy = std::move(r.proxy);
+        m_connectStart = now;
+        openConnection(r.addr);
+        if (!m_host) return;
+    }
+
+    ENetEvent ev;
+    while (m_host && enet_host_service(m_host, &ev, 0) > 0) {
+        if (ev.type == ENET_EVENT_TYPE_CONNECT) {
+            enet_peer_throttle_configure(m_peer, 5000, 32, 0);
+            state = State::Joining;
+            HelloMsg h;
+            h.name = m_name;
+            h.password = m_password;
+            send(h, kChControl, true);
+        } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
+            onPacket(ev.packet->data, ev.packet->dataLength);
+            enet_packet_destroy(ev.packet);
+        } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
+            m_peer = nullptr;
+            fail(!error.empty() ? error : state == State::Connecting ? "The server did not answer." : "Lost the connection to the server.");
+        }
+    }
+    if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail("The server did not answer.");
+}
+
+void Session::onPacket(const u8* data, size_t n) {
+    if (n == 0) return;
+    switch (Msg(data[0])) {
+    case Msg::Reject:
+        if (auto m = decode<RejectMsg>(data, n)) error = m->reason; // the disconnect follows
+        break;
+    case Msg::Welcome:
+        if (auto m = decode<WelcomeMsg>(data, n)) {
+            slot = std::min<u8>(m->slot, kMaxPlayers - 1);
+            serverName = m->serverName;
+            serverMaps = std::move(m->maps);
+            state = State::Lobby;
+        }
+        break;
+    case Msg::Roster:
+        if (auto m = decode<RosterMsg>(data, n)) {
+            roster = std::move(*m);
+            if (!roster.inMatch && state == State::Match) {
+                state = State::Lobby;
+                arena.reset();
+                m_snaps.clear();
+                m_events.clear();
+                ghosts.clear();
+            }
+        }
+        break;
+    case Msg::MatchStart:
+        if (auto m = decode<MatchStartMsg>(data, n)) onMatchStart(std::move(*m));
+        break;
+    case Msg::Snapshot:
+        if (auto m = decode<SnapshotMsg>(data, n)) onSnapshot(std::move(*m));
+        break;
+    case Msg::Events:
+        if (auto m = decode<EventsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) {
+            m_events.insert(m_events.end(), m->events.begin(), m->events.end());
+            for (const GameEvent& e : m->events)
+                if (e.type == EventType::Death) lastDeath = e;
+        }
+        break;
+    default: break;
+    }
+}
+
+void Session::onMatchStart(MatchStartMsg&& m) {
+    try {
+        if (mapChecksum(m.mapJson) != m.mapSum) throw std::runtime_error("the map \"" + m.mapId + "\" arrived damaged");
+        gd = std::make_unique<GameData>(parseGameData(m.balance));
+        arena = std::make_unique<Arena>(parseArena(m.mapId, m.mapJson));
+    } catch (const std::exception& e) {
+        return fail(std::string("The server sent data this version cannot use: ") + e.what());
+    }
+    m.mapJson.clear();
+    m.balance.clear();
+    matchInfo = std::move(m);
+    ++matchCounter;
+    state = State::Match;
+    m_snaps.clear();
+    m_events.clear();
+    m_pending.clear();
+    m_predicted.clear();
+    m_rejected.clear();
+    m_shownImpacts.clear();
+    m_shownBolts.clear();
+    m_wallBorn.clear();
+    ghosts.clear();
+    ghostWalls.clear();
+    presentationLag = 0;
+    lastDeath = {};
+    m_seq = 0;
+    m_haveClock = false;
+    self = m_prevSelf = {};
+    m_smooth = {};
+}
+
+std::vector<vec2> Session::otherWizards() const {
+    std::vector<vec2> v;
+    if (!m_snaps.empty())
+        for (const ActorState& a : m_snaps.back().actors)
+            if (a.id != slot && (a.status & StAlive)) v.push_back(a.pos);
+    return v;
+}
+u32 Session::newestShield(u32 before) const {
+    u32 cast = 0;
+    for (const GhostWall& g : ghostWalls)
+        if (g.inputSeq < before && isShield(g.look.kind)) cast = std::max(cast, g.castSeq);
+    return cast;
+}
+// before: only count our own unconfirmed walls that an input older than this one raised
+std::vector<Obb> Session::walls(u32 before) const {
+    std::vector<Obb> v;
+    u32 newest = newestShield(before); // it replaces the one before, as on the server
+    if (!m_snaps.empty())
+        for (const StructureState& s : m_snaps.back().structures)
+            if (s.kind == StructureKind::SolidWall && !(newest && s.owner == slot)) v.push_back(s.box);
+    for (const GhostWall& g : ghostWalls)
+        if (newest && g.castSeq == newest && g.look.kind == StructureKind::SolidWall) v.push_back(g.look.box);
+    return v;
+}
+
+void Session::onSnapshot(SnapshotMsg&& s) {
+    if (state != State::Match || s.matchId != matchInfo.matchId) return;
+    if (!m_snaps.empty() && s.tick <= m_snaps.back().tick) return; // out of order
+
+    double sample = double(s.tick) - m_now * kTickRate;
+    if (!m_haveClock || std::abs(sample - m_clockOffset) > 30) m_clockOffset = sample;
+    else m_clockOffset += (sample - m_clockOffset) * 0.05;
+    m_haveClock = true;
+
+    m_snaps.push_back(std::move(s));
+    while (m_snaps.size() > 75) m_snaps.pop_front();
+    const SnapshotMsg& snap = m_snaps.back();
+
+    // Rewind to the server's state, then replay every input it has not seen yet.
+    while (!m_pending.empty() && m_pending.front().seq <= snap.ackSeq) m_pending.pop_front();
+    std::erase_if(m_predicted, [&](const Predicted& p) {
+        if (p.inputSeq > snap.ackSeq) return false;
+        if (snap.self.castSeq < p.castSeq) { // the server has seen that input and did not cast
+            m_rejected.push_back(p.castSeq);
+            std::erase_if(ghosts, [&](const Ghost& g) { return g.castSeq == p.castSeq; });
+            std::erase(m_shownBolts, p.castSeq);
+            m_wallBorn.erase(p.castSeq);
+        }
+        return true;
+    });
+    std::erase_if(ghostWalls, [&](const GhostWall& g) { return g.inputSeq <= snap.ackSeq; }); // the snapshot shows the real ones, if there are any
+    vec2 before = self.pos;
+    bool wasAlive = self.alive;
+    PlayerCore prev = snap.self;
+    self = snap.self;
+    std::vector<CastEvent> ignored;
+    auto o = otherWizards();
+    std::vector<Obb> w;
+    for (InputCmd in : m_pending) {
+        // Every input meets the walls that stood when it was made
+        if (in.seq == m_pending.front().seq || !ghostWalls.empty()) w = walls(in.seq);
+        prev = self;
+        maskInput(in, snap.phase);
+        stepCore(self, in, {*gd, *arena, w, o}, ignored);
+        tickCoreStatus(self);
+    }
+    vec2 error = before - self.pos;
+    m_lastCorrection = glm::length(error);
+    m_prevSelf = prev;
+    m_prevSelf.pos = m_pending.empty() ? self.pos : prev.pos;
+    if (!wasAlive || m_lastCorrection > 3) m_smooth = {}; // respawn or teleport: jump
+    else m_smooth += error;
+}
+
+std::vector<CastEvent> Session::step(InputCmd in) {
+    std::vector<CastEvent> casts;
+    if (state != State::Match || m_snaps.empty()) return casts;
+    in.seq = ++m_seq;
+    in.viewTick = u32(std::max(0.0, renderTick()));
+    // Predict with exactly the precision the server will receive
+    in.aim = glm::round(glm::clamp(in.aim, vec2(-127), vec2(127)) * 256.f) / 256.f;
+    m_pending.push_back(in);
+    if (m_pending.size() > 120) m_pending.pop_front();
+
+    InputsMsg msg;
+    msg.matchId = matchInfo.matchId;
+    size_t n = std::min<size_t>(m_pending.size(), kMaxInputsPerPacket);
+    msg.cmds.assign(m_pending.end() - long(n), m_pending.end());
+    send(msg, kChState, false);
+    enet_host_flush(m_host);
+
+    m_prevSelf = self;
+    maskInput(in, m_snaps.back().phase);
+    auto w = walls();
+    auto o = otherWizards();
+    stepCore(self, in, {*gd, *arena, w, o}, casts);
+    tickCoreStatus(self);
+    for (const CastEvent& c : casts) {
+        if (c.kind == CastKind::Fail) continue;
+        m_predicted.push_back({c.seq, in.seq});
+        if (c.kind == CastKind::Structure || (c.kind == CastKind::Area && c.spell.has(Element::Shield))) predictStructure(c, in.seq);
+        if (c.kind == CastKind::Lightning) predictLightning(c);
+        if (c.kind == CastKind::Magick && c.magick == Magick::Teleport) m_prevSelf.pos = self.pos;
+        if (c.kind != CastKind::Projectile) continue;
+        auto shots = projectileShots(c, *gd);
+        for (size_t i = 0; i < shots.size(); ++i)
+            ghosts.push_back({c.seq, u8(i), shots[i].kind, c.spell, shots[i].pos, shots[i].vel, shots[i].radius, shots[i].life});
+    }
+    stepGhosts();
+    return casts;
+}
+
+void Session::predictStructure(const CastEvent& c, u32 inputSeq) {
+    StructurePlan plan = planStructure(c.spell, c.pos, c.facing, c.kind == CastKind::Area, *gd, *arena, matchInfo.mode == Mode::Capture);
+    m_wallBorn[c.seq] = m_now;
+    while (m_wallBorn.size() > 64) m_wallBorn.erase(m_wallBorn.begin());
+    for (size_t i = 0; i < plan.boxes.size(); ++i) {
+        StructureState s;
+        s.owner = slot;
+        s.kind = plan.kind;
+        s.spell = plan.spell;
+        s.box = plan.boxes[i];
+        s.castSeq = c.seq;
+        s.index = u8(i);
+        ghostWalls.push_back({c.seq, inputSeq, s, m_now});
+    }
+}
+
+// Uses the positions on our screen, which is where the server will look for the targets too.
+void Session::predictLightning(const CastEvent& c) {
+    std::vector<LightningTarget> targets;
+    for (const ActorState& a : view(1).actors)
+        if (a.id != slot && (a.status & StAlive)) targets.push_back({a.id, a.pos});
+    for (const LightningBolt& b : planLightning(c, *gd, *arena, walls(), targets)) {
+        GameEvent e;
+        e.type = EventType::Bolt;
+        e.actor = slot;
+        e.other = b.target;
+        e.pos = b.from;
+        e.pos2 = b.to;
+        e.elems = c.spell;
+        e.castSeq = c.seq;
+        m_events.push_back(e);
+    }
+    m_shownBolts.push_back(c.seq);
+    if (m_shownBolts.size() > 32) m_shownBolts.erase(m_shownBolts.begin());
+}
+
+void Session::stepGhosts() {
+    auto w = walls();
+    WorldView v = view(1);
+    for (Ghost& g : ghosts) {
+        if (g.hidden) {
+            g.hiddenFor += kDt;
+            continue;
+        }
+        g.life -= kDt;
+        g.pos += g.vel * kDt;
+        // Stop at whatever it seems to hit and wait for the server's verdict.
+        bool hit = g.life <= 0 || arena->hitsTall(g.pos, g.radius * 0.5f) || arena->raycast(g.pos, glm::normalize(g.vel), 0.05f) <= 0;
+        for (const Obb& b : w) hit = hit || distanceTo(b, g.pos) < g.radius;
+        for (const ActorState& a : v.actors)
+            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius) hit = g.atWizard = true;
+        g.hidden = hit;
+        if (hit && !g.atWizard) { // walls do not move, so there is no need to wait: burst right away
+            GameEvent e;
+            e.type = EventType::Impact;
+            e.actor = slot;
+            e.pos = g.pos;
+            float speed = glm::length(g.vel);
+            e.pos2 = g.vel / std::max(speed, 0.01f);
+            e.a = g.kind == ProjectileKind::Rock ? 1 + glm::clamp((speed - gd->rock.speedMin) / std::max(0.1f, gd->rock.speedMax - gd->rock.speedMin), 0.f, 1.f) : 0.f;
+            e.elems = g.spell;
+            e.castSeq = g.castSeq;
+            e.value = g.index;
+            m_events.push_back(e);
+            m_shownImpacts.push_back({g.castSeq, g.index});
+            if (m_shownImpacts.size() > 64) m_shownImpacts.erase(m_shownImpacts.begin());
+        }
+    }
+    std::erase_if(ghosts, [](const Ghost& g) { return g.hiddenFor > 1.5f; });
+}
+
+double Session::renderTick() const { return m_now * kTickRate + m_clockOffset - kInterpTicks - presentationLag * kTickRate; }
+
+WorldView Session::view(float alpha) const {
+    WorldView v;
+    if (m_snaps.empty()) return v;
+    double rt = renderTick();
+    const SnapshotMsg *a = &m_snaps.front(), *b = nullptr;
+    for (const SnapshotMsg& s : m_snaps) {
+        if (double(s.tick) <= rt) a = &s;
+        else {
+            b = &s;
+            break;
+        }
+    }
+    if (a == b) b = nullptr;
+    float t = b ? float(glm::clamp((rt - a->tick) / double(b->tick - a->tick), 0.0, 1.0)) : 0.f;
+    float since = float(glm::clamp((rt - a->tick) * double(kDt), 0.0, 0.1));
+
+    const SnapshotMsg& now = m_snaps.back();
+    v.phase = now.phase;
+    v.timer = now.timer;
+    v.safeRadius = now.safeRadius;
+    v.respawnIn = now.respawnIn;
+    v.round = now.round;
+    v.winner = now.winner;
+    v.teamScore[0] = now.teamScore[0];
+    v.teamScore[1] = now.teamScore[1];
+    v.points = now.points;
+
+    v.actors = a->actors;
+    for (ActorState& x : v.actors) {
+        if (x.id == slot || !b) continue;
+        for (const ActorState& y : b->actors)
+            if (y.id == x.id && glm::length(y.pos - x.pos) < 3) { // further means teleport or respawn
+                x.pos = glm::mix(x.pos, y.pos, t);
+                x.facing += wrapAngle(y.facing - x.facing) * t;
+                if (x.cast == y.cast) x.castTime = glm::mix(x.castTime, y.castTime, t);
+            }
+    }
+    // Ourselves: newest health and statuses, predicted everything else.
+    std::erase_if(v.actors, [&](const ActorState& x) { return x.id == slot; });
+    for (const ActorState& y : now.actors)
+        if (y.id == slot) {
+            ActorState me = y;
+            me.pos = glm::mix(m_prevSelf.pos, self.pos, alpha) + m_smooth;
+            me.facing = m_prevSelf.facing + wrapAngle(self.facing - m_prevSelf.facing) * alpha;
+            me.queue = self.queue;
+            me.spell = self.spell;
+            me.cast = self.cast;
+            me.castTime = self.castTime;
+            v.actors.push_back(me);
+        }
+
+    for (ProjectileState p : a->projectiles) {
+        if (p.owner == slot && std::any_of(ghosts.begin(), ghosts.end(), [&](const Ghost& g) { return g.castSeq == p.castSeq && g.index == p.index; })) continue;
+        p.pos += p.vel * since;
+        v.projectiles.push_back(p);
+    }
+    for (const Ghost& g : ghosts)
+        if (!g.hidden || (g.atWizard && g.hiddenFor < 0.25f)) {
+            ProjectileState p;
+            p.id = u16(40000 + g.castSeq % 1000 * 20 + g.index);
+            p.owner = slot;
+            p.kind = g.kind;
+            p.spell = g.spell;
+            p.pos = g.hidden ? g.pos : g.pos + g.vel * (alpha - 1) * kDt;
+            p.vel = g.vel;
+            p.castSeq = g.castSeq;
+            p.index = g.index;
+            v.projectiles.push_back(p);
+        }
+    // Our own walls: the newest state, and as old as they look here. Everyone else's: together with their wizards.
+    for (const StructureState& s : a->structures)
+        if (s.owner != slot) v.structures.push_back(s);
+    auto own = [&](StructureState s) {
+        if (auto it = m_wallBorn.find(s.castSeq); it != m_wallBorn.end()) s.age = float(m_now - it->second);
+        s.id = u16(50000 + s.castSeq % 900 * 16 + s.index); // the same before and after the server has confirmed it
+        v.structures.push_back(s);
+    };
+    const u32 newest = newestShield();
+    for (const StructureState& s : now.structures)
+        if (s.owner == slot && !(newest && isShield(s.kind))) s.castSeq ? own(s) : v.structures.push_back(s); // what a mine left behind is not predicted
+    for (const GhostWall& g : ghostWalls)
+        if (!isShield(g.look.kind) || g.castSeq == newest) own(g.look);
+    return v;
+}
+
+std::vector<GameEvent> Session::takeEvents() {
+    std::vector<GameEvent> due;
+    double rt = renderTick();
+    std::erase_if(m_events, [&](const GameEvent& e) {
+        // Anything involving us is shown at once; other wizards' events wait for their moment on screen.
+        if (e.actor != slot && e.other != slot && double(e.tick) > rt) return false;
+        if (e.type == EventType::Bolt && e.actor == slot && e.tick > 0 && std::find(m_shownBolts.begin(), m_shownBolts.end(), e.castSeq) != m_shownBolts.end()) return true; // already drawn
+        if (e.type == EventType::Impact && e.actor == slot && e.tick > 0) { // tick 0 = our own prediction
+            std::erase_if(ghosts, [&](const Ghost& g) { return g.castSeq == e.castSeq && g.index == e.value; });
+            if (e.other == kNoActor && std::erase(m_shownImpacts, std::pair{e.castSeq, u8(e.value)})) return true; // already shown
+        }
+        due.push_back(e);
+        return true;
+    });
+    return due;
+}
+
+std::vector<u32> Session::takeRejectedCasts() { return std::exchange(m_rejected, {}); }
+
+void Session::setTeam(int team) {
+    SetTeamMsg m;
+    m.team = u8(team);
+    send(m, kChControl, true);
+}
+void Session::vote(const std::string& map, u8 mode) {
+    VoteMsg m;
+    m.map = map;
+    m.mode = mode;
+    send(m, kChControl, true);
+}
+void Session::setReady(bool ready) {
+    SetReadyMsg m;
+    m.ready = ready;
+    send(m, kChControl, true);
+}
+void Session::leaveSandbox() { send(LeaveSandboxMsg{}, kChControl, true); }
+
+NetStats Session::stats() const {
+    NetStats s;
+    if (m_peer) {
+        s.ping = int(m_peer->roundTripTime);
+        s.loss = float(m_peer->packetLoss) / float(ENET_PEER_PACKET_LOSS_SCALE);
+    }
+    s.correction = m_lastCorrection;
+    s.pending = int(m_pending.size());
+    return s;
+}
+
+const RosterEntry* Session::player(u8 id) const {
+    for (const RosterEntry& p : roster.players)
+        if (p.slot == id) return &p;
+    return nullptr;
+}
+
+} // namespace wz

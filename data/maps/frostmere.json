@@ -1,0 +1,30 @@
+{
+  // A huge frozen lake with a few big rocks of ice around it. Ice is slippery: starting, stopping and being pushed all go further.
+  "title": "Frostmere",
+  "mode": "lws",
+  "size": "medium",
+  "players": [4, 6],
+  "bounds": {"circle": 28},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.6},
+  "safeEnd": [0, 0],
+  "points": [[-15, 14], [0, 0], [15, -14]],
+  "teamSpawns": [[-25.6, -2, 0], [-25.6, 2, 0], [-25.2, -6, 0], [-25.2, 6, 0]],
+  "ffaSpawns": [[-25.6, 0, 0], [-18.1, -18.1, 45], [0, -25.6, 90], [18.1, -18.1, 135]],
+  "sandbox": [[-8, 0, 0]],
+  "dummies": [[2, 0, 180], [5, -3, 180], [5, 3, 180], [10, 0, 180], [14, -4, 180]],
+  "ice": [
+    {"circle": 18, "pos": [0, 0]}
+  ],
+  "gaps": [
+    {"circle": 2.6, "pos": [9.5, -17], "fill": "water"}
+  ],
+  "blocks": [
+    {"kind": "iceberg", "box": [1.9, 6.6], "pos": [-20.6, 0], "rot": 3, "h": 3.8},
+    {"kind": "iceberg", "circle": 3, "pos": [-14.8, -12.2], "h": 4.2},
+    {"kind": "iceberg", "box": [3.4, 1.7], "pos": [-3, -19], "rot": -12, "h": 3.4},
+    {"kind": "iceberg", "circle": 1.8, "pos": [-19.5, 11.8], "h": 3}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.42, 0.47, 0.55], "groundB": [0.5, 0.55, 0.62], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

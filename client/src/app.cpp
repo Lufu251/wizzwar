@@ -1,0 +1,461 @@
+#include "app.hpp"
+#include "gallery.hpp"
+#include "log.hpp"
+#include "json_util.hpp"
+#include <SDL3/SDL.h>
+#include <deque>
+#include <thread>
+
+namespace wz {
+
+// A line-based script that plays the game, used for automated checks and screenshots:
+//   wait S | players N | vote MAP|- MODE|- | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
+//   preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | debug | perf start | perf report NAME
+//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
+class Script {
+public:
+    explicit Script(const std::filesystem::path& p) {
+        std::istringstream in(readTextFile(p));
+        for (std::string l; std::getline(in, l);)
+            if (!l.empty() && l[0] != '#') m_lines.push_back(l);
+    }
+    std::deque<std::string> m_lines;
+    float wait = 0;
+    std::optional<vec2> aim; // world position
+};
+
+static std::optional<Action> actionFromName(const std::string& n) {
+    static const std::pair<const char*, Action> names[] = {{"water", Action::Water}, {"life", Action::Life}, {"shield", Action::Shield}, {"cold", Action::Cold}, {"lightning", Action::Lightning},
+        {"arcane", Action::Arcane}, {"earth", Action::Earth}, {"fire", Action::Fire}, {"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast},
+        {"magick", Action::Magick}, {"clear", Action::Clear}, {"scoreboard", Action::Scoreboard}};
+    for (auto& [k, a] : names)
+        if (n == k) return a;
+    return {};
+}
+
+int runApp(const AppOptions& opt) {
+    if (!SDL_Init(opt.headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO)) throw std::runtime_error(std::string("cannot start SDL: ") + SDL_GetError());
+    struct SdlQuit { ~SdlQuit() { SDL_Quit(); } } sdlQuit;
+
+    std::filesystem::path settingsFile;
+    Settings settings;
+    if (!opt.headless) { // automated runs neither read nor change the player's settings
+        char* pref = SDL_GetPrefPath("Wizzwar", "Wizzwar");
+        settingsFile = std::filesystem::path(pref ? pref : "") / "settings.json";
+        SDL_free(pref);
+        settings.load(settingsFile);
+    }
+    if (!opt.name.empty()) settings.name = opt.name;
+    if (opt.lagMs >= 0) {
+        settings.simulateLag = true;
+        settings.simLatency = opt.lagMs;
+        settings.simLoss = opt.loss;
+    }
+
+    SDL_Window* window = nullptr;
+    if (!opt.headless) {
+        window = SDL_CreateWindow("Wizzwar", opt.width, opt.height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if (!window) throw std::runtime_error(std::string("cannot open a window: ") + SDL_GetError());
+        SDL_SetWindowMinimumSize(window, 800, 500);
+        SDL_SetWindowFullscreen(window, settings.fullscreen);
+    }
+    struct WindowGuard { SDL_Window* w; ~WindowGuard() { if (w) SDL_DestroyWindow(w); } } windowGuard{window};
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    struct ImGuiGuard { ~ImGuiGuard() { ImGui::DestroyContext(); } } imguiGuard;
+
+    Renderer renderer(window, {uint32_t(opt.width), uint32_t(opt.height)}, settings.gfx, opt.base / "shaders", opt.validation);
+    Audio audio;
+    audio.setVolumes(opt.headless ? 0 : settings.masterVolume, settings.effectsVolume, settings.uiVolume);
+    Tuning tune(opt.effects.empty() ? opt.base / "data/effects" : opt.effects);
+    Scene scene(renderer, audio, tune, opt.base / "assets");
+    Session session;
+    Ui ui(settings, session, scene, audio, opt.base / "assets");
+    Input input;
+
+    // An empty map behind the menus
+    std::unique_ptr<Arena> menuArena;
+    try {
+        menuArena = std::make_unique<Arena>(parseArena("pumpkin_hollow", readTextFile(opt.base / "data/maps/pumpkin_hollow.json")));
+    } catch (const std::exception& e) {
+        logInfo("menu background: {}", e.what());
+    }
+    scene.setArena(menuArena.get());
+
+    std::unique_ptr<Script> script;
+    if (!opt.script.empty()) script = std::make_unique<Script>(opt.script);
+    std::unique_ptr<Gallery> gallery;
+    auto openGallery = [&](const std::string& map = "") { // uses the running sandbox's map and balance, or the files next to the program
+        try {
+            if (map.empty() && session.state == Session::State::Match && session.arena && session.gd) gallery = std::make_unique<Gallery>(*session.gd, *session.arena, scene);
+            else gallery = std::make_unique<Gallery>(parseGameData(loadBalanceText(opt.base / "data/balance")), parseArena(map.empty() ? "sunken_courtyard" : map, readTextFile(opt.base / "data/maps" / ((map.empty() ? "sunken_courtyard" : map) + ".json"))), scene);
+            static GameData values;
+            values = session.gd && session.state == Session::State::Match ? *session.gd : parseGameData(loadBalanceText(opt.base / "data/balance"));
+            scene.gd = &values;
+            for (const auto& f : std::filesystem::directory_iterator(opt.base / "data/maps"))
+                if (f.path().extension() == ".json") gallery->maps.push_back(f.path().stem().string());
+            std::sort(gallery->maps.begin(), gallery->maps.end());
+            scene.setArena(&gallery->arena());
+            input.releaseAll();
+        } catch (const std::exception& e) {
+            logInfo("spell gallery: {}", e.what());
+            gallery.reset();
+        }
+    };
+    float reloadTimer = 0;
+#ifdef NDEBUG
+    const bool watch = !opt.effects.empty();
+#else
+    const bool watch = true;
+#endif
+    // Frame times of scripted runs: "perf start", "perf report NAME"
+    std::vector<std::array<float, kPassCount + 4>> perf;
+    bool measuring = false;
+    auto join = [&](std::string host) {
+        int port = kDefaultPort;
+        if (size_t c = host.rfind(':'); c != std::string::npos) {
+            port = std::atoi(host.c_str() + c + 1);
+            host.resize(c);
+        }
+        ui.password = opt.password;
+        settings.address = host;
+        settings.port = glm::clamp(port, 1, 65535);
+        session.connect(host, u16(settings.port), settings.name, opt.password, settings.simulateLag);
+    };
+
+    using Clock = std::chrono::steady_clock;
+    auto start = Clock::now(), last = start;
+    double now = 0, acc = 0;
+    int match = 0;
+    glm::vec2 mouse{0};
+    bool mouseSeen = false;
+    if (opt.gallery) openGallery();
+    bool running = true, connected = opt.connect.empty(), focused = true;
+    float hangGuard = 0, finaleTime = 0;
+
+    while (running) {
+        auto t = Clock::now();
+        float dt = std::chrono::duration<float>(t - last).count();
+        int limit = opt.headless ? (opt.fps ? opt.fps : 120) : focused ? settings.fpsLimit : 30;
+        if (limit > 0 && dt < 1.f / float(limit)) {
+            std::this_thread::sleep_for(std::chrono::duration<float>(1.f / float(limit) - dt));
+            t = Clock::now();
+            dt = std::chrono::duration<float>(t - last).count();
+        }
+        last = t;
+        dt = std::min(dt, 0.1f);
+        now = std::chrono::duration<double>(t - start).count();
+
+        int w = opt.width, h = opt.height;
+        if (window) SDL_GetWindowSizeInPixels(window, &w, &h);
+        float density = window ? SDL_GetWindowPixelDensity(window) : 1.f;
+
+        for (SDL_Event e; SDL_PollEvent(&e);) {
+            if (e.type == SDL_EVENT_QUIT) running = false;
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+                focused = false;
+                input.releaseAll();
+            }
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true;
+            if (e.type == SDL_EVENT_MOUSE_MOTION) mouse = glm::vec2(e.motion.x, e.motion.y) * density, mouseSeen = true;
+
+            if (ui.rebinding >= 0) { // the next key or button becomes the binding
+                Binding b;
+                if (e.type == SDL_EVENT_KEY_DOWN) b = {false, int(e.key.scancode)};
+                else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) b = {true, int(e.button.button)};
+                if (b.code) {
+                    if (b != Binding{false, SDL_SCANCODE_ESCAPE}) settings.keys[size_t(ui.rebinding)] = b;
+                    ui.rebinding = -1;
+                    ui.settingsChanged = true;
+                    continue;
+                }
+            }
+            ui.handle(e, window);
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F4) {
+                bool sandbox = session.state == Session::State::Match && session.matchInfo.mode == Mode::Sandbox;
+                if (gallery) gallery->close = true;
+                else if (sandbox || session.state == Session::State::Offline) openGallery();
+            }
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F5) ui.mapDebug = (ui.mapDebug + 1) % 4;
+            if (gallery) {
+                gallery->handle(e, ui.wantsMouse(), ui.wantsKeyboard());
+                if (e.type == SDL_EVENT_MOUSE_WHEEL && !ui.wantsMouse()) scene.zoom(e.wheel.y);
+                if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) gallery->close = true;
+                if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F3) ui.showDebug = !ui.showDebug;
+                continue;
+            }
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+                if (e.key.scancode == SDL_SCANCODE_F3) ui.showDebug = !ui.showDebug;
+                if (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
+                    settings.fullscreen = !settings.fullscreen;
+                    ui.graphicsChanged = ui.settingsChanged = true;
+                }
+                if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                    if (ui.screen != Screen::Main) ui.screen = Screen::Main;
+                    else if (session.state == Session::State::Match) {
+                        ui.paused = !ui.paused;
+                        input.releaseAll();
+                    }
+                }
+            }
+            if (e.type == SDL_EVENT_MOUSE_WHEEL && !ui.wantsMouse()) scene.zoom(e.wheel.y);
+            input.handle(e, settings.keys, ui.wantsMouse(), ui.wantsKeyboard());
+        }
+
+        if (!connected) {
+            connected = true;
+            join(opt.connect);
+        }
+        session.lag->latencyMs = settings.simLatency;
+        session.lag->jitterMs = settings.simJitter;
+        session.lag->loss = settings.simLoss;
+        session.update(now);
+        if ((reloadTimer -= dt) <= 0 && (watch || gallery)) {
+            reloadTimer = 0.4f;
+            tune.reloadIfChanged();
+        }
+
+        // Entering or leaving a match
+        bool inMatch = session.state == Session::State::Match && session.arena;
+        if (inMatch && session.matchCounter != match) {
+            match = session.matchCounter;
+            gallery.reset();
+            scene.gd = session.gd.get();
+            scene.setArena(session.arena.get());
+            ui.onMatchStart();
+            ui.screen = Screen::Main;
+            input.releaseAll();
+            acc = 0;
+        } else if (gallery && gallery->close) {
+            gallery.reset();
+            scene.gd = inMatch ? session.gd.get() : nullptr;
+            scene.setArena(inMatch ? session.arena.get() : menuArena.get());
+        } else if (!inMatch && !gallery && scene.arena() != menuArena.get()) {
+            scene.gd = nullptr;
+            scene.setArena(menuArena.get());
+            ui.paused = false;
+            match = 0;
+        }
+
+        // Scripted runs
+        if (script) {
+            script->wait -= dt;
+            while (script->wait <= 0 && !script->m_lines.empty()) {
+                std::istringstream l(script->m_lines.front());
+                std::string cmd, a;
+                l >> cmd;
+                bool advance = true;
+                if (cmd == "wait") l >> script->wait;
+                else if (cmd == "ready") { // waits for the lobby, then for the match to run
+                    hangGuard += dt;
+                    if (session.state == Session::State::Lobby) {
+                        const RosterEntry* me = session.player(session.slot);
+                        if (me && !me->ready) session.setReady(true);
+                    }
+                    advance = inMatch && session.view(1).phase == Phase::Playing;
+                    if (!advance && (hangGuard > 40 || session.state == Session::State::Offline)) throw std::runtime_error("script: could not get into a match: " + session.error);
+                } else if (cmd == "join") { l >> a; join(a); }
+                else if (cmd == "players") { // waits until this many players are on the server
+                    size_t n = 0;
+                    l >> n;
+                    advance = session.roster.players.size() >= n;
+                    if (!advance && ((hangGuard += dt) > 40 || session.state == Session::State::Offline)) throw std::runtime_error("script: not enough players: " + session.error);
+                }
+                else if (cmd == "vote") { // MODE: tdm, lws or capture
+                    std::string m;
+                    l >> a >> m;
+                    session.vote(a == "-" ? "" : a, m == "tdm" ? u8(Mode::TeamDeathmatch) : m == "lws" ? u8(Mode::LastWizardStanding) : m == "capture" ? u8(Mode::Capture) : kNoVote);
+                }
+                else if (cmd == "press" || cmd == "hold" || cmd == "release") {
+                    while (l >> a) {
+                        auto act = actionFromName(a);
+                        if (!act) throw std::runtime_error("script: unknown action " + a);
+                        if (cmd != "release") input.press(*act, true);
+                        if (cmd != "hold") input.press(*act, false);
+                    }
+                } else if (cmd == "aim") { vec2 p; l >> p.x >> p.y; script->aim = p; }
+                else if (cmd == "aimrel") { vec2 p; l >> p.x >> p.y; script->aim = session.self.pos + p; }
+                else if (cmd == "shot") { l >> a; renderer.screenshot(a); script->wait = 0.05f; }
+                else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
+                else if (cmd == "debug") ui.showDebug = true;
+                else if (cmd == "pause") ui.paused = !ui.paused;
+                else if (cmd == "screen") { l >> a; ui.screen = a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : Screen::Main; }
+                else if (cmd == "gfx") { GraphicsOptions& g = settings.gfx; int o, b; l >> g.msaa >> g.shadowSize >> o >> b >> g.renderScale; g.outlines = o; g.bloom = b; ui.graphicsChanged = true; }
+                else if (cmd == "move" || cmd == "down" || cmd == "up") { // real input events: move X Y | down/up KEYNAME or mouse1-3
+                    SDL_Event ev{};
+                    if (cmd == "move") {
+                        ev.type = SDL_EVENT_MOUSE_MOTION;
+                        l >> ev.motion.x >> ev.motion.y;
+                        script->aim.reset();
+                    } else {
+                        bool down = cmd == "down";
+                        std::getline(l >> std::ws, a);
+                        if (a.starts_with("mouse")) {
+                            ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                            ev.button.button = Uint8(a.back() - '0');
+                        } else {
+                            ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                            ev.key.scancode = SDL_GetScancodeFromName(a.c_str());
+                            ev.key.key = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, true);
+                        }
+                    }
+                    SDL_PushEvent(&ev);
+                    script->wait = 0.04f;
+                }
+                else if (cmd == "gallery") { // gallery FORM STRENGTH DISTANCE LETHAL SPEED element...
+                    if (!gallery) openGallery();
+                    if (!gallery) throw std::runtime_error("script: no gallery");
+                    l >> gallery->cast >> gallery->strength >> gallery->distance >> gallery->lethal >> gallery->speed;
+                    gallery->spell.clear();
+                    while (l >> a)
+                        if (auto act = actionFromName(a); act && int(*act) < kBasicElementCount) pushElement(gallery->spell, Element(int(*act)));
+                    gallery->running = true;
+                    gallery->restart();
+                }
+                else if (cmd == "arena") { l >> a; openGallery(a); }
+                else if (cmd == "mapdebug") l >> ui.mapDebug;
+                else if (cmd == "view") { vec2 p; float h, pitch; l >> p.x >> p.y >> h >> pitch; gallery->look_at(p, h, pitch); } // free camera, looks north
+                else if (cmd == "shields") l >> gallery->shields; // 1: all shields on oneself side by side
+                else if (cmd == "empty") l >> gallery->empty; // 1: no wizards
+                else if (cmd == "mirror") l >> gallery->mirror;
+                else if (cmd == "push") { vec2 p, s; l >> p.x >> p.y >> s.x >> s.y; gallery->push(p, s); } // push X Z SPEEDX SPEEDZ
+                else if (cmd == "points") { // points HOLD...: -1 = blue holds it, 1 = red, in between = being taken
+                    gallery->points.clear();
+                    for (float h; l >> h;) gallery->points.push_back({std::abs(h) < 1 ? kNoActor : h < 0 ? u8(0) : u8(1), h, false});
+                }
+                else if (cmd == "circle") l >> gallery->circle;
+                else if (cmd == "look") l >> gallery->look;
+                else if (cmd == "victory") l >> gallery->victory;
+                else if (cmd == "perf") {
+                    l >> a;
+                    if (a == "start") { perf.clear(); measuring = true; }
+                    else {
+                        l >> a;
+                        measuring = false;
+                        for (size_t c = 0; c < kPassCount + 4 && !perf.empty(); ++c) {
+                            std::vector<float> x;
+                            for (auto& p : perf) x.push_back(p[c]);
+                            std::sort(x.begin(), x.end());
+                            double sum = 0;
+                            for (float f : x) sum += double(f);
+                            const char* extra[] = {"GPU total", "CPU game", "CPU scene", "CPU recording"};
+                            std::printf("PERF %s %-14s avg %.3f p99 %.3f max %.3f n %zu\n", a.c_str(), c < kPassCount ? passName(Pass(c)) : extra[c - kPassCount], sum / double(x.size()), double(x[x.size() * 99 / 100]), double(x.back()), x.size());
+                        }
+                        std::fflush(stdout);
+                    }
+                }
+                else if (cmd == "preset") { l >> a; settings.applyPreset(a == "low" ? Settings::Low : a == "medium" ? Settings::Medium : Settings::High); ui.graphicsChanged = true; }
+                else if (cmd == "comfort") { l >> settings.flash >> settings.cameraShake >> settings.gfx.bloomAmount >> settings.gfx.brightness; ui.graphicsChanged = true; }
+                else if (cmd == "leave") session.leaveSandbox();
+                else if (cmd == "status") logInfo("state {} ping {} pos {:.1f} {:.1f} queue {} correction {:.4f}", int(session.state), session.stats().ping, session.self.pos.x, session.self.pos.y, int(session.self.queue.n), session.stats().correction);
+                else if (cmd == "quit") running = false;
+                else throw std::runtime_error("script: unknown command " + cmd);
+                if (!advance) break;
+                hangGuard = 0;
+                script->m_lines.pop_front();
+            }
+            if (script->m_lines.empty() && script->wait <= 0 && opt.headless) running = false;
+        }
+
+        // Fixed 60 Hz input and prediction
+        acc = inMatch ? std::min(acc + double(dt), 0.25) : 0;
+        while (acc >= double(kDt)) {
+            acc -= double(kDt);
+            vec2 aim = script && script->aim ? *script->aim : scene.pickGround(mouse, {float(w), float(h)});
+            InputCmd cmd = input.take(aim);
+            ui.onElements(cmd);
+            for (const CastEvent& c : session.step(cmd)) {
+                ui.onCast(c);
+                if (!gallery && c.kind != CastKind::Fail) scene.fx.onOwnCast(c);
+            }
+        }
+
+        // The camera leans towards the cursor, but not while it is used for a menu or a script aims by coordinates
+        bool lean = inMatch && !gallery && mouseSeen && focused && !ui.paused && !(script && script->aim);
+        scene.setCursor(lean ? std::optional(mouse) : std::nullopt, {float(w), float(h)}, settings.cameraShift);
+
+        // Draw
+        auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
+        auto sceneStart = Clock::now();
+        ui.cpuGame = ms(t, sceneStart);
+        ui.times = renderer.times();
+        scene.fx.amount = settings.gfx.particles;
+        scene.fx.flashScale = settings.flash;
+        ui.begin(window, {float(w), float(h)}, dt);
+        if (gallery) {
+            session.takeEvents();
+            gallery->update(dt);
+            gallery->draw(dt, settings.cameraShake);
+            ui.mapOverlay();
+            if (!opt.headless || ui.showDebug) gallery->panel(tune, renderer.times());
+            if (!gallery->otherArena.empty()) openGallery(std::string(gallery->otherArena));
+        } else if (inMatch) {
+            // Slow motion for the kill that decides the match. Only the picture is late; it catches up afterwards.
+            bool over = session.view(1).phase == Phase::MatchEnd;
+            if (session.matchInfo.mode == Mode::LastWizardStanding && session.view(1).phase == Phase::RoundEnd)
+                for (const RosterEntry& p : session.roster.players) over = over || (p.slot == session.view(1).winner && p.score >= session.matchInfo.roundsToWin);
+            float hold = tune("moments.finalHold"), ease = tune("moments.finalEase"), pace = 1;
+            if (!over) finaleTime = 0;
+            else if (finaleTime == 0 && session.matchInfo.mode != Mode::Capture && session.lastDeath.tick > 0 && session.newestTick() - session.lastDeath.tick < 40) {
+                finaleTime = 1e-4f;
+                scene.finale = {session.lastDeath.pos, true, tune("moments.finalZoom")};
+                audio.duck(1, hold + ease);
+                audio.play(Sound::FinalBlow, 0.8f);
+            }
+            if (finaleTime > 0) {
+                finaleTime += dt;
+                pace = glm::mix(tune("moments.finalSpeed"), 1.f, glm::smoothstep(hold, hold + ease, finaleTime));
+                session.presentationLag = std::max(0.0, session.presentationLag + double(finaleTime < hold + ease ? dt * (1 - pace) : -dt * 0.3f));
+            }
+            ui.finale = finaleTime > 0 ? std::max(0.f, hold + ease - finaleTime) : 0;
+            scene.finale.on = ui.finale > 0;
+            WorldView view = session.view(float(acc / double(kDt)));
+            for (const GameEvent& e : session.takeEvents()) {
+                scene.fx.onEvent(e, session.slot);
+                ui.onEvent(e, session);
+            }
+            for (u32 seq : session.takeRejectedCasts()) scene.fx.cancel(seq);
+            scene.build(view, {session.slot, session.matchInfo.mode, &session.roster.players}, dt * pace, settings.cameraShake);
+            if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
+            ui.hud(view, input, dt);
+            if (ui.paused) ui.pauseMenu();
+        } else {
+            scene.buildMenu(dt);
+            ui.menus();
+        }
+        audio.endFrame();
+        ImDrawData* draw = ui.end();
+        ui.cpuScene = ms(sceneStart, Clock::now());
+        if (measuring) {
+            const FrameTimes& f = renderer.times();
+            auto& p = perf.emplace_back();
+            std::copy(f.gpu.begin(), f.gpu.end(), p.begin());
+            p[kPassCount] = f.gpuTotal;
+            p[kPassCount + 1] = ui.cpuGame;
+            p[kPassCount + 2] = ui.cpuScene;
+            p[kPassCount + 3] = f.cpuRecord;
+        }
+        if (!renderer.render(scene.frame, draw, {uint32_t(w), uint32_t(h)})) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+        if (ui.graphicsChanged) {
+            ui.graphicsChanged = false;
+            renderer.setOptions(settings.gfx);
+            settings.gfx.msaa = renderer.options().msaa;
+            if (window) SDL_SetWindowFullscreen(window, settings.fullscreen);
+        }
+        if (ui.settingsChanged) {
+            ui.settingsChanged = false;
+            if (!settingsFile.empty()) settings.save(settingsFile);
+        }
+        if (ui.quit) running = false;
+    }
+    session.disconnect();
+    if (opt.validation) {
+        logInfo("{} validation message(s)", Device::validationErrors);
+        return Device::validationErrors ? 3 : 0;
+    }
+    return 0;
+}
+
+} // namespace wz

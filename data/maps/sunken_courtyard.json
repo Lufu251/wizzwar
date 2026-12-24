@@ -1,0 +1,29 @@
+{
+  // An open court around a wide, shallow pool. All cover stands at the rim, so whoever wants the middle has to show themselves.
+  "title": "Sunken Courtyard",
+  "mode": "tdm",
+  "size": "duel",
+  "players": [1, 4],
+  "bounds": {"rect": [28, 18]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.8},
+  "safeEnd": [4, 0],
+  "points": [[0, 0]],
+  "teamSpawns": [[-25.5, -9, 0], [-25.5, -3, 0], [-25.5, 3, 0], [-25.5, 9, 0]],
+  "ffaSpawns": [[-25, -14.5, 45], [-25, 14.5, -45], [0, -15.6, 90], [-25.5, 0, 0]],
+  "sandbox": [[-4, 0, 0]],
+  "dummies": [[4, 0, 180], [7, -3, 180], [7, 3, 180], [12, -6, 180], [12, 6, 180]],
+  "water": [
+    {"circle": 6.5, "pos": [0, 0]}
+  ],
+  "blocks": [
+    {"kind": "arcade", "box": [4.5, 0.9], "pos": [-15, -11], "h": 3},
+    {"kind": "arcade", "box": [4.5, 0.9], "pos": [-15, 11], "h": 3},
+    {"kind": "arcade", "box": [0.9, 3.2], "pos": [-20.5, 0], "h": 3},
+    {"kind": "statue", "circle": 1.1, "pos": [-5.5, -13], "h": 3.6},
+    {"kind": "statue", "circle": 1.1, "pos": [-5.5, 13], "h": 3.6},
+    {"kind": "planter", "box": [0.8, 2.2], "pos": [-11.5, 0], "h": 0.8, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.1, 0.13, 0.14], "groundB": [0.13, 0.16, 0.17], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

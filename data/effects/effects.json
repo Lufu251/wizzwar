@@ -1,0 +1,142 @@
+{
+  // How spells look, feel and sound. Nothing in here changes damage, ranges or speed.
+  // In the spell gallery (F4) this file is read again as soon as it is saved.
+  // Colours are linear light; values above 1 glow. Times in seconds, sizes in world units (a wizard is about 1.2 wide).
+
+  "light": {                       // [red, green, blue], brightness is in the colour
+    "staffIdle":   { "radius": 3.0, "power": 0.5 },
+    "staffQueue":  { "radius": 4.2, "power": 3.2 },
+    "projectile":  { "radius": 5.0, "power": 3 },
+    "beam":        { "radius": 5.0, "power": 0.75 },
+    "spray":       { "radius": 6.5, "power": 5.0 },
+    "structure":   { "radius": 4.0, "power": 2.5 },
+    "flicker": 0.22
+  },
+
+  "fire": {
+    "light":       { "color": [1.0, 0.42, 0.10], "power": 9.5, "radius": 8.5, "height": 1.5 },
+    "sheet":       { "bright": 1.0, "widen": 1.12 },
+    "puffs":       { "rate": 80, "size": 0.36, "life": 0.42 },     // chunky low-poly flames
+    "embers":      { "rate": 34, "life": 0.9 },
+    "smoke":       { "rate": 9, "life": 1.1, "size": 1.0, "alpha": 0.34 },
+    "scorch":      { "every": 0.13, "life": 7.0, "sizeMin": 0.6, "sizeMax": 1.25, "cool": 2.2 },
+    "release":     { "embers": 26, "flash": 16 },
+    "burning":     { "puffs": 20, "power": 7, "radius": 4.2 }
+  },
+
+  "earth": {
+    "glow": [1.0, 0.45, 0.12],
+    "charge":      { "chunks": 7, "orbit": 0.95, "dust": 16, "power": 6, "radius": 5.5, "cracks": 1.5, "pebbles": 14 },
+    "release":     { "dust": 14, "chips": 8, "power": 12 },
+    "fly":         { "power": 9, "radius": 5, "dust": 46, "chips": 13, "spin": 9 },
+    "impact":      { "chips": 26, "speed": 9, "dust": 20, "power": 24, "radius": 9, "cracks": 2.6, "crackLife": 8 },
+    "boulder":     { "size": 0.36, "perEarth": 0.12, "charged": 0.12 }
+  },
+
+  "water": { "drops": 120, "puddle": 6 },            // drops per second in a spray, seconds a puddle stays
+  "cold":  { "flakes": 80, "frost": 5.5 },
+  "steam": { "clouds": 40 },
+  "beam":  { "width": 0.42, "pieces": 34, "sparks": 26, "bounceSize": 1.05, "fade": 2.6 }, // bounceSize: star where it comes off a barrier, fade: length of the end that frays out when nothing is hit
+  "self":  { "burst": 1.5, "circle": 1.0, "traceStay": 0.4 },  // amount of particles, seconds the circle stays, share of the usual life of ground marks
+
+  "impact": {
+    // Damage of one hit (sprays: about 0.2 s of it) that counts as medium or heavy. A killing hit is always "lethal".
+    "mediumFrom": 13, "heavyFrom": 32,
+    "sustainedScale": 0.6,         // sprays and beams react this much weaker
+    // flash: white blink 0..1, flinch: how far the body is thrown, stop: hit-stop, trauma: camera shake 0..1,
+    // kick: camera push, thump: low-end sound, duck: how far background sound drops, chips: impact particles, dust: at the feet
+    "light":  { "flash": 0.35, "flinch": 2.6, "stop": 0,     "trauma": 0.03, "kick": 0.03, "thump": 0,    "duck": 0,    "chips": 6,  "dust": 2 },
+    "medium": { "flash": 0.65, "flinch": 5.5, "stop": 0.03,  "trauma": 0.20, "kick": 0.16, "thump": 0.45, "duck": 0.35, "chips": 12, "dust": 6 },
+    "heavy":  { "flash": 1.0,  "flinch": 10,  "stop": 0.075, "trauma": 0.42, "kick": 0.38, "thump": 0.9,  "duck": 0.65, "chips": 22, "dust": 12 },
+    "lethal": { "flash": 1.0,  "flinch": 12,  "stop": 0.10,  "trauma": 0.55, "kick": 0.50, "thump": 1.0,  "duck": 0.8,  "chips": 30, "dust": 16 },
+    "casterRecoil": 4.5, "casterStop": 0.045
+  },
+
+  "camera": {
+    // Movement of the picture. Speeds: higher = quicker, there is never any overshoot.
+    "shift": 0.15,                 // how far it leans towards the cursor, in heights of the picture
+    "deadZone": 0.2,               // stays put while the cursor is this close to the middle (1 = upper or lower edge)
+    "shiftSpeed": 7, "followSpeed": 20, "zoomSpeed": 9,
+    "south": 1.4,                  // looks this much further down, where the picture shows less ground
+    "marginSide": 4, "marginTop": 3.5, "marginBottom": 6, // how far it may look past the edge of the map
+    "peekSize": 1.7, "peekSpeed": 6,                      // hole in walls that hide a wizard: radius, opening speed
+    // Shake
+    "decay": 1.7,                  // trauma lost per second
+    "maxOffset": 0.55, "maxRoll": 0.028, "speed": 17,
+    "near": 7, "far": 24,          // full shake up to "near", none beyond "far"
+    "cap": 0.75,                   // overlapping hits never go beyond this
+    "kickStiffness": 190, "kickDamping": 17
+  },
+
+  "sound": {                       // volume, pitch variation (0.08 = up to 8 % higher or lower)
+    "fireCast":    { "volume": 0.75, "vary": 0.06 },
+    "fireLoop":    { "volume": 0.62, "vary": 0 },
+    "fireEnd":     { "volume": 0.40, "vary": 0.08 },
+    "fireHit":     { "volume": 0.38, "vary": 0.12 },
+    "earthCharge": { "volume": 0.42, "vary": 0 },
+    "earthReady":  { "volume": 0.55, "vary": 0.03 },
+    "earthCast":   { "volume": 0.80, "vary": 0.07 },
+    "earthFly":    { "volume": 0.34, "vary": 0 },
+    "earthImpact": { "volume": 0.95, "vary": 0.08 },
+    "debris":      { "volume": 0.45, "vary": 0.12 },
+    "thump":       { "volume": 1.00, "vary": 0.05 },
+    "bodyHit":     { "volume": 0.55, "vary": 0.10 },
+    "hitConfirm":  { "volume": 0.42, "vary": 0.04 },
+    "crumble":     { "volume": 0.80, "vary": 0.06 },
+    "ambience":    { "volume": 0.16, "vary": 0 },
+    "stepWater":   { "volume": 0.12, "vary": 0.18 },
+    "step":        { "volume": 0.13, "vary": 0.14 },
+    "chargeReady": { "volume": 0.50, "vary": 0 },
+    "element":     { "volume": 0.34, "vary": 0 },   // adding, merging and cancelling elements
+    "deny":        { "volume": 0.30, "vary": 0 },   // a cast that is not possible right now
+    "heartbeat":   { "volume": 0.38, "vary": 0 },
+    "waterCast":   { "volume": 0.55, "vary": 0.08 },
+    "waterLoop":   { "volume": 0.50, "vary": 0 },
+    "waterHit":    { "volume": 0.42, "vary": 0.12 },
+    "beamBounce":  { "volume": 0.50, "vary": 0.03 },
+    "bounceLoop":  { "volume": 0.13, "vary": 0 },
+    "selfBurst":   { "volume": 0.34, "vary": 0.05 },
+    "coldLoop":    { "volume": 0.42, "vary": 0 },
+    "steamLoop":   { "volume": 0.55, "vary": 0 },
+    "steamHit":    { "volume": 0.38, "vary": 0.10 },
+    "coldHit":     { "volume": 0.45, "vary": 0.10 },
+    "arcaneCast":  { "volume": 0.50, "vary": 0.06 },
+    "arcaneLoop":  { "volume": 0.34, "vary": 0 },
+    "arcaneHit":   { "volume": 0.42, "vary": 0.10 },
+    "lifeCast":    { "volume": 0.48, "vary": 0.03 },
+    "lifeLoop":    { "volume": 0.30, "vary": 0 },
+    "lightningCast": { "volume": 0.85, "vary": 0.08 },
+    "lightningHit":  { "volume": 0.45, "vary": 0.12 },
+    "arcLoop":     { "volume": 0.40, "vary": 0 },
+    "iceCast":     { "volume": 0.60, "vary": 0.06 },
+    "iceCharge":   { "volume": 0.30, "vary": 0 },
+    "iceReady":    { "volume": 0.50, "vary": 0.03 },
+    "iceShatter":  { "volume": 0.50, "vary": 0.14 },
+    "shieldUp":    { "volume": 0.55, "vary": 0.04 },
+    "shieldHit":   { "volume": 0.45, "vary": 0.08 },
+    "shieldBreak": { "volume": 0.70, "vary": 0.05 },
+    "wallGrow":    { "volume": 0.85, "vary": 0.05 },
+    "freeze":      { "volume": 0.80, "vary": 0.05 },
+    "area":        { "volume": 0.45, "vary": 0.05 },
+    "blast":       { "volume": 0.75, "vary": 0.06 },
+    "teleport":    { "volume": 0.90, "vary": 0.04 },
+    "haste":       { "volume": 0.70, "vary": 0.03 },
+    "meteorCall":  { "volume": 0.80, "vary": 0.02 },
+    "meteorRumble":{ "volume": 0.45, "vary": 0 },
+    "meteorHit":   { "volume": 0.80, "vary": 0.12 },
+    "nova":        { "volume": 1.00, "vary": 0.03 },
+    "duckRecover": 1.1             // seconds until background sound is back
+  },
+
+  "moments": {
+    "lowHealth": 0.25,             // share of health below which the heartbeat starts
+    "multiKill": 4,                // seconds between two kills that still count as a series
+    // Slow motion after the kill that decides a match: speed, how long, how long until normal speed, how much closer the camera moves
+    "finalSpeed": 0.25, "finalHold": 0.9, "finalEase": 0.6, "finalZoom": 0.72
+  },
+
+  "death": { "dissolve": 1.15, "embers": 90, "stoneChips": 34 },
+
+  "limits": { "particles": 5000, "chunks": 1400, "marks": 140, "flashes": 40,
+    "smokeCover": 1.2 } // how thick smoke and dust may get where many clouds overlap
+}

@@ -1,0 +1,38 @@
+{
+  // Islands between deep canals, joined by bridges and by shallow fords. Whoever is thrown into a canal drowns; fords only make wizards Wet.
+  "title": "Sunken Ruins",
+  "mode": "capture",
+  "size": "medium",
+  "players": [4, 6],
+  "bounds": {"rect": [30, 21]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.6},
+  "safeEnd": [0, 0],
+  "points": [[-17, 10.5], [0, 0], [17, -10.5]],
+  "teamSpawns": [[-27.5, -7.5, 0], [-27.5, -2.5, 0], [-27.5, 2.5, 0], [-27.5, 7.5, 0]],
+  "ffaSpawns": [[-27, -18, 0], [-27, 18, 0], [-3.5, -18.5, 90], [-14, 0, 0]],
+  "sandbox": [[-4, 0, 0]],
+  "dummies": [[3, 0, 180], [14, -1, 180], [14, 4, 180], [1, 3.5, 180], [18, 0, 180]],
+  "water": [
+    {"box": [7.8, 5.4], "pos": [0, 0]},
+    {"box": [2.2, 3], "pos": [-10, 0]}
+  ],
+  "gaps": [
+    {"box": [2.2, 2.3], "pos": [-10, -18.9], "fill": "water"},
+    {"box": [2.2, 4.2], "pos": [-10, -7.2], "fill": "water"},
+    {"box": [2.2, 4.2], "pos": [-10, 7.2], "fill": "water"},
+    {"box": [2.2, 2.3], "pos": [-10, 18.9], "fill": "water"},
+    {"box": [2.7, 1.6], "pos": [-5.2, -7], "fill": "water"},
+    {"box": [2.7, 1.6], "pos": [-5.2, 7], "fill": "water"}
+  ],
+  "blocks": [
+    {"kind": "wall", "box": [0.9, 3.6], "pos": [-22.8, -4.6], "h": 2.8},
+    {"kind": "wall", "box": [0.9, 3.6], "pos": [-22.8, 5.4], "h": 2.8},
+    {"kind": "temple", "box": [3, 2.8], "pos": [-17, -10.6], "h": 3.6},
+    {"kind": "temple", "box": [4, 2], "pos": [0, -15.6], "h": 3.4},
+    {"kind": "pillar", "circle": 0.8, "pos": [-4.6, -2.3], "h": 3.4},
+    {"kind": "rubble", "box": [1.9, 0.55], "pos": [-16.3, 4.2], "h": 0.8, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.1, 0.13, 0.14], "groundB": [0.13, 0.16, 0.17], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

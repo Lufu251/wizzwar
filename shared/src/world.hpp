@@ -1,0 +1,172 @@
+// The authoritative simulation. Only the server (and tests) run this.
+#pragma once
+#include "core.hpp"
+#include <random>
+
+namespace wz {
+
+enum class EventType : u8 {
+    Cast,        // actor cast something: value = CastKind, elems = spell, a = facing, pos2.x = charge 0..1
+    Bolt,        // one lightning segment from pos to pos2
+    Impact,      // a projectile ended: castSeq + index identify it, other = victim, pos2 = direction, a = 0 for shards, 1 + charge for rocks
+    Area,        // burst around pos, a = radius
+    Self,
+    MagickCast,  // value = Magick, pos -> pos2
+    MeteorFall,  // lands at pos after a seconds
+    MeteorHit,
+    MineBlast,
+    StructureBreak,
+    Damage,      // value = amount * 10 for actor, other = attacker
+    Heal,
+    Freeze,
+    Death,       // actor died, other = killer (or kNoActor)
+    Respawn,
+    PointTaken,  // Capture: value = which point, flags = team it belongs to now
+    PointLost,   // the same, flags = team that no longer has it
+    Hit,         // how a spell struck actor, for effects only: other = attacker, value = damage * 10, pos2 = direction, a = push speed, elems, flags
+    Count
+};
+
+enum HitFlags : u8 {
+    HitLethal = 1,
+    HitWarded = 2,    // the ward took all of it
+    DeathReflected = 1, // Death: by a beam that came off a barrier
+    DeathFell = 2,      // Death: over the edge of a gap
+    HitSustained = 4, // sum of a spray, beam or storm wall since the last such event
+    HitCracked = 8,   // Earth on a frozen wizard: extra damage
+};
+
+struct GameEvent {
+    EventType type{};
+    u32 tick = 0;
+    u8 actor = kNoActor, other = kNoActor;
+    vec2 pos{0}, pos2{0};
+    float a = 0;
+    ElementSet elems;
+    u16 value = 0;
+    u32 castSeq = 0;
+    u8 flags = 0;
+};
+
+struct Actor {
+    bool used = false, dummy = false;
+    u8 team = 0;
+    PlayerCore core;
+    float health = 0;
+    float ward = 0, wardTime = 0;
+    u16 resistMask = 0;
+    float resistTime = 0;
+    float regen = 0, regenTime = 0; // heal shield: health per second and seconds left
+    float wet = 0, burn = 0, freezeImmune = 0;
+    u8 burnSource = kNoActor;
+    bool burnReflected = false, lastHitReflected = false; // by a beam that came off a barrier
+    float protect = 0;     // spawn protection
+    float sinceHit = 100;  // for dummy regeneration
+    u8 lastHitBy = kNoActor;
+    float lastHitAge = 1000;
+    float deadTime = 0;
+    float shownDamage = 0, shownHeal = 0; // collected until the next damage number
+    struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; bool warded = true; } sustained; // same, for the Hit event
+    std::array<vec2, 32> history{};
+};
+
+struct Projectile {
+    u16 id;
+    u8 owner;
+    ProjectileKind kind;
+    ElementSet spell;
+    vec2 pos, vel;
+    float radius, life, damageScale, charge;
+    u32 castSeq;
+    u8 index;
+};
+
+struct Structure {
+    u16 id;
+    u8 owner;
+    StructureKind kind;
+    ElementSet spell; // without Shield
+    Obb box;
+    float health, life, age = 0;
+    u32 castSeq = 0; // together with index: which piece of which cast
+    u8 index = 0;
+    bool solid() const { return kind == StructureKind::SolidWall; } // for wizards, projectiles, lightning, sprays and bursts
+    bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // all that a barrier does
+};
+
+struct Storm { u8 owner; vec2 pos; float left, next; };
+struct Meteor { u8 owner; vec2 pos; float fall; };
+
+struct DeathInfo { u8 victim, killer; bool reflected; }; // reflected: never punished as a team kill
+
+class World {
+public:
+    World(const GameData& gd, const Arena& arena, u32 seed = 1);
+
+    u8 addActor(u8 team, bool dummy, u8 slot = kNoActor); // slot: ask for a specific id
+    void removeActor(u8 id);
+    void spawn(u8 id, const Spawn& at);
+    void clearSpells();
+
+    // Runs one input for one wizard. Call zero or more times per tick, then step() once.
+    void applyInput(u8 id, const InputCmd& in);
+    void step();
+
+    // Everything a spell can do to one wizard. Public so the rules can be tested directly.
+    struct Payload { std::array<float, kElementCount> mag{}; };
+    Payload payload(const ElementSet& s) const;
+    void hit(u8 victim, u8 attacker, const Payload& p, float scale, vec2 dir, float knockScale, float dt = 0);
+    void damage(u8 victim, u8 attacker, float amount);
+    void heal(u8 id, float amount);
+
+    std::vector<Obb> solidWalls() const;
+
+    const GameData& gd;
+    const Arena& arena;
+    u32 tick = 0;
+    bool teams = false;         // players with the same team number are allies
+    bool capture = false;       // the points of the map are in play
+    bool friendlyPhase = false; // true while nobody may take damage (countdown)
+    std::array<Actor, kMaxActors> actors;
+    std::vector<Projectile> projectiles;
+    std::vector<Structure> structures;
+    std::vector<Storm> storms;
+    std::vector<Meteor> meteors;
+    std::vector<GameEvent> events; // taken and cleared by the caller after each step
+    std::vector<DeathInfo> deaths; // same
+
+private:
+    GameEvent& emit(EventType t, u8 actor, vec2 pos);
+    void onCast(u8 id, const CastEvent& c, u32 viewTick);
+    void castLightning(u8 id, const CastEvent& c, u32 viewTick);
+    void castStructure(u8 id, const CastEvent& c, bool ring);
+    void castArea(u8 id, const CastEvent& c);
+    void castSelf(u8 id, const CastEvent& c);
+    void sustain(u8 id);
+    u8 beamCredit(u8 caster, u8 mirrorOwner, u8 victim) const;
+    void stepProjectiles();
+    void stepStructures();
+    void stepStorms();
+    void stepActor(u8 id);
+    void blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner);
+    void emitHit(u8 victim, u8 attacker, float amount, vec2 dir, float push, const ElementSet& elems, u8 flags);
+    void flushDamage(u8 id);
+    void damageStructure(Structure& s, float amount);
+    void removeDeadStructures();
+    void explodeMine(const Structure& s);
+    void freeze(u8 id, float duration);
+    bool friends(u8 a, u8 b) const { return a == b || (teams && a < kMaxActors && actors[a].team == actors[b].team); }
+    void kill(u8 victim, u8 killer, u8 flags = 0);
+    float payloadDamage(const Payload& p) const;
+    vec2 seenPos(u8 target, u32 viewTick) const;
+    // First thing in the way of a ray: arena, solid wall (returned in wall).
+    float blockDistance(vec2 from, vec2 dir, float range, int* wall) const;
+    bool canReach(vec2 a, vec2 b) const;
+
+    std::mt19937 m_rng;
+    std::array<u32, kMaxActors> m_viewTick{};
+    u16 m_nextId = 1;
+    bool m_reflected = false; // the damage being dealt comes from a reflected beam
+};
+
+} // namespace wz

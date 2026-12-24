@@ -1,0 +1,26 @@
+{
+  "wizard": { "health": 100, "moveSpeed": 6.6, "radius": 0.6, "turnRate": 16, "knockbackDecay": 5.0,
+              "maxKnockback": 20, "spawnProtection": 1.5, "killCreditTime": 6,
+              "accelTime": 0.08,      // seconds from standing to full speed
+              "stopTime": 0.06,       // seconds from full speed to standing
+              "slideBoost": 1.5,      // how briskly a wizard slides along a wall they walk into (1 = plain projection)
+              "cornerAssist": 2.5,    // walk around an obstacle by yourself if the detour is at most this long (0 = off)
+              "inputBuffer": 0.25,    // a cast pressed this many seconds too early is still carried out
+              "fallPush": 4.5,        // a push at least this fast carries a wizard over the edge of a chasm, deep water or lava
+              "iceSlide": 7,          // on ice, starting and stopping take this many times as long
+              "iceKnockbackDecay": 0.55 }, // on ice, a push fades this much more slowly (1 = as everywhere)
+  "teamDeathmatch": { "killsToWin": 25, "timeLimit": 600, "respawnDelay": 5, "teamKillPenalty": 1 },
+  "lastWizardStanding": { "roundsToWin": 5, "shrinkStart": 90, "shrinkDuration": 45, "shrinkEndRadius": 0,
+                          "outsideDamagePerSecond": 8, "outsideDamageGrowth": 1.0, "roundEndDelay": 4 },
+  // Capture: hold the points of the map. Every point a team owns gives 1 score per second.
+  "capture": { "scoreToWin": 150, "scoreToWinOnePoint": 100, // the second one is for small maps with a single point
+               "timeLimit": 480, "respawnDelay": 5,
+               "radius": 3.5,          // of the circle
+               "time": 5,              // seconds to take a neutral point alone
+               "timeTogether": 3,      // the same with a teammate in the circle
+               "neutralizeScale": 2,   // a point of the enemy has to become neutral first, which goes this many times as fast
+               "decayTime": 10 },      // seconds until a half-taken point has fallen back when nobody is there
+  "sandbox": { "dummies": 5, "dummyHealth": 100, "dummyRespawnDelay": 3, "dummyRegenDelay": 4, "dummyRegenPerSecond": 25, "respawnDelay": 2 },
+  "countdown": 3,
+  "matchEndDelay": 10
+}

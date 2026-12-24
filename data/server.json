@@ -1,0 +1,18 @@
+{
+  // Wizzwar dedicated server settings. Command line flags override these.
+  "name": "My Wizzwar server",
+  "port": 27500,
+  "password": "",             // empty = open server. Sent unencrypted: never reuse a real password.
+  "maxPlayers": 8,            // 1-8
+  "voting": true,             // players vote for the next map and mode in the lobby. false = the rotation decides
+  "mode": "map",              // "map" = by vote, or the mode each map was built for. "tdm", "lws" or "capture" to force one mode
+  "mapRotation": ["shattered_span", "sunken_courtyard", "ember_rift", "frostmere", "pumpkin_hollow", "harvest_vale",
+                  "sunken_ruins", "forgotten_citadel", "overgrown_monastery", "crystal_cavern"],
+  "fitMapsToPlayers": true,   // skip maps that are too small or too large for the number of players
+
+  // 0 = use the value from data/balance/match.json
+  "killsToWin": 0,
+  "scoreToWin": 0,            // Capture
+  "timeLimitSeconds": 0,
+  "roundsToWin": 0
+}

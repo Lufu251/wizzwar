@@ -1,0 +1,28 @@
+{
+  // Wide fields. The only real cover is a windmill, a church and the barns, with long open ground between them.
+  "title": "Harvest Vale",
+  "mode": "capture",
+  "size": "large",
+  "players": [6, 8],
+  "bounds": {"rect": [47, 32]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 1.3},
+  "safeEnd": [0, 0],
+  "points": [[-20, 17], [0, 0], [20, -17]],
+  "teamSpawns": [[-44, -7.5, 0], [-44, -2.5, 0], [-44, 2.5, 0], [-44, 7.5, 0]],
+  "ffaSpawns": [[-43, -27, 0], [-43, 27, 0], [-12, -28.5, 90], [-10, 28.5, -90], [-44, 0, 0]],
+  "sandbox": [[-8, 0, 0]],
+  "dummies": [[2, 0, 180], [6, -4, 180], [6, 4, 180], [12, 0, 180], [16, -3, 180]],
+  "blocks": [
+    {"kind": "barn", "box": [2.4, 4.4], "pos": [-36.5, -5.4], "h": 4.6},
+    {"kind": "barn", "box": [2.4, 3.4], "pos": [-36.5, 7], "h": 4.6},
+    {"kind": "windmill", "circle": 3, "pos": [-17, -15.5], "h": 7},
+    {"kind": "church", "box": [3.2, 2.2], "pos": [-26, 1], "h": 6},
+    {"kind": "barn", "box": [3.6, 2.3], "pos": [-8, 20.5], "h": 4.4},
+    {"kind": "hay", "circle": 1.5, "pos": [-31, -21], "h": 1.7},
+    {"kind": "fence", "box": [4.2, 0.35], "pos": [-14.5, 7.5], "h": 0.9, "low": true},
+    {"kind": "hay", "circle": 1.5, "pos": [-30, 23.5], "h": 1.7}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.2, 0.17, 0.07], "groundB": [0.24, 0.2, 0.09], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

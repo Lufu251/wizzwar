@@ -1,0 +1,42 @@
+{
+  // A river of lava winds through the map. It is crossed on two islands, over the wide neck in the middle and at both ends.
+  "title": "Ember Rift",
+  "mode": "capture",
+  "size": "large",
+  "players": [6, 8],
+  "bounds": {"rect": [47, 32]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 3},
+  "safeEnd": [0, 0],
+  "points": [[8, -13], [0, 0], [-8, 13]],
+  "teamSpawns": [[-44, -7.5, 0], [-44, -2.5, 0], [-44, 2.5, 0], [-44, 7.5, 0]],
+  "ffaSpawns": [[-43, -27, 0], [-43, 27, 0], [-12, -28, 90], [-26, 1, 0]],
+  "sandbox": [[-6, 0, 0]],
+  "dummies": [[3, 0, 180], [8, 0, 180], [12, -1, 180], [14, 2, 180], [12, 4, 180]],
+  "gaps": [
+    {"box": [6.5, 1.5], "pos": [10, -30.7], "fill": "lava"},
+    {"box": [11, 3], "pos": [8, -20.6], "fill": "lava"},
+    {"box": [11, 2.3], "pos": [8, -6.2], "fill": "lava"},
+    {"box": [3.2, 1.1], "pos": [0.2, -16.6], "fill": "lava"},
+    {"box": [3.2, 1.1], "pos": [15.8, -16.6], "fill": "lava"},
+    {"box": [3.2, 1.1], "pos": [0.2, -9.4], "fill": "lava"},
+    {"box": [3.2, 1.1], "pos": [15.8, -9.4], "fill": "lava"},
+    {"circle": 3.2, "pos": [-3, -20], "fill": "lava"},
+    {"circle": 3.6, "pos": [18.6, -19.8], "fill": "lava"},
+    {"circle": 2.7, "pos": [-3, -6.8], "fill": "lava"},
+    {"circle": 3, "pos": [19, -7], "fill": "lava"},
+    {"circle": 2.6, "pos": [16.4, -31], "fill": "lava"},
+    {"circle": 2.3, "pos": [4, -31.2], "fill": "lava"}
+  ],
+  "blocks": [
+    {"kind": "basalt", "box": [2, 5.6], "pos": [-37, -3.1], "rot": 3, "h": 4},
+    {"kind": "basalt", "box": [2, 3.2], "pos": [-37, 8.4], "rot": -10, "h": 4},
+    {"kind": "basalt", "box": [2.4, 3.6], "pos": [-13, -13.5], "rot": 18, "h": 4},
+    {"kind": "basalt", "circle": 2.8, "pos": [-22, -9], "h": 3.8},
+    {"kind": "basalt", "circle": 3.2, "pos": [-26, 14.5], "h": 4},
+    {"kind": "basalt", "box": [4, 2], "pos": [-28, -22.5], "rot": -15, "h": 4},
+    {"kind": "basalt", "circle": 2.4, "pos": [-31, 26], "h": 3.6}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.09, 0.08, 0.085], "groundB": [0.125, 0.105, 0.1], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

@@ -1,0 +1,32 @@
+{
+  // Six round caves and a hall in the middle, joined by short tunnels. The rock between them is massive, so fights stay inside a cave.
+  "title": "Crystal Cavern",
+  "mode": "lws",
+  "size": "large",
+  "players": [6, 8],
+  "bounds": {"rect": [47, 32]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 3.4},
+  "safeEnd": [0, 0],
+  "points": [[-21, 20.5], [0, 0], [21, -20.5]],
+  "teamSpawns": [[-43.5, -7.5, 0], [-43.5, -2.5, 0], [-43.5, 2.5, 0], [-43.5, 7.5, 0]],
+  "ffaSpawns": [[-41, 0, 0], [-21, -26, 45], [-21, 26.5, -45], [0, -25, 90]],
+  "sandbox": [[-6, 0, 0]],
+  "dummies": [[3, 0, 180], [6, -3, 180], [6, 3, 180], [0, 7, 180], [13, 0, 180]],
+  "blocks": [
+    {"kind": "rock", "box": [6, 4.2], "pos": [-17, -8.7], "rot": -6, "h": 3.6},
+    {"kind": "rock", "box": [6, 4.2], "pos": [-17, 8.7], "rot": 8, "h": 3.6},
+    {"kind": "rock", "box": [5.4, 5], "pos": [0, -16], "h": 3.6},
+    {"kind": "rock", "box": [1.6, 5], "pos": [-28.8, 0], "rot": 0, "h": 3.6},
+    {"kind": "rock", "circle": 5, "pos": [-34, -14.8], "h": 3.6},
+    {"kind": "rock", "circle": 5, "pos": [-34, 14.8], "h": 3.6},
+    {"kind": "rock", "circle": 10, "pos": [-48, -31], "h": 3.6},
+    {"kind": "rock", "circle": 10, "pos": [-48, 31], "h": 3.6},
+    {"kind": "rock", "circle": 6.6, "pos": [0, -35], "h": 3.6},
+    {"kind": "rock", "circle": 3.6, "pos": [-11.5, -33.5], "h": 3.6},
+    {"kind": "crystal", "circle": 1.2, "pos": [-7.2, -5.2], "h": 3.2},
+    {"kind": "crystal", "circle": 1.1, "pos": [-12, -21], "h": 2.8}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.1, 0.1, 0.15], "groundB": [0.13, 0.12, 0.18], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

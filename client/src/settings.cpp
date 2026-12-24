@@ -1,0 +1,135 @@
+#include "settings.hpp"
+#include "json_util.hpp"
+#include "log.hpp"
+#include <SDL3/SDL.h>
+
+namespace wz {
+
+static constexpr const char* kActionKeys[kActionCount] = {"water", "life", "shield", "cold", "lightning", "arcane", "earth", "fire",
+                                                          "move", "cast", "areaModifier", "selfCast", "magick", "clear", "scoreboard"};
+const char* actionName(Action a) {
+    static constexpr const char* n[kActionCount] = {"Water", "Life", "Shield", "Cold", "Lightning", "Arcane", "Earth", "Fire",
+                                                    "Move (hold)", "Cast forward (hold)", "Cast around you (hold + cast)", "Cast on yourself", "Cast a magick", "Clear all elements", "Scoreboard (hold)"};
+    return n[int(a)];
+}
+
+std::string bindingName(const Binding& b) {
+    if (b.code == 0) return "-";
+    if (b.mouse) {
+        switch (b.code) {
+        case SDL_BUTTON_LEFT: return "Left mouse";
+        case SDL_BUTTON_MIDDLE: return "Middle mouse";
+        case SDL_BUTTON_RIGHT: return "Right mouse";
+        default: return "Mouse " + std::to_string(b.code);
+        }
+    }
+    const char* n = SDL_GetKeyName(SDL_GetKeyFromScancode(SDL_Scancode(b.code), SDL_KMOD_NONE, false));
+    if (n && *n) return n;
+    n = SDL_GetScancodeName(SDL_Scancode(b.code));
+    return n && *n ? n : "Key " + std::to_string(b.code);
+}
+
+Bindings defaultBindings() {
+    auto k = [](SDL_Scancode c) { return Binding{false, int(c)}; };
+    auto m = [](int b) { return Binding{true, b}; };
+    return {k(SDL_SCANCODE_Q), k(SDL_SCANCODE_W), k(SDL_SCANCODE_E), k(SDL_SCANCODE_R), k(SDL_SCANCODE_A), k(SDL_SCANCODE_S), k(SDL_SCANCODE_D), k(SDL_SCANCODE_F),
+            m(SDL_BUTTON_LEFT), m(SDL_BUTTON_RIGHT), k(SDL_SCANCODE_LSHIFT), m(SDL_BUTTON_MIDDLE), k(SDL_SCANCODE_SPACE), k(SDL_SCANCODE_C), k(SDL_SCANCODE_TAB)};
+}
+
+// Everything that is stored, listed once for both loading and saving.
+template <class S, class F> static void fields(S& s, F&& f) {
+    f("name", s.name);
+    f("address", s.address);
+    f("port", s.port);
+    f("msaa", s.gfx.msaa);
+    f("shadowSize", s.gfx.shadowSize);
+    f("outlines", s.gfx.outlines);
+    f("bloom", s.gfx.bloom);
+    f("bloomAmount", s.gfx.bloomAmount);
+    f("brightness", s.gfx.brightness);
+    f("ambientOcclusion", s.gfx.ao);
+    f("spellShadows", s.gfx.lightShadows);
+    f("particles", s.gfx.particles);
+    f("flash", s.flash);
+    f("renderScale", s.gfx.renderScale);
+    f("vsync", s.gfx.vsync);
+    f("fullscreen", s.fullscreen);
+    f("fpsLimit", s.fpsLimit);
+    f("uiScale", s.uiScale);
+    f("cameraShake", s.cameraShake);
+    f("cameraShift", s.cameraShift);
+    f("masterVolume", s.masterVolume);
+    f("effectsVolume", s.effectsVolume);
+    f("uiVolume", s.uiVolume);
+    f("simulateLag", s.simulateLag);
+    f("simLatency", s.simLatency);
+    f("simJitter", s.simJitter);
+    f("simLoss", s.simLoss);
+}
+
+// Every preset keeps all lights, marks and shapes that show danger; lower ones only drop decoration.
+static GraphicsOptions withPreset(GraphicsOptions g, Settings::Preset p) {
+    bool low = p == Settings::Low, high = p == Settings::High;
+    g.msaa = low ? 1 : high ? 4 : 2;
+    g.shadowSize = low ? 1024 : high ? 4096 : 2048;
+    g.ao = !low;
+    g.lightShadows = low ? 0 : high ? 4 : 2;
+    g.particles = low ? 0.4f : high ? 1.f : 0.75f;
+    return g;
+}
+void Settings::applyPreset(Preset p) {
+    if (p != Custom) gfx = withPreset(gfx, p);
+}
+Settings::Preset Settings::preset() const {
+    for (Preset p : {Low, Medium, High}) {
+        GraphicsOptions g = withPreset(gfx, p);
+        if (g.msaa == gfx.msaa && g.shadowSize == gfx.shadowSize && g.ao == gfx.ao && g.lightShadows == gfx.lightShadows && std::abs(g.particles - gfx.particles) < 0.01f) return p;
+    }
+    return Custom;
+}
+
+void Settings::load(const std::filesystem::path& file) {
+    if (!std::filesystem::exists(file)) return;
+    try {
+        json j = parseJson(readTextFile(file), file.string());
+        fields(*this, [&](const char* key, auto& v) {
+            if (j.contains(key)) {
+                try {
+                    v = j[key].get<std::decay_t<decltype(v)>>();
+                } catch (const std::exception&) {}
+            }
+        });
+        if (j.contains("keys"))
+            for (int i = 0; i < kActionCount; ++i)
+                if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2)
+                    keys[size_t(i)] = {b[0].get<bool>(), glm::clamp(b[1].get<int>(), 0, 511)};
+    } catch (const std::exception& e) {
+        logInfo("settings: {}", e.what());
+    }
+    port = glm::clamp(port, 1, 65535);
+    if (gfx.msaa != 1 && gfx.msaa != 2 && gfx.msaa != 4 && gfx.msaa != 8) gfx.msaa = 4;
+    gfx.shadowSize = glm::clamp(gfx.shadowSize, 0, 4096);
+    gfx.renderScale = glm::clamp(gfx.renderScale, 0.5f, 1.f);
+    gfx.lightShadows = glm::clamp(gfx.lightShadows, 0, kMaxLightShadows);
+    gfx.bloomAmount = glm::clamp(gfx.bloomAmount, 0.f, 1.5f);
+    gfx.brightness = glm::clamp(gfx.brightness, 0.6f, 1.6f);
+    gfx.particles = glm::clamp(gfx.particles, 0.3f, 1.f);
+    flash = glm::clamp(flash, 0.f, 1.f);
+    fpsLimit = glm::clamp(fpsLimit, 0, 1000);
+    uiScale = glm::clamp(uiScale, 0.6f, 1.6f);
+    for (float* v : {&cameraShake, &cameraShift, &masterVolume, &effectsVolume, &uiVolume}) *v = glm::clamp(*v, 0.f, 1.f);
+    simLatency = glm::clamp(simLatency, 0, 1000);
+    simJitter = glm::clamp(simJitter, 0, 200);
+    simLoss = glm::clamp(simLoss, 0.f, 0.5f);
+}
+
+void Settings::save(const std::filesystem::path& file) const {
+    json j;
+    fields(*this, [&](const char* key, const auto& v) { j[key] = v; });
+    for (int i = 0; i < kActionCount; ++i) j["keys"][kActionKeys[i]] = {keys[size_t(i)].mouse, keys[size_t(i)].code};
+    std::ofstream f(file);
+    f << j.dump(2) << "\n";
+    if (!f) logInfo("cannot save {}", file.string());
+}
+
+} // namespace wz

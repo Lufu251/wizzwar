@@ -1,0 +1,61 @@
+{
+  // How each cast form behaves. Distances in world units (a wizard is about 1.2 wide), times in seconds.
+  "castCooldown": 0.6,         // pause after a cast before the next one. Lightning, area and self casts have their own
+
+  // Earth: one heavy rock. Values go from "min" (tap) to "max" (fully charged).
+  "rock": {
+    "chargeTime": 1.1, "speedMin": 13, "speedMax": 27, "damageScaleMin": 0.55, "damageScaleMax": 1.35,
+    "radius": 0.45, "lifetime": 2.2, "splashRadius": 2.2, "moveSpeedScale": 0.6,
+    "heavyCharge": 0.5   // knocks targets back once charged at least this much (0..1)
+  },
+  // Ice: a spread of shards. Charging tightens the spread.
+  "shards": {
+    "chargeTime": 0.8, "speedMin": 18, "speedMax": 28, "damageScaleMin": 0.6, "damageScaleMax": 1.1,
+    "radius": 0.22, "lifetime": 0.75, "count": 5, "countPerExtraIce": 2,
+    "spreadMaxDegrees": 46, "spreadMinDegrees": 12, "extraElementScale": 0.35, "moveSpeedScale": 0.7
+  },
+  "beam":  { "range": 17, "width": 0.25, "maxDuration": 3.5, "damageScale": 0.78, "healScale": 1.3,   // healScale: for Life
+             "structureScale": 1.3,   // damage to walls and barriers
+             "turnRate": 1.9, "moveSpeedScale": 0.35,
+             "maxReflections": 3 },   // off pure Shield barriers; "range" is the length of the whole path
+  "lightning": { "range": 10, "coneDegrees": 34, "jumpRange": 5.5, "maxTargets": 4, "jumpFalloff": 0.75, "damageScale": 1.0,
+                 "cooldown": 1.2 },  // it always hits at once, so it needs a longer pause
+  "spray": { "range": 6.5, "fireWaterRange": 8.0,   // the longer one is for sprays with Fire, Water or Steam
+             "coneDegrees": 26, "maxDuration": 3.0, "damageScale": 1.6, "turnRate": 5.0, "moveSpeedScale": 0.6,
+             "knockbackPerSecond": 3.2 },
+
+  // Shift + cast: one burst around the wizard.
+  "area":  { "radius": 4.6, "damageScale": 0.9, "cooldown": 1.1 },
+  // Middle mouse. Damaging elements hurt the caster! Only your own Lightning never hurts you, in any form.
+  // It also bursts around the caster and hits everyone close: burstRadius and burstScale are shares of the area cast. Not with Shield.
+  "self":  { "damageScale": 0.6, "healScale": 1.5, "cooldown": 0.9, "burstRadius": 0.5, "burstScale": 0.4 },
+  "ward":  { "absorb": 30, "duration": 8, "resistance": 0.75, "resistanceDuration": 12,
+             "healPerSecondScale": 0.357, "healDuration": 8 },   // with Life: a heal shield. It absorbs nothing, one Life heals 5 per second
+
+  // Shield forms. "distance" is from the caster, ring* is used by the area version.
+  // The barrier only reflects beams. Wizards and everything else pass through it.
+  "barrier":    { "health": 55,  "duration": 7,  "distance": 1.9, "halfLength": 1.9, "halfThickness": 0.18, "ringRadius": 2.6 },
+  "solidWall":  { "health": 110, "duration": 11, "distance": 2.4, "halfLength": 2.3, "halfThickness": 0.4,  "ringRadius": 3.0,
+                  "touchDamageScale": 0.8, "touchReach": 0.6 },   // other elements in the wall work on whoever is this close to it
+  "stormWall":  { "health": 1,   "duration": 6,  "distance": 2.8, "halfLength": 2.8, "halfThickness": 0.55, "ringRadius": 3.4,
+                  "damageScale": 1.4 },
+  "mines":      { "health": 1,   "duration": 18, "distance": 2.6, "count": 4, "spacing": 1.35, "ringRadius": 2.9,
+    "healScale": 1.3,   // Life mines: only heal you and your team, only harm the others
+    // What a mine does depends on the element next to Arcane or Life. "arcane" and "life" are the mines without another one.
+    // triggerRadius: how close someone has to come, armTime: seconds until it is sharp, knockback: share of the push of its elements,
+    // field: what stays on the ground, with its damage per second as a share of the element's damage
+    "types": {
+      "arcane":    { "triggerRadius": 0.95, "armTime": 0.7, "blastRadius": 2.6, "damageScale": 1.5, "knockback": 0 },
+      "life":      { "triggerRadius": 0.95, "armTime": 0.4, "blastRadius": 3.0, "damageScale": 0,   "knockback": 0 },
+      "fire":      { "triggerRadius": 0.95, "armTime": 0.7, "blastRadius": 2.0, "damageScale": 0.7, "knockback": 0,
+                     "fieldRadius": 1.7, "fieldDuration": 4.0, "fieldDamageScale": 0.9 },
+      "steam":     { "triggerRadius": 0.95, "armTime": 0.7, "blastRadius": 2.0, "damageScale": 0.4, "knockback": 0,
+                     "fieldRadius": 2.6, "fieldDuration": 6.0, "fieldDamageScale": 0.5 },
+      "water":     { "triggerRadius": 0.95, "armTime": 0.5, "blastRadius": 3.2, "damageScale": 0.6, "knockback": 2.2 },
+      "cold":      { "triggerRadius": 0.95, "armTime": 0.7, "blastRadius": 1.9, "damageScale": 0.6, "knockback": 0,
+                     "freeze": 1.8 },   // seconds, even if the victim is not Wet
+      "lightning": { "triggerRadius": 2.0,  "armTime": 1.0, "blastRadius": 5.0, "damageScale": 0.8, "knockback": 0,
+                     "bolts": 3 }       // strikes this many wizards up to blastRadius away; never its owner
+    } },
+  "maxStructuresPerWizard": 16   // pieces of walls, mines and burning ground together. Of shields only the newest one stands
+}

@@ -1,0 +1,9 @@
+*
+!CMakeLists.txt
+!CMakePresets.json
+!vcpkg.json
+!vcpkg-configuration.json
+!cmake
+!shared
+!server
+!data

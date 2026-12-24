@@ -1,0 +1,28 @@
+{
+  // Three long lanes between castle walls, one point in each. The gates between the lanes decide who can help whom.
+  "title": "Forgotten Citadel",
+  "mode": "tdm",
+  "size": "large",
+  "players": [6, 8],
+  "bounds": {"rect": [47, 32]},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 3.2},
+  "safeEnd": [0, 0],
+  "points": [[0, -21.5], [0, 0], [0, 21.5]],
+  "teamSpawns": [[-44, -7.5, 0], [-44, -2.5, 0], [-44, 2.5, 0], [-44, 7.5, 0]],
+  "ffaSpawns": [[-43, -27, 0], [-43, 27, 0], [-18, -28.5, 90], [-14, 27.5, -90], [-44, 0, 0]],
+  "sandbox": [[-8, 0, 0]],
+  "dummies": [[3, 0, 180], [8, -4, 180], [8, 4, 180], [14, 0, 180], [14, -5, 180]],
+  "blocks": [
+    {"kind": "wall", "box": [7, 2.6], "pos": [-26.5, -10.8], "h": 3.8},
+    {"kind": "wall", "box": [7, 2.6], "pos": [-26.5, 10.8], "h": 3.8},
+    {"kind": "wall", "box": [5.4, 2.6], "pos": [-8.4, -10.8], "h": 3.8},
+    {"kind": "wall", "box": [5.4, 2.6], "pos": [-8.4, 10.8], "h": 3.8},
+    {"kind": "tower", "circle": 2.6, "pos": [-37.5, -6], "h": 7},
+    {"kind": "tower", "circle": 2.6, "pos": [-37.5, 5], "h": 7},
+    {"kind": "keep", "box": [2.2, 3], "pos": [-20, 0], "h": 4.6},
+    {"kind": "keep", "box": [3.2, 2.6], "pos": [-15.5, -21], "h": 4.2}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.11, 0.12, 0.13], "groundB": [0.14, 0.15, 0.16], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

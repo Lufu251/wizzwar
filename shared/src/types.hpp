@@ -1,0 +1,72 @@
+// Constants and small types used by both the client and the server.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <glm/glm.hpp>
+
+namespace wz {
+
+using u8 = std::uint8_t;
+using u16 = std::uint16_t;
+using u32 = std::uint32_t;
+using u64 = std::uint64_t;
+using i16 = std::int16_t;
+using glm::vec2;
+
+constexpr int kTickRate = 60;
+constexpr float kDt = 1.0f / kTickRate;
+constexpr int kSnapshotInterval = 2; // ticks between snapshots -> 30 Hz
+constexpr int kMaxPlayers = 8;
+constexpr int kMaxActors = 16; // players + training dummies
+constexpr int kQueueSize = 3;
+constexpr u8 kNoActor = 0xff;
+constexpr float kPi = 3.14159265358979f;
+
+enum class Element : u8 { Water, Life, Shield, Cold, Lightning, Arcane, Earth, Fire, Steam, Ice, Count, None = 0xff };
+constexpr int kElementCount = int(Element::Count);
+constexpr int kBasicElementCount = 8;
+
+enum class Magick : u8 { Teleport, Haste, MeteorStorm, FrostNova, Count, None = 0xff };
+constexpr int kMagickCount = int(Magick::Count);
+
+enum class Form : u8 { Barrier, Projectile, Beam, Lightning, Spray, None };
+enum class ProjectileKind : u8 { Rock, Shard };
+enum class StructureKind : u8 { Barrier, SolidWall, StormWall, Mine, Field, Count }; // Field: what a mine leaves on the ground
+constexpr bool isShield(StructureKind k) { return k <= StructureKind::StormWall; } // a wizard has only one of these on the ground
+
+enum class Mode : u8 { Sandbox, TeamDeathmatch, LastWizardStanding, Capture };
+constexpr int kModeCount = 4;
+constexpr bool isTeamMode(Mode m) { return m == Mode::TeamDeathmatch || m == Mode::Capture; }
+constexpr const char* modeTitle(Mode m) {
+    return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : "Sandbox";
+}
+constexpr int kMaxPoints = 3; // places to hold in Capture
+enum class Phase : u8 { Lobby, Countdown, Playing, RoundEnd, MatchEnd };
+
+// Up to three elements; used for both the queue and the contents of a spell.
+struct ElementSet {
+    std::array<Element, kQueueSize> e{Element::None, Element::None, Element::None};
+    u8 n = 0;
+
+    bool empty() const { return n == 0; }
+    void clear() { *this = {}; }
+    int count(Element x) const {
+        int c = 0;
+        for (int i = 0; i < n; ++i) c += e[i] == x;
+        return c;
+    }
+    bool has(Element x) const { return count(x) > 0; }
+    void add(Element x) { if (n < kQueueSize) e[n++] = x; }
+    void removeAt(int i) {
+        for (; i + 1 < n; ++i) e[i] = e[i + 1];
+        e[--n] = Element::None;
+    }
+    bool operator==(const ElementSet&) const = default;
+};
+
+inline vec2 dirFromAngle(float a) { return {std::cos(a), std::sin(a)}; }
+inline float angleOf(vec2 d) { return std::atan2(d.y, d.x); }
+inline float wrapAngle(float a) { return std::remainder(a, 2 * kPi); }
+inline float cross2(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
+
+} // namespace wz
