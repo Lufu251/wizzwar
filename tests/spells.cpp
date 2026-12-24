@@ -861,3 +861,22 @@ TEST(lethal_hit_comes_before_the_death) {
     }
     CHECK(hit >= 0 && death > hit);
 }
+
+TEST(a_death_after_a_reflected_beam_does_not_mark_later_hits) {
+    Stage s;
+    u8 victim = s.add({20, 0}, 1), mate = s.add({5, 0});
+    Actor& v = s.a(victim);
+    v.lastHitBy = 0;
+    v.lastHitAge = 0;
+    v.lastHitReflected = true;
+    s.w.damage(victim, kNoActor, 1000); // the circle finishes them
+    REQUIRE(s.w.deaths.size() == 1);
+    CHECK(s.w.deaths[0].killer == 0 && s.w.deaths[0].reflected);
+    s.w.deaths.clear();
+    s.a(mate).health = 1;
+    s.queue({Earth});
+    s.run(0.05f, BtnCast);
+    s.run(1);
+    REQUIRE(s.w.deaths.size() == 1);
+    CHECK(!s.w.deaths[0].reflected);
+}

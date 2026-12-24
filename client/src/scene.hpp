@@ -142,6 +142,7 @@ private:
     std::map<u8, Look> m_looks;
     std::set<u16> m_known; // structures already seen, for the grow animation
     CameraRig m_rig;
+    ViewSides m_sides; // of this frame, to leave out what is off the screen
     glm::vec2 m_cursor{0};
     float m_shiftStrength = 1;
     glm::mat4 m_calmInverse{1}; // screen to world without shake, for aiming

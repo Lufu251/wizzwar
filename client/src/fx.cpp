@@ -1,4 +1,5 @@
 #include "fx.hpp"
+#include "ground.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace wz {
@@ -65,7 +66,8 @@ void fxTail(SceneFrame& f, glm::vec3 a, glm::vec3 b, float width, float pattern,
         f.fx.insert(f.fx.end(), {p, q, r, p, r, s});
     }
 }
-void fxRing(SceneFrame& f, vec2 c, float inner, float outer, float pattern, glm::vec4 color, float y) {
+void fxRing(SceneFrame& f, vec2 c, float inner, float outer, float pattern, glm::vec4 color, float y, bool whole) {
+    if (!whole) pattern += kLying;
     int n = outer > 6 ? 64 : 32;
     for (int i = 0; i < n; ++i) {
         float a0 = 2 * kPi * float(i) / float(n), a1 = 2 * kPi * float(i + 1) / float(n);
@@ -76,7 +78,7 @@ void fxRing(SceneFrame& f, vec2 c, float inner, float outer, float pattern, glm:
 
 void fxDecal(SceneFrame& f, vec2 c, float size, float angle, float pattern, glm::vec4 color, float y) {
     vec2 u = dirFromAngle(angle) * size, v(-u.y, u.x);
-    fxQuad(f, at(c - u - v, y), at(c + u - v, y), at(c + u + v, y), at(c - u + v, y), pattern, {-1, -1}, {1, 1}, color);
+    fxQuad(f, at(c - u - v, y), at(c + u - v, y), at(c + u + v, y), at(c - u + v, y), pattern + kLying, {-1, -1}, {1, 1}, color);
 }
 
 // ---------------------------------------------------------------- emitters
@@ -108,6 +110,11 @@ void Fx::clear() {
     m_sprayTimer.clear();
     wardHit.clear();
     m_tag = 0;
+}
+float Fx::hole(vec2 p) const { return ground ? ground->gap(p) : 99.f; }
+float Fx::floorAt(glm::vec3 p) const {
+    if (!ground || !ground->hasGaps()) return 0;
+    return p.y < -0.05f || hole({p.x, p.z}) < 0 ? -ground->depth() : 0.f; // what is below the ground already stays in its hole
 }
 int Fx::count(float perSecond, float dt) {
     float n = perSecond * dt;
@@ -301,8 +308,13 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         m_audio.playAt(Sound::MeteorFall, e.pos, 0.35f, rnd(0.9f, 1.2f));
         break;
     case EventType::MeteorHit:
+        if (fallsIn(e.pos, e.a)) {
+            if (hole(e.pos) > -e.a) ring(e.pos, e.a, {1.9f, 0.55f, 0.08f}, 0.3f); // it still hurts whoever stands at the edge
+            GapFill into = arena ? arena->gapFill(e.pos) : GapFill::Void;
+            if (into == GapFill::Void) break;
+            fell(e.pos, into, -ground->depth());
+        } else meteorHit(e.pos, e.a);
         std::erase_if(meteors, [&](const FallingMeteor& m) { return glm::length(m.pos - e.pos) < 0.1f; });
-        meteorHit(e.pos, e.a);
         break;
     case EventType::MineBlast: mineBlast(e.pos, e.elems, e.a); break;
     case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems); break;
@@ -402,13 +414,16 @@ void Fx::update(float dt) {
         c.vel *= std::exp(-c.drag * dt);
         c.pos += c.vel * dt;
         c.angle += c.spin * dt;
-        if ((c.kind == Chunk::Stone || c.kind == Chunk::Shard) && c.gravity > 0 && c.pos.y < c.size * 0.6f) { // bounces, then lies still
+        if (c.pos.y > c.size * 0.6f && c.pos.y > 0.06f) continue;
+        if (float floor = floorAt(c.pos); floor < 0) { // over a hole: falls on until it is swallowed
+            if (c.pos.y < floor) c.age = c.life;
+        } else if ((c.kind == Chunk::Stone || c.kind == Chunk::Shard) && c.gravity > 0 && c.pos.y < c.size * 0.6f) { // bounces, then lies still
             c.pos.y = c.size * 0.6f;
             c.vel = {c.vel.x * 0.55f, c.vel.y < -2.5f ? -c.vel.y * 0.36f : 0.f, c.vel.z * 0.55f};
             c.spin *= 0.5f;
-        }
+        } else if (c.kind == Chunk::Drop) c.age = c.life;
     }
-    std::erase_if(m_chunks, [](const Chunk& c) { return c.age >= c.life || (c.kind == Chunk::Drop && c.pos.y < 0.06f); });
+    std::erase_if(m_chunks, [](const Chunk& c) { return c.age >= c.life; });
     for (Mark& m : m_marks) m.age += dt;
     std::erase_if(m_marks, [](const Mark& m) { return m.age >= m.life; });
     for (Flash& x : m_flashes) x.age += dt;
@@ -425,8 +440,8 @@ void Fx::update(float dt) {
         p.vel *= std::exp(-p.drag * dt);
         p.pos += p.vel * dt;
         if (p.pos.y < 0.08f) {
-            p.pos.y = 0.08f;
-            p.vel.y = 0;
+            if (float floor = floorAt(p.pos); floor == 0) p.pos.y = 0.08f, p.vel.y = 0;
+            else if (p.pos.y < floor) p.age = p.life;
         }
         p.rotation += p.spin * dt;
     }

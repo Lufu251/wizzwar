@@ -3,6 +3,7 @@
 #include "camera.hpp"
 #include "world.hpp"
 #include <functional>
+#include <glm/gtc/matrix_transform.hpp>
 #include <random>
 using namespace wz;
 using enum Element;
@@ -311,4 +312,27 @@ TEST(every_screen_shows_the_same_frame) {
         float perPixel = std::tan(cameraFov(s.x / s.y) / 2) / (s.y / 2); // slope per pixel
         CHECK(std::abs(perPixel * f.w / 2 - std::tan(21 * kPi / 180)) < 1e-4f);
     }
+}
+TEST(nothing_on_the_screen_is_left_out) { // scenery, plants and lights must be there before they come into view
+    for (float aspect : {4.f / 3, 16.f / 10, 16.f / 9, 21.f / 9, 32.f / 9})
+        for (float d : {16.f, 25.f, 34.f}) {
+            glm::vec3 focus{5, kLookHeight, -3}, eye = focus + glm::vec3(0, std::sin(kCameraPitch), std::cos(kCameraPitch)) * d;
+            glm::mat4 m = glm::perspective(cameraFov(aspect), aspect, 2.f, 220.f) * glm::lookAt(eye, focus, {0, 1, 0});
+            ViewSides sides(m);
+            float far_ = farthestGround(d, aspect), seen = 0;
+            int left = 0;
+            for (float z = -80; z <= 80; z += 0.5f)
+                for (float x = -100; x <= 100; x += 0.5f) {
+                    glm::vec3 p{x, 0, z};
+                    glm::vec4 c = m * glm::vec4(p, 1);
+                    if (c.w > 0 && std::abs(c.x) <= c.w && std::abs(c.y) <= c.w) {
+                        CHECK(sides.sees(p, 0));
+                        CHECK(sides.sees(p + glm::vec3(1.9f, 0, 0), 2) && sides.sees(p - glm::vec3(0, 0, 1.9f), 2)); // the edge of something bigger
+                        CHECK(sides.sees(p + glm::vec3(30, 20, -30), p, 0)); // something high up far away whose shadow falls here
+                        seen = std::max(seen, glm::length(vec2(p.x - focus.x, p.z - focus.z)));
+                    } else left += !sides.sees(p, 1);
+                }
+            CHECK(left > 1000); // and it does leave things out
+            CHECK(seen <= far_ + 0.01f && seen > far_ - 1.5f); // shadows reach into the corners
+        }
 }

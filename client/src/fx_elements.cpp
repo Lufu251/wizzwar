@@ -3,6 +3,7 @@
 //   Cold   pale breath, snow, frost on the ground    Lightning  jagged branching arcs, sparks    Arcane  runes, violet-red strands, warped air
 //   Earth  stone and dust    Fire  flames and embers    Steam  dense clouds with warm edges     Ice  sharp clear shards
 #include "fx.hpp"
+#include "ground.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace wz {
@@ -169,8 +170,8 @@ void Fx::groundMark(Element e, vec2 pos, float size) {
 void Fx::rune(vec2 pos, float size, float life, glm::vec3 color) { m_runes.push_back({pos, size, life, 0, color, m_tag}); }
 void Fx::warp(glm::vec3 pos, float radius, float strength, float life) { m_warps.push_back({pos, radius, strength, life, 0, m_tag}); }
 void Fx::column(vec2 pos, float width, float height, glm::vec3 color, float life) { m_columns.push_back({pos, width, height, life, 0, color, m_tag}); }
-void Fx::spike(bool ice, vec2 pos, vec2 lean, float height, float life) {
-    if (m_spikes.size() < 160) m_spikes.push_back({ice, pos, lean, height, life, 0, rnd(0, 6), m_tag});
+void Fx::spike(bool ice, vec2 pos, vec2 lean, float height, float life, float delay) {
+    if (m_spikes.size() < 160 && hole(pos) > 0.3f) m_spikes.push_back({ice, pos, lean, height, life, -delay, rnd(0, 6), m_tag});
 }
 
 // Jagged lightning with branches. The same seed gives the same shape, so it can stand still for a moment and then jump.
@@ -229,7 +230,8 @@ void Fx::burst(Element e, vec2 pos, float radius, float power) {
     case Element::Lightning:
         for (int i = 0, k = n(9); i < k; ++i) {
             vec2 d = dirFromAngle(6.2832f * (float(i) + rnd(0, 0.6f)) / float(k));
-            strike(at(pos + d * 0.3f, 1.1f), at(pos + d * radius * 0.97f, 0.15f), elementColor(e), 0.075f, rnd(0, 0.08f));
+            float down = hole(pos + d * radius * 0.97f) < 0 ? std::max(-2.5f, -ground->depth()) : 0.15f; // over a hole it strikes down into it
+            strike(at(pos + d * 0.3f, 1.1f), at(pos + d * radius * 0.97f, down), elementColor(e), 0.075f, rnd(0, 0.08f));
             scatter(e, at(pos + d * radius * 0.9f, 0.3f), d * 0.3f, 3, 4, 0.3f, 0.35f);
         }
         break;
@@ -742,8 +744,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
                 float at01 = 0.32f + 0.29f * float(ringNo);
                 vec2 p = from + d * r * at01;
                 if (reach(from, d, r) < r * at01) continue; // walls hold it back
-                spike(true, p, d, rnd(0.9f, 1.7f) * (0.7f + 0.2f * float(ringNo)), rnd(1.0f, 1.6f));
-                m_spikes.back().age = -0.07f * float(ringNo);
+                spike(true, p, d, rnd(0.9f, 1.7f) * (0.7f + 0.2f * float(ringNo)), rnd(1.0f, 1.6f), 0.07f * float(ringNo));
             }
         }
         m_rings.push_back({from, r, 0, 0.45f, {0.55f, 1.25f, 1.7f}, m_tag});
@@ -772,10 +773,11 @@ void Fx::drawMeteors(SceneFrame& f, float dt) {
         soundLoop("meteorRumble", Sound::FireLoop, 9100, s.pos, in * out, 0.55f);
     }
     for (const FallingMeteor& m : meteors) {
-        float k = std::clamp(m.left / m.total, 0.f, 1.f), r = m_gd ? m_gd->meteor.blastRadius : 1.8f;
-        fxRing(f, m.pos, 0, r * (1.02f - k * 0.9f), 6, glm::vec4(1.0f, 0.20f, 0.03f, 0.35f));
-        fxRing(f, m.pos, r * 0.92f, r * 1.0f, 3, glm::vec4(1.7f, 0.45f, 0.08f, 0.9f));
-        if (m.left <= 0) continue;
+        float k = std::min(m.left / m.total, 1.f), r = m_gd ? m_gd->meteor.blastRadius : 1.8f;
+        if (k > 0) {
+            fxRing(f, m.pos, 0, r * (1.02f - k * 0.9f), 6, glm::vec4(1.0f, 0.20f, 0.03f, 0.35f));
+            fxRing(f, m.pos, r * 0.92f, r * 1.0f, 3, glm::vec4(1.7f, 0.45f, 0.08f, 0.9f));
+        } else if (!fallsIn(m.pos, r)) continue; // only into a hole it goes on falling
         glm::vec3 p = at(m.pos, 0.5f) + kMeteorPath * k, back = glm::normalize(kMeteorPath);
         ElementSet earth;
         earth.add(Element::Earth);
@@ -876,7 +878,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         fxRibbon(f, at(a, 0), at(a, h), 0.07f, 0, edge, 0, 0.2f);
         fxRibbon(f, at(b, 0), at(b, h), 0.07f, 0, edge, 0, 0.2f);
         fxRibbon(f, at(a, h), at(b, h), 0.06f, 0, edge, 0, 0.2f);
-        fxQuad(f, at(a - across * 0.35f, 0.075f), at(b - across * 0.35f, 0.075f), at(b + across * 0.35f, 0.075f), at(a + across * 0.35f, 0.075f), 4, {0, 0}, {1, 1}, glm::vec4(1.0f, 0.55f, 0.08f, 0.25f * grow));
+        fxQuad(f, at(a - across * 0.35f, 0.075f), at(b - across * 0.35f, 0.075f), at(b + across * 0.35f, 0.075f), at(a + across * 0.35f, 0.075f), 4 + kLying, {0, 0}, {1, 1}, glm::vec4(1.0f, 0.55f, 0.08f, 0.25f * grow));
         if (count(5 * amount, dt)) emit(Element::Shield, at(glm::mix(a, b, rnd()), rnd(0.2f, 1.8f)), at(across * rnd(-0.5f, 0.5f), 0.6f), 0.13f, 0.6f);
         break;
     }
@@ -902,8 +904,8 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
                 auto [a1, b1] = hem[(i + 1) % hem.size()];
                 Element e = extra.e[(i / (kCorner + 1)) % size_t(extra.n)];
                 glm::vec3 c = lightColor(e) * (1.15f + 0.2f * std::sin(time * 3 + float(s.id)));
-                fxQuad(f, at(a0, 0.074f), at(a1, 0.074f), at(b1, 0.074f), at(b0, 0.074f), 11, {0, 0.05f}, {1, 0.75f}, glm::vec4(c, 0.75f * grow));
-                fxQuad(f, at(glm::mix(a0, b0, 0.92f), 0.076f), at(glm::mix(a1, b1, 0.92f), 0.076f), at(b1, 0.076f), at(b0, 0.076f), 4, {0, 0}, {1, 1}, glm::vec4(c, 0.5f * grow));
+                fxQuad(f, at(a0, 0.074f), at(a1, 0.074f), at(b1, 0.074f), at(b0, 0.074f), 11 + kLying, {0, 0.05f}, {1, 0.75f}, glm::vec4(c, 0.75f * grow));
+                fxQuad(f, at(glm::mix(a0, b0, 0.92f), 0.076f), at(glm::mix(a1, b1, 0.92f), 0.076f), at(b1, 0.076f), at(b0, 0.076f), 4 + kLying, {0, 0}, {1, 1}, glm::vec4(c, 0.5f * grow));
             }
         }
         if (s.age < 0.15f && count(90, dt)) ice ? scatter(Element::Cold, at(glm::mix(a, b, rnd()), 0.3f), {0, 0}, 1, 2.5f, 0.5f, 0.6f) : dust(glm::mix(a, b, rnd()), 1, 2.2f, 0.7f, 0.7f);
@@ -952,7 +954,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
             glm::vec4 c(e == Element::Fire ? glm::vec3(1.9f, 0.45f, 0.04f) : e == Element::Steam ? glm::vec3(0.75f, 0.62f, 0.55f) : lightColor(e) * 1.4f, 0.75f * in);
             float u = float(k) * 3 + float(s.id % 13);
             fxQuad(f, at(a + off, 0.05f), at(b + off, 0.05f), at(b + off, 2.1f), at(a + off, 2.1f), 5, {u, 0}, {u + len, 2.2f}, c);
-            fxQuad(f, at(a - w, 0.075f), at(b - w, 0.075f), at(b + w, 0.075f), at(a + w, 0.075f), 5, {u + 5, 0}, {u + 5 + len, 0.9f}, c); // its true width on the ground
+            fxQuad(f, at(a - w, 0.075f), at(b - w, 0.075f), at(b + w, 0.075f), at(a + w, 0.075f), 5 + kLying, {u + 5, 0}, {u + 5 + len, 0.9f}, c); // its true width on the ground
             if (e == Element::Lightning) {
                 uint32_t step = uint32_t(time * 16) + s.id * 7u;
                 for (uint32_t i = 0; i < 3; ++i) arc(f, at(a, 0.4f + 0.7f * float(i)), at(b, 0.4f + 0.7f * float((i + step) % 3)), elementColor(e), 0.055f, step * 13 + i, 0.85f * in, i == 1);
@@ -1116,7 +1118,7 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
             }
             {
                 float t = std::fmod(time + phase, 1.f);
-                fxRing(f, pos, 0.7f + 0.75f * t, 0.85f + 0.85f * t, 3, glm::vec4(0.35f, 1.5f, 0.35f, 0.9f * (1 - t)), 0.074f);
+                fxRing(f, pos, 0.7f + 0.75f * t, 0.85f + 0.85f * t, 3, glm::vec4(0.35f, 1.5f, 0.35f, 0.9f * (1 - t)), 0.074f, true);
             }
             if (count(5 * amount, dt)) emit(e, at(pos + dirFromAngle(rnd(0, 6.28f)) * rnd(0.3f, 0.9f), 0.4f), {0, 1.3f, 0}, 0.2f, 0.8f);
             break;
@@ -1150,7 +1152,7 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
             break;
         case Element::Fire: // a crown of flames around the feet
             for (int i = 0; i < 8; ++i) flame(f, at(pos + dirFromAngle(turn + time * 0.8f + float(i) * 0.785f) * 1.15f, 0.12f), 0.34f * share, dt);
-            fxRing(f, pos, 0.98f, 1.32f, 3, glm::vec4(1.9f, 0.45f, 0.05f, 0.8f), 0.074f);
+            fxRing(f, pos, 0.98f, 1.32f, 3, glm::vec4(1.9f, 0.45f, 0.05f, 0.8f), 0.074f, true);
             break;
         case Element::Earth: // rocks that circle low
             for (int i = 0; i < 6; ++i) {

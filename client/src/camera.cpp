@@ -22,6 +22,22 @@ glm::vec3 groundInView(float d) {
     return {d * kTan * kFrameAspect, -z(1), z(-1)};
 }
 
+float farthestGround(float d, float aspect) {
+    float up = std::sin(kCameraPitch), back = std::cos(kCameraPitch), t = std::tan(cameraFov(aspect) / 2);
+    float y = -up + back * t; // the upper corners are always farther away than the lower ones
+    if (y > -0.05f) return kFarCorner; // very tall windows see almost to the horizon
+    float k = -(d * up + kLookHeight) / y;
+    return std::min(kFarCorner, glm::length(vec2(k * t * aspect, d * back - (back + up * t) * k)));
+}
+
+ViewSides::ViewSides(const glm::mat4& m) {
+    glm::mat4 rows = glm::transpose(m);
+    for (int i = 0; i < 4; ++i) {
+        side[i] = rows[3] + rows[i / 2] * (i % 2 ? -1.f : 1.f);
+        side[i] /= glm::length(glm::vec3(side[i]));
+    }
+}
+
 // Critically damped spring, solved exactly: the same movement at any frame rate, and never past the target.
 template <class T> static void spring(T& x, T& v, T target, float speed, float dt) {
     T y = x - target, j = v + y * speed;

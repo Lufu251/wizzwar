@@ -401,8 +401,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
 
     // Ground marker: a ring for everyone, a pointer for ourselves
     glm::vec3 mark = color * (me ? 1.5f : 1.0f) + 0.04f;
-    fxRing(frame, a.pos, 0.80f, 0.93f, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : 0.22f), 0.07f);
-    if (c.wizard) fxRing(frame, a.pos, 0.93f, 1.25f, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f); // soft halo
+    fxRing(frame, a.pos, 0.80f, 0.93f, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : 0.22f), 0.07f, true);
+    if (c.wizard) fxRing(frame, a.pos, 0.93f, 1.25f, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f, true); // soft halo
     if (me) {
         vec2 side{-dir.y, dir.x};
         glm::vec3 tip = at(a.pos + dir * 1.55f, 0.08f), l1 = at(a.pos + dir * 1.10f + side * 0.28f, 0.08f), r1 = at(a.pos + dir * 1.10f - side * 0.28f, 0.08f);
@@ -411,8 +411,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     if (a.ward > 0 && !(a.status & StProtected)) { // a golden circle on the ground tells a ward from afar
         glm::vec3 tint = elementColor(Element::Shield);
         float pulse = 0.85f + 0.15f * std::sin(m_time * 4);
-        fxRing(frame, a.pos, 1.18f, 1.30f, 4, glm::vec4(tint * 1.5f * pulse, 0.9f), 0.072f);
-        fxRing(frame, a.pos, 1.30f, 1.80f, 11, glm::vec4(tint * 1.2f * pulse, 0.55f), 0.066f);
+        fxRing(frame, a.pos, 1.18f, 1.30f, 4, glm::vec4(tint * 1.5f * pulse, 0.9f), 0.072f, true);
+        fxRing(frame, a.pos, 1.30f, 1.80f, 11, glm::vec4(tint * 1.2f * pulse, 0.55f), 0.066f, true);
         fx.light(frame, at(a.pos, 1.4f), tint, 3.2f * pulse, 3.6f, 0.7f, false);
     }
     fx.selfShields(frame, a.id, a.pos, a.resistMask, dt);

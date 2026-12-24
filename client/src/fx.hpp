@@ -12,6 +12,8 @@
 
 namespace wz {
 
+class Ground;
+
 glm::vec3 elementColor(Element e);      // bright, for effects and UI
 Element deathElement(const ElementSet& s);
 inline glm::vec3 at(vec2 p, float y) { return {p.x, y, p.y}; }
@@ -116,6 +118,7 @@ public:
     struct { uint32_t rock = 0, crystal = 0, blob = 0; } prims;
     vec2 focus{0};
     const Arena* arena = nullptr;
+    const Ground* ground = nullptr; // knows the exact shape of the holes
     std::vector<Obb> walls;
     float amount = 1;     // decorative particles, from the graphics settings
     float flashScale = 1; // from the settings
@@ -142,7 +145,7 @@ private:
     void rune(vec2 pos, float size, float life, glm::vec3 color);
     void warp(glm::vec3 pos, float radius, float strength, float life);
     void column(vec2 pos, float width, float height, glm::vec3 color, float life);
-    void spike(bool ice, vec2 pos, vec2 lean, float height, float life);
+    void spike(bool ice, vec2 pos, vec2 lean, float height, float life, float delay = 0);
     void strike(glm::vec3 a, glm::vec3 b, glm::vec3 color, float width, float delay);
     void arc(SceneFrame& f, glm::vec3 a, glm::vec3 b, glm::vec3 color, float width, uint32_t seed, float power, bool branches) const;
     void coneSheets(SceneFrame& f, u8 actor, vec2 from, float facing, glm::vec3 staff, float range, float grow, float pattern, glm::vec4 color, int layers) const;
@@ -160,6 +163,9 @@ private:
     void chips(glm::vec3 pos, vec2 dir, int count, float speed, float size, float heat);
     void mark(int pattern, vec2 pos, float size, float life, float heat);
     float reach(vec2 from, vec2 dir, float range) const; // until the first wall
+    float hole(vec2 p) const;           // distance to the nearest hole in the ground, negative inside
+    bool fallsIn(vec2 pos, float radius) const { return hole(pos) < -radius * 0.5f; } // a meteor that misses the edge of a hole
+    float floorAt(glm::vec3 p) const;   // height at which something falling at p stops: the ground, or the bottom of a hole
     int count(float perSecond, float dt);
     float rnd(float a = 0, float b = 1) { return std::uniform_real_distribution<float>(a, b)(m_rng); }
 
@@ -201,10 +207,12 @@ private:
 };
 
 // Geometry helpers for coloured, glowing surfaces. pattern: see fx.frag
+constexpr float kLying = 64; // added to the pattern: lies on the ground and is not drawn over holes
 void fxQuad(SceneFrame& f, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, float pattern, glm::vec2 uvA, glm::vec2 uvC, glm::vec4 color);
 void fxRibbon(SceneFrame& f, glm::vec3 a, glm::vec3 b, float width, float pattern, glm::vec4 color, float u0 = 0, float u1 = 1);
 void fxTail(SceneFrame& f, glm::vec3 a, glm::vec3 b, float width, float pattern, glm::vec4 color, float u0, float u1); // a ribbon that gets thinner and fades out
-void fxRing(SceneFrame& f, vec2 center, float inner, float outer, float pattern, glm::vec4 color, float y = 0.06f);
+// Both lie on the ground. whole: also drawn over holes, for what belongs to a wizard and has to stay readable at an edge.
+void fxRing(SceneFrame& f, vec2 center, float inner, float outer, float pattern, glm::vec4 color, float y = 0.06f, bool whole = false);
 void fxDecal(SceneFrame& f, vec2 center, float size, float angle, float pattern, glm::vec4 color, float y = 0.05f);
 
 } // namespace wz

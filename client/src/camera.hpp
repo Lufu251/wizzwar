@@ -5,6 +5,7 @@
 namespace wz {
 
 constexpr float kCameraPitch = 54 * kPi / 180;
+constexpr float kLookHeight = 0.8f; // the camera looks at a point this far above the ground
 constexpr float kFrameAspect = 16.f / 9; // everyone sees this much, whatever the shape of the screen
 
 // Vertical field of view that fits the common 16:9 picture into a screen of this shape.
@@ -41,5 +42,21 @@ private:
 
 // How much ground the common frame shows around the point the camera looks at: to each side, upwards, downwards.
 glm::vec3 groundInView(float distance);
+// How far the farthest corner of the ground on the screen is from that point, on a screen of this shape. At most kFarCorner.
+constexpr float kFarCorner = 72;
+float farthestGround(float distance, float aspect);
+
+// The four sides of what a camera sees, to leave out what is off the screen.
+struct ViewSides {
+    glm::vec4 side[4]{}; // planes, the inside is positive
+    ViewSides() = default;
+    explicit ViewSides(const glm::mat4& viewProj);
+    bool sees(glm::vec3 pos, float radius) const { return sees(pos, pos, radius); } // whether any part of this ball can be on the screen
+    bool sees(glm::vec3 from, glm::vec3 to, float radius) const {                   // or of its way from one place to another
+        for (const glm::vec4& s : side)
+            if (std::max(glm::dot(glm::vec3(s), from), glm::dot(glm::vec3(s), to)) + s.w < -radius) return false;
+        return true;
+    }
+};
 
 } // namespace wz

@@ -29,6 +29,18 @@ cmake --preset windows && cmake --build --preset windows
 
 The result is in `build/<preset>/bin`. To give the game to a friend, send them that folder: `wizzwar`, `assets`, `shaders` and `data` belong together.
 
+## Make a release
+
+On Linux with MinGW-w64 (on Arch: `mingw-w64-gcc`), `rsync` and `python3`:
+
+```sh
+scripts/release.sh 1.0.1
+```
+
+This sets the version, builds the Windows and the Linux version, runs all tests and puts both packages and a draft of the release notes into `build/dist`. It does not commit or upload anything, but prints the steps that are left. The Linux version is built in a small Ubuntu 24.04 in `build/ubuntu`, so that it also starts on systems older than yours. The first run sets that up and takes longer. `scripts/release.sh --clean` deletes it again.
+
+Which number: the last one for fixes, the middle one for new content or when old and new versions cannot play together, the first one for very big changes.
+
 ## Run what you built
 
 ```sh

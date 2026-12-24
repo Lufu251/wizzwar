@@ -3,7 +3,8 @@
 #include "common.glsl"
 layout(location = 0) in vec2 inUv;    // depends on the pattern
 layout(location = 1) in vec4 inColor;
-layout(location = 2) flat in int inPattern;
+layout(location = 2) flat in int inPatternAndFlag; // + 64: lies on the ground, so it ends where the ground ends
+layout(location = 3) in vec2 inGround;
 layout(location = 0) out vec4 outColor;
 
 float hexGrid(vec2 p) {
@@ -23,6 +24,7 @@ float jag(float x, float seed) {
 void main() {
     float t = scene.params.x, a = 1, glow = 1;
     bool soft = false;
+    int inPattern = inPatternAndFlag & 63;
     vec3 c = inColor.rgb;
     switch (inPattern) {
     case 0: { // beam: v from -1 to 1 across, u along
@@ -198,6 +200,7 @@ void main() {
         break; }
     }
     a *= inColor.a;
+    if ((inPatternAndFlag & 64) != 0) a *= smoothstep(0.498, 0.503, textureLod(textures[GROUND_TEXTURE], inGround / scene.ground.xy * 0.5 + 0.5, 0).a); // not over a hole
     if (soft) a *= clamp((linearDepth(texture(depthTex, gl_FragCoord.xy * scene.viewport.zw).r) - linearDepth(gl_FragCoord.z)) / 0.5 + 0.2, 0, 1);
     outColor = vec4(c * a, a * (1 - glow));
 }

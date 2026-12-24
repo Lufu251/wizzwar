@@ -100,8 +100,9 @@ float World::payloadDamage(const Payload& p) const {
 
 void World::kill(u8 victim, u8 killer, u8 flags) {
     Actor& a = actors[victim];
+    bool reflected = m_reflected;
     // A wizard who dies to their own spell (or the storm) still gives credit to whoever hurt them last.
-    if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, m_reflected = a.lastHitReflected;
+    if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, reflected = a.lastHitReflected;
     a.health = 0;
     a.core.alive = false;
     a.core.cast = CastState::None;
@@ -116,8 +117,8 @@ void World::kill(u8 victim, u8 killer, u8 flags) {
     a.deadTime = 0;
     GameEvent& e = emit(EventType::Death, victim, a.core.pos);
     e.other = killer;
-    e.flags = u8(flags | (m_reflected ? DeathReflected : 0));
-    deaths.push_back({victim, killer, m_reflected});
+    e.flags = u8(flags | (reflected ? DeathReflected : 0));
+    deaths.push_back({victim, killer, reflected});
 }
 
 // Tells the clients how a hit felt. Never changes the outcome.

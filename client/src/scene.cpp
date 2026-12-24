@@ -183,6 +183,7 @@ void Scene::setArena(const Arena* a) {
     m_known.clear();
     fx.clear();
     fx.arena = a;
+    fx.ground = nullptr; // until its ground is made
     fx.walls.clear();
     m_moodGeneration = -1;
     if (!a) return;
@@ -252,6 +253,7 @@ void Scene::readMood() {
         m_dressing = dress(*m_arena, none, [](const std::string&) { return Bounds{}; }, *m_paint);
         makeGround();
     }
+    fx.ground = m_paint.get();
     if (j.is_null()) return; // an arena without a mood of its own keeps the plain daylight of the map file
     try {
         auto vec = [](const json& v) { return glm::vec3(v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>()); };
@@ -343,7 +345,7 @@ void Scene::theme() {
     frame.sunDir = m.moonDir;
     frame.fog = m.fog;
     if (mapPicture) frame.fog.a *= 0.3f;
-    frame.shadowRange = mapPicture ? 62.f : 34.f;
+    frame.shadowRange = mapPicture ? 62.f : 34.f; // camera() widens it when more is on the screen
     frame.fog2 = m.fog2;
     frame.character = m.character;
     frame.exposure = m.exposure * (mapPicture ? 1.2f : 1.f);
@@ -360,12 +362,11 @@ void Scene::theme() {
 // Torches, crystals, runes and drifting dust. None of it can be touched.
 void Scene::drawAmbience(float dt) {
     const Mood& m = m_mood;
-    auto inRange = [&](glm::vec3 p, float range) { return glm::length(vec2(p.x, p.z) - m_focus) < range; };
     int n = 0;
     for (const Mood::Fire& x : m.fires) {
         ++n;
         if (x.bowl) mesh(m_rock, glm::scale(glm::translate(glm::mat4(1), x.pos - glm::vec3(0, 0.22f, 0)), glm::vec3(0.5f, 0.22f, 0.5f) * x.size), {0.09f, 0.085f, 0.10f}, 1);
-        if (!inRange(x.pos, 34)) continue;
+        if (!m_sides.sees(x.lightPos, std::max(x.radius, 4.f))) continue; // early enough that the flame already burns when it comes into view
         float seed = float(n) * 1.7f, flick = 0.86f + 0.09f * std::sin(m_time * 9.3f + seed) + 0.05f * std::sin(m_time * 23.7f + seed * 3);
         fx.flame(frame, x.pos, x.size * 0.55f, dt);
         fx.light(frame, x.lightPos, x.color, x.power * flick, x.radius, 0.45f, false); // shadows are kept for spells
@@ -378,18 +379,20 @@ void Scene::drawAmbience(float dt) {
             glm::mat4 g = glm::rotate(glm::translate(glm::mat4(1), x.pos), k ? 0.55f : 0.08f, glm::vec3(std::cos(a), 0, std::sin(a)));
             mesh(m_crystal, glm::scale(g, glm::vec3(0.9f, k ? 0.75f + 0.12f * float(k % 3) : 1.35f, 0.9f) * x.size), x.color * 0.5f, 1, x.color * pulse * 0.75f);
         }
-        if (inRange(x.pos, 30)) fx.light(frame, x.pos + glm::vec3(0, 0.9f, 0), x.color, x.power * pulse, x.radius, 0.35f, false);
+        if (m_sides.sees(x.pos, x.radius + 1)) fx.light(frame, x.pos + glm::vec3(0, 0.9f, 0), x.color, x.power * pulse, x.radius, 0.35f, false);
     }
     for (const Mood::Fire& x : m.wisps) { // small lights that wander about
         float t = m_time * 0.35f + float(++n) * 2.1f, pulse = 0.75f + 0.25f * std::sin(m_time * 1.7f + float(n));
         glm::vec3 p = x.pos + glm::vec3(std::sin(t), 0.35f * std::sin(t * 2.3f), std::cos(t * 0.8f)) * 1.1f;
-        if (!inRange(p, 30)) continue;
+        if (!m_sides.sees(p, x.radius + x.size * 2)) continue;
         frame.particles.push_back({p, x.size * 0.35f, glm::vec4(x.color * 2.5f, 0.9f)});
         frame.particles.push_back({p, x.size * 1.6f, glm::vec4(x.color * pulse, 0.35f)});
         fx.light(frame, p, x.color, x.power * pulse, x.radius, 0.35f, false);
     }
-    for (const Mood::Fire& x : m.glows)
-        if (inRange(x.pos, 30)) fx.light(frame, x.pos, x.color, x.power * (0.9f + 0.1f * std::sin(m_time * 0.9f + float(++n))), x.radius, 0.35f, false);
+    for (const Mood::Fire& x : m.glows) {
+        ++n;
+        if (m_sides.sees(x.pos, x.radius)) fx.light(frame, x.pos, x.color, x.power * (0.9f + 0.1f * std::sin(m_time * 0.9f + float(n))), x.radius, 0.35f, false);
+    }
     for (const Mood::Fire& x : m.runes) fxDecal(frame, {x.pos.x, x.pos.z}, x.size, m_time * 0.05f, 10, glm::vec4(x.color, 0.75f), 0.06f);
     fx.motes(m_focus, m.dustRate, m.dustColor, dt);
     fx.mist(m_focus, m.mistRate, m.mistAlpha, dt);
@@ -413,7 +416,7 @@ void Scene::drawArena(float safeRadius, int round) {
         else mesh(m_abyss, m, m_mood.abyss, 1, {0, 0, 0}, MeshAbyss, false), frame.meshes.back().param = fill == GapFill::Lava;
     }
     for (const GroundPatch& p : m_foliage)
-        if (glm::length(p.mid - vec2(frame.focus.x, frame.focus.z)) < (mapPicture ? 90 : 42)) mesh(p.prim, glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
+        if (m_sides.sees(at(p.mid, 0), 7)) mesh(p.prim, glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
     const ArenaTheme& t = m_arena->theme;
     MeshInstance g;
     g.prim = glm::length(m_arena->half) > 33 ? m_farGround : m_ground;
@@ -436,9 +439,12 @@ void Scene::drawArena(float safeRadius, int round) {
                 place(t.floorModel, glm::rotate(glm::translate(glm::mat4(1), at(c, 0)), turn, {0, 1, 0}), false, {1, 1, 1}, false);
             }
     }
+    glm::vec3 fall = frame.sunDir / std::max(0.2f, std::abs(frame.sunDir.y)); // the way of a shadow, for each unit of height
+    float stretch = glm::length(fall), bottom = m_arena->gaps.empty() ? 0.f : m_paint->depth();
     for (const Piece& p : m_dressing.pieces) {
-        float d = glm::length(vec2(p.m[3].x, p.m[3].z) - vec2(frame.focus.x, frame.focus.z));
-        if (d > (p.model.empty() ? 33.f : 45.f) + p.reach && p.reach < 6 && !mapPicture) continue;
+        glm::vec3 from(p.m[3]);
+        // The shadow can be on the screen when the piece that casts it is not
+        if (p.shadow ? !m_sides.sees(from, from + fall * std::max(0.f, from.y + bottom), p.reach * stretch + 2) : !m_sides.sees(from, p.reach + 1)) continue;
         if (p.model.empty()) mesh(m_shapes[size_t(p.shape)], p.m, p.color, 1, p.glow, p.prop ? uint32_t(MeshProp) : 0u, p.shadow);
         else place(p.model, p.m, p.shadow, p.color, p.prop);
     }
@@ -487,14 +493,15 @@ void Scene::camera(vec2 focus, float dt, float aspect, float shake, bool limits)
     frame.nearZ = 2;
     frame.farZ = 220;
     frame.proj = glm::perspective(cameraFov(aspect), aspect, frame.nearZ, frame.farZ);
-    m_calmEye = at(m_focus, 0.8f) + back;
-    m_calmInverse = glm::inverse(frame.proj * glm::lookAt(m_calmEye, at(m_focus, 0.8f), {0, 1, 0}));
+    frame.shadowRange = std::max(frame.shadowRange, farthestGround(m_rig.distance(), aspect) + 1);
+    m_calmEye = at(m_focus, kLookHeight) + back;
+    m_calmInverse = glm::inverse(frame.proj * glm::lookAt(m_calmEye, at(m_focus, kLookHeight), {0, 1, 0}));
     // Shake: smooth noise, stronger the more has happened lately. Kick: one push away from a hit.
     float s = fx.trauma * fx.trauma * shake, t = m_time * m_tune("camera.speed");
     auto wobble = [&](float a) { return (std::sin(t * 1.0f + a) + std::sin(t * 1.73f + a * 2.1f) + 0.6f * std::sin(t * 2.9f + a * 3.7f)) / 2.6f; };
     float reach = m_tune("camera.maxOffset"), roll = wobble(5) * s * m_tune("camera.maxRoll");
     glm::vec3 offset = glm::vec3(wobble(1), wobble(3) * 0.7f, wobble(7)) * s * reach + fx.kick * shake;
-    frame.focus = at(m_focus, 0.8f) + offset;
+    frame.focus = at(m_focus, kLookHeight) + offset;
     frame.eye = frame.focus + back;
     frame.view = glm::lookAt(frame.eye, frame.focus, {std::sin(roll), std::cos(roll), 0});
 }
@@ -611,6 +618,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
         frame.proj = glm::perspective(glm::radians(42.f), aspect, frame.nearZ, frame.farZ);
         frame.focus = mapPicture ? glm::vec3(0, 1, 0) : free->eye + free->forward() * 8.f;
     }
+    m_sides = ViewSides(frame.proj * frame.view);
     m_audio.setListener(m_focus);
     fx.soundLoop("ambience", m_mood.ambience, 9000, m_focus);
 
@@ -692,7 +700,6 @@ void Scene::buildMenu(float dt) {
     frame.time = m_time;
     if (!m_arena) return;
     theme();
-    drawArena(0, 1);
     fx.focus = m_focus;
     fx.update(dt);
     VkExtent2D e = m_renderer.extent();
@@ -703,6 +710,8 @@ void Scene::buildMenu(float dt) {
     frame.nearZ = 1;
     frame.farZ = 220;
     frame.proj = glm::perspective(glm::radians(42.f), e.height ? float(e.width) / float(e.height) : 1.6f, frame.nearZ, frame.farZ);
+    m_sides = ViewSides(frame.proj * frame.view);
+    drawArena(0, 1);
     drawAmbience(dt);
     fx.build(frame, m_time);
     frame.fade = 0.75f;

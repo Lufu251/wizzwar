@@ -32,6 +32,7 @@ void Fx::chunk(Chunk c) {
     m_chunks.push_back(c);
 }
 void Fx::mark(int pattern, vec2 pos, float size, float life, float heat) {
+    if (hole(pos) < -size) return; // nothing of it would lie on the ground
     if (m_marks.size() >= size_t(std::max(1.f, tune("limits.marks")))) m_marks.erase(m_marks.begin());
     m_marks.push_back({pattern, pos, size, rnd(0, 6.28f), rnd(), life * m_markStay, 0, heat, m_tag});
 }
@@ -56,6 +57,7 @@ void Fx::dust(vec2 pos, int n, float speed, float size, float life) { // rolls o
         Particle p;
         vec2 d = dirFromAngle(rnd(0, 6.28f));
         p.pos = at(pos + d * rnd(0.1f, 0.5f), rnd(0.12f, 0.35f));
+        if (hole({p.pos.x, p.pos.z}) < 0) continue;
         p.vel = at(d * speed * rnd(0.5f, 1.f), rnd(0.2f, 0.9f));
         p.color = glm::vec3(0.40f, 0.35f, 0.30f) * rnd(0.8f, 1.15f);
         p.life = life * rnd(0.7f, 1.25f);
