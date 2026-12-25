@@ -9,6 +9,12 @@
     },
     { "name": "linux", "inherits": "base", "displayName": "Linux client, server and tests",
       "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-linux" } },
+    { "name": "release", "inherits": "linux", "displayName": "Linux, fully optimised, for measuring",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "asan", "inherits": "linux", "displayName": "Linux with checks for memory errors and undefined behaviour",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer", "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer" } },
+    { "name": "tsan", "inherits": "linux", "displayName": "Linux with checks for errors between threads",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=thread", "CMAKE_C_FLAGS": "-fsanitize=thread" } },
     { "name": "windows", "inherits": "base", "displayName": "Windows with Visual Studio (run from a developer prompt)",
       "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-windows-static-md" } },
     { "name": "windows-cross", "inherits": "base", "displayName": "Windows .exe built on Linux with MinGW-w64",
@@ -21,6 +27,9 @@
   ],
   "buildPresets": [
     { "name": "linux", "configurePreset": "linux" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "tsan", "configurePreset": "tsan" },
     { "name": "windows", "configurePreset": "windows" },
     { "name": "windows-cross", "configurePreset": "windows-cross" },
     { "name": "server", "configurePreset": "server" }

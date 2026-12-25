@@ -30,7 +30,7 @@ get_property(spvs GLOBAL PROPERTY WZ_SHADERS)
 add_custom_target(shaders DEPENDS ${spvs})
 
 add_executable(wizzwar
-    src/main.cpp src/app.cpp src/settings.cpp src/input.cpp src/audio.cpp src/fx.cpp src/fx_spells.cpp src/fx_elements.cpp src/scene.cpp src/dressing.cpp src/ground.cpp src/character.cpp
+    src/main.cpp src/app.cpp src/settings.cpp src/input.cpp src/audio.cpp src/fx.cpp src/fx_spells.cpp src/fx_elements.cpp src/scene.cpp src/dressing.cpp src/ground.cpp src/maplook.cpp src/character.cpp
     src/wizard.cpp src/tuning.cpp src/camera.cpp src/gallery.cpp
     src/ui_hud.cpp src/ui_menu.cpp src/ui_common.cpp src/net/session.cpp src/net/training.cpp src/net/rejoin.cpp
     src/gfx/device.cpp src/gfx/renderer.cpp src/gfx/model.cpp src/third_party.cpp)

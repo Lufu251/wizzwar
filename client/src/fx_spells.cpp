@@ -1,6 +1,7 @@
 // The Fire spray and the Earth projectile, stage by stage: anticipation, release, travel, impact, aftermath.
 // Also the shared impact system: flashes, camera, dust, hit reactions.
 #include "fx.hpp"
+#include "maplook.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace wz {

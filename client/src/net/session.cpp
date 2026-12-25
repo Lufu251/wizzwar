@@ -8,7 +8,14 @@ namespace wz {
 static constexpr double kInterpTicks = 6; // other wizards are drawn 100 ms in the past
 
 Session::Session() = default;
-Session::~Session() { disconnect(); }
+Session::~Session() {
+    disconnect();
+    for (int i = 0; i < 60 && !m_leaving.empty(); ++i) { // the game closes: now or never, but at most 300 ms
+        finishLeaving();
+        if (!m_leaving.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    for (Leaving& l : m_leaving) enet_host_destroy(l.host);
+}
 
 template <class M> void Session::send(const M& m, u8 channel, bool reliable) {
     if (!m_peer) return;
@@ -137,23 +144,37 @@ void Session::fail(const std::string& why) {
     error = why;
 }
 
+// Nobody waits for the goodbye: it is finished in update(). Without it the place would stay reserved
 void Session::disconnect() {
     if (m_peer && state != State::Offline) {
+        const bool answers = m_peer->state == ENET_PEER_STATE_CONNECTED || m_peer->state == ENET_PEER_STATE_DISCONNECT_LATER;
         enet_peer_disconnect(m_peer, kGoodbye);
-        ENetEvent ev;
-        for (int i = 0; i < 30; ++i) { // up to 300 ms for the goodbye: without it the place would stay reserved
-            int r = enet_host_service(m_host, &ev, 10);
-            if (r > 0 && ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
-            if (r > 0 && ev.type == ENET_EVENT_TYPE_DISCONNECT) break;
+        enet_host_flush(m_host);
+        if (!m_local && (answers || m_proxy)) { // a server in this program has it already, and one that never answered will not do so now
+            m_leaving.push_back({m_host, std::move(m_proxy), std::chrono::steady_clock::now() + std::chrono::seconds(2)});
+            m_host = nullptr;
         }
     }
     close();
+}
+
+void Session::finishLeaving() {
+    std::erase_if(m_leaving, [](Leaving& l) {
+        bool done = std::chrono::steady_clock::now() > l.until;
+        for (ENetEvent ev; !done && enet_host_service(l.host, &ev, 0) > 0;) {
+            if (ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
+            done = ev.type == ENET_EVENT_TYPE_DISCONNECT;
+        }
+        if (done) enet_host_destroy(l.host);
+        return done;
+    });
 }
 
 void Session::update(double now) {
     double dt = std::clamp(now - m_now, 0.0, 0.25);
     m_now = now;
     m_smooth *= float(std::exp(-dt * 12));
+    finishLeaving();
     if (state == State::Offline) return;
     if (state == State::Lost && !m_host && !m_resolving.valid()) {
         if (now >= m_deadline) return fail("The connection could not be restored in time.");

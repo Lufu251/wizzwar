@@ -60,6 +60,7 @@ static long sockets() {
     });
 }
 TEST(net_training_leaves_nothing_behind) {
+    std::thread([] {}).join(); // the thread checker starts one of its own with the first thread
     Practice p;
     const long before = threads(), open = sockets();
     for (int i = 0; i < 20; ++i) {

@@ -8,14 +8,10 @@ namespace wz {
 
 ModelData placeholderModel(glm::vec3 lo, glm::vec3 hi, glm::vec3 color);
 
-Scene::Character Scene::loadCharacter(const std::filesystem::path& file, bool wizard) {
+Scene::Character Scene::loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard) {
     Character c;
     c.wizard = wizard;
-    ModelData d;
-    try {
-        d = loadGltf(file);
-    } catch (const std::exception& e) {
-        logInfo("{}", e.what());
+    if (d.primitives.empty()) {
         missing.push_back(file.string());
         d = placeholderModel({-0.4f, 0, -0.4f}, {0.4f, 2, 0.4f}, {0.7f, 0.7f, 0.7f});
     }

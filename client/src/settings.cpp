@@ -75,6 +75,7 @@ static GraphicsOptions withPreset(GraphicsOptions g, Settings::Preset p) {
     g.ao = !low;
     g.lightShadows = low ? 0 : high ? 4 : 2;
     g.particles = low ? 0.4f : high ? 1.f : 0.75f;
+    g.fine = !low;
     return g;
 }
 void Settings::applyPreset(Preset p) {
@@ -95,14 +96,16 @@ void Settings::load(const std::filesystem::path& file) {
         fields(*this, [&](const char* key, auto& v) {
             if (j.contains(key)) {
                 try {
-                    v = j[key].get<std::decay_t<decltype(v)>>();
+                    using T = std::decay_t<decltype(v)>;
+                    if constexpr (std::is_same_v<T, int>) v = wholeNumber(j[key]);
+                    else v = j[key].get<T>();
                 } catch (const std::exception&) {}
             }
         });
         if (j.contains("keys"))
             for (int i = 0; i < kActionCount; ++i)
                 if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2)
-                    keys[size_t(i)] = {b[0].get<bool>(), glm::clamp(b[1].get<int>(), 0, 511)};
+                    keys[size_t(i)] = {b[0].get<bool>(), glm::clamp(wholeNumber(b[1]), 0, 511)};
     } catch (const std::exception& e) {
         logInfo("settings: {}", e.what());
     }
@@ -114,6 +117,7 @@ void Settings::load(const std::filesystem::path& file) {
     gfx.bloomAmount = glm::clamp(gfx.bloomAmount, 0.f, 1.5f);
     gfx.brightness = glm::clamp(gfx.brightness, 0.6f, 1.6f);
     gfx.particles = glm::clamp(gfx.particles, 0.3f, 1.f);
+    gfx.fine = preset() != Low;
     flash = glm::clamp(flash, 0.f, 1.f);
     fpsLimit = glm::clamp(fpsLimit, 0, 1000);
     uiScale = glm::clamp(uiScale, 0.6f, 1.6f);

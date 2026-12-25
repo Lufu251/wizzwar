@@ -1,17 +1,20 @@
 #include "app.hpp"
+#include "advice.hpp"
 #include "gallery.hpp"
+#include "pacer.hpp"
 #include "log.hpp"
 #include "json_util.hpp"
 #include <SDL3/SDL.h>
 #include <deque>
+#include <fstream>
 #include <thread>
 
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
 //   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier COOLDOWNS [reset] | players N | vote MAP|- MODE|- | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
-//   preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | debug | perf start | perf report NAME
-//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
+//   preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
+//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
     explicit Script(const std::filesystem::path& p) {
@@ -33,16 +36,30 @@ static std::optional<Action> actionFromName(const std::string& n) {
     return {};
 }
 
+static size_t programMemory() { // bytes in use, 0 where it is not known
+    size_t pages = 0;
+#ifdef __linux__
+    std::ifstream f("/proc/self/statm");
+    f >> pages >> pages;
+#endif
+    return pages * 4096;
+}
+
 int runApp(const AppOptions& opt) {
+    using Clock = std::chrono::steady_clock;
+    auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
+    const auto programStart = Clock::now();
     if (!SDL_Init(opt.headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO)) throw std::runtime_error(std::string("cannot start SDL: ") + SDL_GetError());
     struct SdlQuit { ~SdlQuit() { SDL_Quit(); } } sdlQuit;
 
     std::filesystem::path settingsFile;
     Settings settings;
+    bool firstStart = false;
     if (!opt.headless) { // automated runs neither read nor change the player's settings
         char* pref = SDL_GetPrefPath("Wizzwar", "Wizzwar");
         settingsFile = std::filesystem::path(pref ? pref : "") / "settings.json";
         SDL_free(pref);
+        firstStart = !std::filesystem::exists(settingsFile);
         settings.load(settingsFile);
     }
     if (!opt.name.empty()) settings.name = opt.name;
@@ -66,10 +83,13 @@ int runApp(const AppOptions& opt) {
     struct ImGuiGuard { ~ImGuiGuard() { ImGui::DestroyContext(); } } imguiGuard;
 
     Renderer renderer(window, {uint32_t(opt.width), uint32_t(opt.height)}, settings.gfx, opt.base / "shaders", opt.validation);
+    const auto afterRenderer = Clock::now();
     Audio audio;
+    const auto afterAudio = Clock::now();
     audio.setVolumes(opt.headless ? 0 : settings.masterVolume, settings.effectsVolume, settings.uiVolume);
     Tuning tune(opt.effects.empty() ? opt.base / "data/effects" : opt.effects);
     Scene scene(renderer, audio, tune, opt.base / "assets");
+    const auto afterModels = Clock::now();
     Session session;
     Training training(session, opt.base / "data");
     RejoinFile rejoin(settingsFile.empty() ? settingsFile : settingsFile.parent_path() / "rejoin.json");
@@ -83,26 +103,30 @@ int runApp(const AppOptions& opt) {
     } catch (const std::exception& e) {
         logInfo("menu background: {}", e.what());
     }
+    scene.waitForMaps = opt.headless && opt.step > 0;
+    if (menuArena) scene.keepMap(*menuArena);
     scene.setArena(menuArena.get());
 
     std::unique_ptr<Script> script;
     if (!opt.script.empty()) script = std::make_unique<Script>(opt.script);
     std::unique_ptr<Gallery> gallery;
-    auto openGallery = [&](const std::string& map = "") { // uses the running sandbox's map and balance, or the files next to the program
+    auto openGallery = [&](const std::string& map = "", u32 fight = 0) { // uses the running sandbox's map and balance, or the files next to the program
         try {
-            if (map.empty() && session.state == Session::State::Match && session.arena && session.gd) gallery = std::make_unique<Gallery>(*session.gd, *session.arena, scene);
-            else gallery = std::make_unique<Gallery>(parseGameData(loadBalanceText(opt.base / "data/balance")), parseArena(map.empty() ? "sunken_courtyard" : map, readTextFile(opt.base / "data/maps" / ((map.empty() ? "sunken_courtyard" : map) + ".json"))), scene);
+            std::unique_ptr<Gallery> next; // the old one stays until the new one is complete: the scene still shows its map
+            if (map.empty() && session.state == Session::State::Match && session.arena && session.gd) next = std::make_unique<Gallery>(*session.gd, *session.arena, scene);
+            else next = std::make_unique<Gallery>(parseGameData(loadBalanceText(opt.base / "data/balance")), parseArena(map.empty() ? "sunken_courtyard" : map, readTextFile(opt.base / "data/maps" / ((map.empty() ? "sunken_courtyard" : map) + ".json"))), scene, fight);
+            for (const auto& f : std::filesystem::directory_iterator(opt.base / "data/maps"))
+                if (f.path().extension() == ".json") next->maps.push_back(f.path().stem().string());
+            std::sort(next->maps.begin(), next->maps.end());
             static GameData values;
             values = session.gd && session.state == Session::State::Match ? *session.gd : parseGameData(loadBalanceText(opt.base / "data/balance"));
             scene.gd = &values;
-            for (const auto& f : std::filesystem::directory_iterator(opt.base / "data/maps"))
-                if (f.path().extension() == ".json") gallery->maps.push_back(f.path().stem().string());
-            std::sort(gallery->maps.begin(), gallery->maps.end());
-            scene.setArena(&gallery->arena());
+            scene.setArena(&next->arena());
+            gallery = std::move(next);
             input.releaseAll();
         } catch (const std::exception& e) {
             logInfo("spell gallery: {}", e.what());
-            gallery.reset();
+            if (gallery) gallery->otherArena.clear();
         }
     };
     float reloadTimer = 0;
@@ -112,7 +136,9 @@ int runApp(const AppOptions& opt) {
     const bool watch = true;
 #endif
     // Frame times of scripted runs: "perf start", "perf report NAME"
-    std::vector<std::array<float, kPassCount + 4>> perf;
+    constexpr size_t kColumns = kPassCount + 5; // the passes on the graphics card, then the columns named below
+    static constexpr const char* kExtra[] = {"GPU total", "CPU game", "CPU scene", "CPU recording", "frame"};
+    std::vector<std::array<float, kColumns>> perf;
     bool measuring = false;
     auto join = [&](std::string host) {
         int port = kDefaultPort;
@@ -127,28 +153,35 @@ int runApp(const AppOptions& opt) {
         session.connect(host, u16(settings.port), settings.name, opt.password, settings.simulateLag);
     };
 
-    using Clock = std::chrono::steady_clock;
-    auto start = Clock::now(), last = start;
-    double now = 0, acc = 0;
+    auto start = Clock::now(), last = start, frameStart = start;
+    double now = 0, acc = 0, stepped = 0;
     int match = 0;
     glm::vec2 mouse{0};
     bool mouseSeen = false;
     if (opt.gallery) openGallery();
     bool running = true, connected = opt.connect.empty(), focused = true;
+    bool firstPicture = true;
+    FramePacer pacer;
+    PresetAdvice advice;
     float hangGuard = 0, finaleTime = 0;
 
     while (running) {
         auto t = Clock::now();
         float dt = std::chrono::duration<float>(t - last).count();
+        if (measuring && !perf.empty()) perf.back()[kPassCount + 4] = ms(frameStart, t);
+        ui.frameTimes[ui.frames++ % ui.frameTimes.size()] = ms(frameStart, t);
+        frameStart = t;
+        const bool steps = opt.headless && opt.step > 0;
         int limit = opt.headless ? (opt.fps ? opt.fps : 120) : focused ? settings.fpsLimit : 30;
-        if (limit > 0 && dt < 1.f / float(limit)) {
-            std::this_thread::sleep_for(std::chrono::duration<float>(1.f / float(limit) - dt));
+        if (double wait = steps ? 0 : pacer.wait(std::chrono::duration<double>(t - start).count(), limit); wait > 0) {
+            SDL_DelayPrecise(Uint64(wait * 1e9));
             t = Clock::now();
             dt = std::chrono::duration<float>(t - last).count();
         }
         last = t;
         dt = std::min(dt, 0.1f);
         now = std::chrono::duration<double>(t - start).count();
+        if (steps) dt = opt.step, now = stepped += double(opt.step);
 
         int w = opt.width, h = opt.height;
         if (window) SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -246,6 +279,10 @@ int runApp(const AppOptions& opt) {
 
         if (!inMatch && !gallery && !scene.arena() && !training.active()) scene.setArena(menuArena.get());
 
+        // While waiting for a match, its map is made
+        if (!playing && !gallery)
+            if (const Arena* next = ui.nextMap()) scene.prepareMap(*next);
+
         // Scripted runs
         if (script) {
             script->wait -= dt;
@@ -332,6 +369,12 @@ int runApp(const AppOptions& opt) {
                     gallery->restart();
                 }
                 else if (cmd == "arena") { l >> a; openGallery(a); }
+                else if (cmd == "fight") { u32 seed; l >> a >> seed; openGallery(a, seed); } // eight bots, always the same fight for the same seed
+                else if (cmd == "window") { int x, y; l >> x >> y; if (window) SDL_SetWindowSize(window, x, y); }
+                else if (cmd == "fullscreen") { l >> settings.fullscreen; ui.graphicsChanged = true; }
+                else if (cmd == "minimize") { if (window) SDL_MinimizeWindow(window); }
+                else if (cmd == "restore") { if (window) SDL_RestoreWindow(window); }
+                else if (cmd == "walls") { l >> gallery->walls; gallery->restart(); }
                 else if (cmd == "mapdebug") l >> ui.mapDebug;
                 else if (cmd == "view") { vec2 p; float h, pitch; l >> p.x >> p.y >> h >> pitch; gallery->look_at(p, h, pitch); } // free camera, looks north
                 else if (cmd == "shields") l >> gallery->shields; // 1: all shields on oneself side by side
@@ -347,24 +390,31 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "victory") l >> gallery->victory;
                 else if (cmd == "perf") {
                     l >> a;
-                    if (a == "start") { perf.clear(); measuring = true; }
+                    if (a == "memory") {
+                        l >> a;
+                        Renderer::Memory m = renderer.memory();
+                        std::printf("MEMORY %s program %.1f MB graphics %.1f MB buffers+images %u descriptor sets %d sounds left out %d swapchains %d\n", a.c_str(), double(programMemory()) / 1e6, double(m.bytes) / 1e6, m.allocations, m.sets, audio.dropped(), m.swapchains);
+                        std::fflush(stdout);
+                    } else if (a == "start") { perf.clear(); measuring = true; }
                     else {
                         l >> a;
                         measuring = false;
-                        for (size_t c = 0; c < kPassCount + 4 && !perf.empty(); ++c) {
+                        for (size_t c = 0; c < kColumns && !perf.empty(); ++c) {
                             std::vector<float> x;
                             for (auto& p : perf) x.push_back(p[c]);
                             std::sort(x.begin(), x.end());
                             double sum = 0;
                             for (float f : x) sum += double(f);
-                            const char* extra[] = {"GPU total", "CPU game", "CPU scene", "CPU recording"};
-                            std::printf("PERF %s %-14s avg %.3f p99 %.3f max %.3f n %zu\n", a.c_str(), c < kPassCount ? passName(Pass(c)) : extra[c - kPassCount], sum / double(x.size()), double(x[x.size() * 99 / 100]), double(x.back()), x.size());
+                            auto slow = x.end() - std::upper_bound(x.begin(), x.end(), 1000.f / 60);
+                            std::printf("PERF %s %-14s avg %.3f p95 %.3f p99 %.3f max %.3f over16.7 %d n %zu\n", a.c_str(), c < kPassCount ? passName(Pass(c)) : kExtra[c - kPassCount],
+                                        sum / double(x.size()), double(x[x.size() * 95 / 100]), double(x[x.size() * 99 / 100]), double(x.back()), int(slow), x.size());
                         }
                         std::fflush(stdout);
                     }
                 }
                 else if (cmd == "preset") { l >> a; settings.applyPreset(a == "low" ? Settings::Low : a == "medium" ? Settings::Medium : Settings::High); ui.graphicsChanged = true; }
                 else if (cmd == "comfort") { l >> settings.flash >> settings.cameraShake >> settings.gfx.bloomAmount >> settings.gfx.brightness; ui.graphicsChanged = true; }
+                else if (cmd == "advise") { l >> a; ui.advice = a == "low" ? Settings::Low : Settings::Medium; }
                 else if (cmd == "leave") session.leaveSandbox();
                 else if (cmd == "status") logInfo("state {} ping {} pos {:.1f} {:.1f} queue {} correction {:.4f}", int(session.state), session.stats().ping, session.self.pos.x, session.self.pos.y, int(session.self.queue.n), session.stats().correction);
                 else if (cmd == "quit") running = false;
@@ -394,7 +444,6 @@ int runApp(const AppOptions& opt) {
         scene.setCursor(lean ? std::optional(mouse) : std::nullopt, {float(w), float(h)}, settings.cameraShift);
 
         // Draw
-        auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
         auto sceneStart = Clock::now();
         ui.cpuGame = ms(t, sceneStart);
         ui.times = renderer.times();
@@ -405,6 +454,7 @@ int runApp(const AppOptions& opt) {
             session.takeEvents();
             gallery->update(dt);
             gallery->draw(dt, settings.cameraShake);
+            if (!scene.ready()) ui.mapLoading(true);
             ui.mapOverlay();
             if (!opt.headless || ui.showDebug) gallery->panel(tune, renderer.times());
             if (!gallery->otherArena.empty()) openGallery(std::string(gallery->otherArena));
@@ -435,12 +485,16 @@ int runApp(const AppOptions& opt) {
             }
             for (u32 seq : session.takeRejectedCasts()) scene.fx.cancel(seq);
             scene.build(view, {session.slot, session.matchInfo.mode, &session.everyone}, dt * pace, settings.cameraShake);
+            if (!scene.ready()) ui.mapLoading(true);
             if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
             ui.hud(view, input, dt);
             if (!playing) ui.lostConnection();
             else if (ui.paused) ui.pauseMenu();
         } else {
             scene.buildMenu(dt);
+            if (!scene.ready()) ui.mapLoading(false);
+            else if (firstStart && settings.preset() == Settings::High)
+                if (auto a = advice.frame(renderer.times().gpuTotal); a && *a != PresetAdvice::High) ui.advice = Settings::Preset(*a);
             ui.menus();
         }
         audio.endFrame();
@@ -456,6 +510,11 @@ int runApp(const AppOptions& opt) {
             p[kPassCount + 3] = f.cpuRecord;
         }
         if (!renderer.render(scene.frame, draw, {uint32_t(w), uint32_t(h)})) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (firstPicture) {
+            firstPicture = false;
+            logInfo("start-up: {:.0f} ms to the first picture (graphics {:.0f}, of it pipelines {:.0f}; sounds {:.0f}; models {:.0f}; first map {:.0f})", ms(programStart, Clock::now()), ms(programStart, afterRenderer), renderer.pipelineTime,
+                    ms(afterRenderer, afterAudio), ms(afterAudio, afterModels), ms(t, Clock::now()));
+        }
 
         if (ui.graphicsChanged) {
             ui.graphicsChanged = false;

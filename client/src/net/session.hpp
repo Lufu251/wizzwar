@@ -107,6 +107,7 @@ public:
 private:
     void startConnection();
     void openConnection(const ENetAddress& addr);
+    void finishLeaving();
     void hangUp(); // ends the connection, keeps what is on the screen
     void lose();
     void onPacket(const u8* data, size_t n);
@@ -126,6 +127,8 @@ private:
     ENetHost* m_host = nullptr;
     ENetPeer* m_peer = nullptr;
     std::unique_ptr<LagProxy> m_proxy;
+    struct Leaving { ENetHost* host; std::unique_ptr<LagProxy> proxy; std::chrono::steady_clock::time_point until; };
+    std::vector<Leaving> m_leaving; // earlier connections whose goodbye is still on its way
     struct Resolved { ENetAddress addr{}; std::unique_ptr<LagProxy> proxy; std::string error; };
     std::future<Resolved> m_resolving;
     std::string m_name, m_password;

@@ -14,6 +14,7 @@ static const char* kUsage =
     "  --gallery              open the spell gallery\n"
     "  --effects DIR          debug: read effects.json and arenas.json from here and watch them\n"
     "  --fps N                debug: frame limit of a headless run\n"
+    "  --step N               debug: every frame of a headless run counts 1/N s, at full speed. Always the same pictures\n"
     "  --script FILE          debug: play a scripted demo\n"
     "  --headless             debug: render without a window\n"
     "  --validation           debug: enable the Vulkan validation layers\n";
@@ -44,6 +45,7 @@ int main(int argc, char** argv) {
         else if (is("--gallery")) o.gallery = true;
         else if (is("--effects")) o.effects = value();
         else if (is("--fps")) o.fps = std::max(1, std::atoi(value()));
+        else if (is("--step")) o.step = 1 / std::max(1.f, float(std::atof(value())));
         else if (is("--headless")) o.headless = true;
         else if (is("--validation")) o.validation = true;
         else {

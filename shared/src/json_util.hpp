@@ -1,6 +1,8 @@
 #pragma once
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
@@ -24,6 +26,12 @@ inline json parseJson(const std::string& text, const std::string& what) {
     } catch (const std::exception& e) {
         throw std::runtime_error(what + ": " + e.what());
     }
+}
+
+// For files that a player may edit: any number becomes the closest possible int. Throws if it is no number.
+inline int wholeNumber(const json& j) {
+    if (!j.is_number()) throw std::runtime_error("must be a number");
+    return int(std::clamp(j.get<double>(), double(std::numeric_limits<int>::min()), double(std::numeric_limits<int>::max())));
 }
 
 inline const json& child(const json& j, const char* key) {

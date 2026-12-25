@@ -323,7 +323,7 @@ glm::vec3 Ground::color(const Layer& l, vec2 p) const {
     return c;
 }
 
-GroundPicture Ground::paint(float texels) const {
+GroundPicture Ground::paint(float texels, const std::atomic<bool>* stop) const {
     GroundPicture g;
     g.half = m_arena.half + 12.f;
     texels = std::min(texels, 4096 / (2 * std::max(g.half.x, g.half.y)));
@@ -337,7 +337,7 @@ GroundPicture Ground::paint(float texels) const {
     }
     std::atomic<int> next{0};
     auto work = [&] {
-        for (int y; (y = next++) < g.h;)
+        for (int y; (y = next++) < g.h && !(stop && *stop);)
             for (int x = 0; x < g.w; ++x) {
                 vec2 p = (vec2(float(x), float(y)) + 0.5f) / vec2(float(g.w), float(g.h)) * 2.f * g.half - g.half;
                 float edge, hole = gap(p), out = outside(p);
@@ -353,7 +353,7 @@ GroundPicture Ground::paint(float texels) const {
             }
     };
     std::vector<std::thread> threads;
-    for (unsigned i = 1; i < std::min(8u, std::max(1u, std::thread::hardware_concurrency())); ++i) threads.emplace_back(work);
+    for (unsigned i = 1; i < std::min(8u, std::max(2u, std::thread::hardware_concurrency()) - 1); ++i) threads.emplace_back(work);
     work();
     for (std::thread& t : threads) t.join();
     return g;
@@ -413,7 +413,7 @@ void Ground::walls(std::vector<Vertex>& v, std::vector<uint32_t>& idx) const {
         }
 }
 
-std::vector<Patch> Ground::foliage(float amount) const {
+std::vector<Patch> Ground::foliage(float amount, const std::atomic<bool>* stop) const {
     std::vector<Patch> out;
     if (!m_look.is_object() || !m_look.contains("foliage")) return out;
     constexpr float size = 8;
@@ -439,7 +439,7 @@ std::vector<Patch> Ground::foliage(float amount) const {
         std::string near_ = f.value("near", "");
         float within = f.value("within", 1.2f), step_ = 1 / std::sqrt(std::max(density, 0.01f));
         if (lo <= 0 || hi > 0.62f) throw std::runtime_error("foliage must be between 0 and 0.62 high, so that nobody can hide in it");
-        for (float z = -half.y; z < half.y; z += step_)
+        for (float z = -half.y; z < half.y && !(stop && *stop); z += step_)
             for (float x = -half.x; x < half.x; x += step_) {
                 vec2 p{x + rnd() * step_, z + rnd() * step_};
                 float dark = 1, d = outside(p);

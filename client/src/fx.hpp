@@ -13,6 +13,7 @@
 namespace wz {
 
 class Ground;
+enum class Weather : u8; // see maplook.hpp
 
 glm::vec3 elementColor(Element e);      // bright, for effects and UI
 Element deathElement(const ElementSet& s);
@@ -92,7 +93,6 @@ public:
     void fell(vec2 pos, GapFill into, float height); // where a falling body meets the surface
     void mist(vec2 around, float rate, float alpha, float dt);       // low banks of mist that take on the colour of spells
     void motes(vec2 around, float rate, glm::vec3 color, float dt); // dust in the air
-    enum class Weather { None, Snow, Leaves, Ash, Embers, Fireflies, Pollen };
     void weather(Weather w, vec2 around, float rate, glm::vec3 color, float dt);
 
     // Impact

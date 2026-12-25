@@ -30,6 +30,7 @@ public:
     // Turns down all loops for a moment, so that a big impact has room. amount 0..1, recovers over "seconds".
     void duck(float amount, float seconds);
     void endFrame(); // fades out loops that were not refreshed
+    int dropped() const; // sounds left out so far, because everything else that played was more important
 
 private:
     struct Impl;

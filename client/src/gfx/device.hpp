@@ -1,5 +1,6 @@
 // Vulkan plumbing: device, swapchain, memory, frames in flight.
 #pragma once
+#include <chrono>
 #include <functional>
 #include <string>
 #include <vector>
@@ -42,7 +43,7 @@ public:
     void destroy(Image& i);
     // Runs commands and waits for them. Only for loading.
     void immediate(const std::function<void(VkCommandBuffer)>& f);
-    void uploadBuffer(Buffer& dst, const void* data, VkDeviceSize size);
+    Buffer createFilled(const void* data, VkDeviceSize size, VkBufferUsageFlags usage); // on the graphics card
     Image createTexture(const unsigned char* rgba, uint32_t w, uint32_t h, bool srgb);
 
     // Returns false if nothing can be drawn now (window minimised or being resized).
@@ -66,6 +67,7 @@ public:
     VkPhysicalDeviceProperties props{};
     VmaAllocator allocator = nullptr;
     static int validationErrors;
+    int swapchains = 0; // made so far
 
 private:
     void createSwapchain(VkExtent2D size);
@@ -96,10 +98,11 @@ private:
     int m_frame = 0;
     uint32_t m_image = 0;
     bool m_vsync, m_dirty = false;
+    std::chrono::steady_clock::time_point m_failingSince{}; // no swapchain could be made since then
     std::string m_screenshot;
 };
 
-// Broad but always correct layout transition; there are only a handful per frame.
+// Layout transition that waits for whoever used the image in the old layout and holds up whoever uses it in the new one
 void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT);
 
 } // namespace wz

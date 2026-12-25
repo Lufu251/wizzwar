@@ -1,6 +1,7 @@
 // Spell gallery: fires any spell at any strength on repeat in a private copy of the sandbox, with slow motion and a free camera.
 // It runs the real simulation inside the client, so what you see is what a server would do. F4 opens and closes it.
 #pragma once
+#include "bot.hpp"
 #include "match.hpp"
 #include "scene.hpp"
 #include "settings.hpp"
@@ -11,7 +12,7 @@ namespace wz {
 
 class Gallery {
 public:
-    Gallery(const GameData& gd, const Arena& arena, Scene& scene);
+    Gallery(const GameData& gd, const Arena& arena, Scene& scene, u32 fight = 0); // fight: not 0 = eight bots fight with this seed
 
     void handle(const SDL_Event& e, bool uiWantsMouse, bool uiWantsKeyboard);
     void update(float dt); // real time; the simulation gets dt * speed
@@ -30,6 +31,7 @@ public:
     bool empty = false;    // nobody around, for pictures of the maps
     bool shields = false;  // shows every shield on oneself instead of the training
     bool victory = false;     // our wizard celebrates
+    int walls = 0;            // scripted: stone walls in a circle around the target
     int look = 0;             // hat, emblem and colour
     float circle = 0;         // preview of the shrinking circle, 0 = off
     std::string otherArena;   // set when the player picks another arena
@@ -43,10 +45,15 @@ public:
 
 private:
     void step();
+    void stepFight();
     WorldView view() const;
 
     Scene& m_scene;
     Match m_match;
+    std::vector<Bot> m_bots;
+    std::vector<RosterEntry> m_fighters;
+    std::array<bool, kMaxPlayers> m_down{};
+    vec2 m_ring{0}; // the middle of the fight
     SnapshotMsg m_before, m_now;
     float m_acc = 0, m_time = 0; // seconds into the current repetition
     float m_hold = 0;

@@ -2,6 +2,7 @@
 #pragma once
 #include "arena.hpp"
 #include "gfx/model.hpp"
+#include <atomic>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
@@ -26,9 +27,9 @@ public:
     // "look" is the entry of the map in data/effects/arenas.json; "paint", "ground", "gapColor" and "foliage" are used
     Ground(const Arena& a, const nlohmann::json& look);
 
-    GroundPicture paint(float texelsPerUnit) const;
+    GroundPicture paint(float texelsPerUnit, const std::atomic<bool>* stop = nullptr) const; // stop: the result is not needed any more
     void walls(std::vector<Vertex>& v, std::vector<uint32_t>& idx) const; // inside of the holes; vertices as in Patch
-    std::vector<Patch> foliage(float amount) const;                      // amount 0..1
+    std::vector<Patch> foliage(float amount, const std::atomic<bool>* stop = nullptr) const; // amount 0..1
 
     float gap(vec2 p) const { return m_gap.empty() ? 99.f : sample(m_gap, p); } // distance to the nearest hole, negative inside. Holes at the edge go on outside
     float outside(vec2 p) const;                                               // distance to the edge of the map, positive outside

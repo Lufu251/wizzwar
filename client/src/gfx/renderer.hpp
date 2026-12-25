@@ -23,6 +23,7 @@ struct GraphicsOptions {
     float brightness = 1;   // 0.6 to 1.6
     float renderScale = 1;  // 0.5 to 1
     bool vsync = true;
+    bool fine = true;       // full precision of colours and soft edges of shadows. Hard to see, but slow cards gain from doing without
 };
 
 enum MeshFlags : uint32_t { MeshRecolor = 1, MeshGround = 2, MeshFrozen = 4, MeshUnlit = 8, MeshCharacter = 16, MeshDissolve = 32, MeshFissure = 64, MeshWet = 128, MeshFrost = 256, MeshProp = 512, MeshWater = 1024,
@@ -64,7 +65,10 @@ struct FxVertex {
     glm::vec4 color;
 };
 
+struct MapOnCard; // the ground picture and the meshes of one map on the graphics card. Goes away with its last owner
+
 struct SceneFrame {
+    std::shared_ptr<const MapOnCard> map; // for the ground and MapMeshes
     glm::mat4 view{1}, proj{1};
     glm::vec3 eye{0}, focus{0};
     float nearZ = 1, farZ = 200;
@@ -87,7 +91,7 @@ struct SceneFrame {
     std::vector<Peek> peeks; // props in front of these points are cut open, the first kMaxPeeks are used
     std::vector<Peek> movers; // plants bend away from these, the first kMaxMovers are used
     float lava = 0;           // 1 = the holes in the ground are filled with it
-    void clear() { peeks.clear(); movers.clear(); warps.clear(); lights.clear(); meshes.clear(); joints.clear(); particles.clear(); fx.clear(); }
+    void clear() { map.reset(); peeks.clear(); movers.clear(); warps.clear(); lights.clear(); meshes.clear(); joints.clear(); particles.clear(); fx.clear(); }
 };
 
 enum class Pass { SunShadow, LightShadows, Scene, Ao, Effects, Bloom, Post, Count };
@@ -113,11 +117,9 @@ public:
 
     GpuModel addModel(ModelData data);
     uint32_t addMesh(const std::vector<Vertex>& v, const std::vector<uint32_t>& i, glm::vec3 color); // plain colour
-    void uploadMeshes(); // after adding models or meshes
-    // Meshes that belong to the current map: everything added after keepMeshes() is dropped by dropMeshes()
-    void keepMeshes() { m_kept = {m_prims.size(), m_vertices.size(), m_indices.size()}; }
-    void dropMeshes();
-    void setGround(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half); // the painted ground covers -half to half
+    void uploadMeshes(); // once, after adding all models and meshes
+    std::shared_ptr<const MapOnCard> addMap(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half, const MapMeshes& meshes); // the painted ground covers -half to half
+    uint32_t mapMesh(int part) const { return uint32_t(m_prims.size()) + uint32_t(part); } // what to draw for a part of the meshes of SceneFrame::map
 
     void setOptions(const GraphicsOptions& o);
     const GraphicsOptions& options() const { return m_opt; }
@@ -127,12 +129,15 @@ public:
     void screenshot(const std::string& path) { m_dev.requestScreenshot(path); }
     VkExtent2D extent() const { return m_dev.extent(); }
     const FrameTimes& times() const { return m_times; } // of a frame that finished recently
+    struct Memory { VkDeviceSize bytes; uint32_t allocations; int sets, swapchains; };
+    Memory memory() const; // on the graphics card
+    float pipelineTime = 0; // milliseconds that creating them took
 
 private:
-    struct Prim { uint32_t firstIndex, indexCount; int32_t vertexOffset; uint32_t texture; glm::vec4 color; glm::vec3 emissive; };
+    struct Prim { uint32_t firstIndex, indexCount; int32_t vertexOffset; uint32_t texture; glm::vec4 color; glm::vec3 emissive; glm::vec4 ball{0, 0, 0, 1e6f}; }; // ball: centre and radius of its outline
     struct Growable { Buffer buf; VkBufferUsageFlags usage; }; // host-visible, one per frame in flight
-    struct FrameData { Buffer scene; Growable instances, joints, particles, fx, lights, tiles, uiVertices, uiIndices; VkDescriptorSet set = VK_NULL_HANDLE; bool timed = false; };
-    struct Batch { uint32_t prim, first, count, shadowCount; bool plants = false; };
+    struct FrameData { Buffer scene; Growable instances, joints, particles, fx, lights, tiles, uiVertices, uiIndices; VkDescriptorSet set = VK_NULL_HANDLE; bool timed = false; std::shared_ptr<const MapOnCard> map; }; // map: kept for as long as the graphics card may use it
+    struct Batch { uint32_t prim, first, count; int kind = 0; }; // kind: see MeshKind
     struct LightView { std::vector<PointLight> chosen; int shadowed = 0; };
     LightView chooseLights(const SceneFrame& s) const;
     void stamp(VkCommandBuffer c, Pass p); // end of a pass
@@ -149,6 +154,7 @@ private:
     VkPipeline makePipeline(const PipelineDesc& d);
     VkShaderModule shader(const std::string& name);
     VkDescriptorSet imageSet(VkImageView view, VkImageLayout layout, VkSampler sampler);
+    void freeSet(VkDescriptorSet s);
     uint32_t addTexture(const ImageData& img);
     void write(Growable& g, const void* data, VkDeviceSize size, int binding);
     void updateUiTextures(ImDrawData* ui);
@@ -158,25 +164,24 @@ private:
     Device m_dev;
     std::filesystem::path m_shaderDir;
     GraphicsOptions m_opt;
+    VkFormat m_hdr = VK_FORMAT_UNDEFINED; // of all pictures before the grading
     int m_maxMsaa = 1;
 
-    std::vector<Vertex> m_vertices;
+    std::vector<Vertex> m_vertices; // until they are uploaded
     std::vector<uint32_t> m_indices;
     std::vector<Prim> m_prims;
     Buffer m_vertexBuffer, m_indexBuffer;
-    struct { size_t prims = 0, vertices = 0, indices = 0; } m_kept;
-    Image m_ground;
-    glm::vec2 m_groundHalf{1};
     std::vector<Image> m_textures;
-    std::map<uint64_t, uint32_t> m_textureByHash;
+    std::map<uint64_t, uint32_t> m_textureById;
 
+    int m_sets = 0; // descriptor sets in use
     VkDescriptorPool m_pool = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_sceneLayout = VK_NULL_HANDLE, m_imageLayout = VK_NULL_HANDLE;
     VkPipelineLayout m_layout = VK_NULL_HANDLE;
     VkSampler m_linear = VK_NULL_HANDLE, m_nearest = VK_NULL_HANDLE, m_shadowSampler = VK_NULL_HANDLE;
     FrameData m_frames[kFramesInFlight];
 
-    VkPipeline m_shadowPipe = VK_NULL_HANDLE, m_meshPipe = VK_NULL_HANDLE, m_plantPipe = VK_NULL_HANDLE, m_skyPipe = VK_NULL_HANDLE, m_outlinePipe = VK_NULL_HANDLE, m_particlePipe = VK_NULL_HANDLE,
+    VkPipeline m_shadowPipe = VK_NULL_HANDLE, m_meshPipes[5]{}, m_skyPipe = VK_NULL_HANDLE, m_outlinePipe = VK_NULL_HANDLE, m_particlePipe = VK_NULL_HANDLE,
                m_fxPipe = VK_NULL_HANDLE, m_pointShadowPipe = VK_NULL_HANDLE, m_aoPipe = VK_NULL_HANDLE, m_aoBlurPipe = VK_NULL_HANDLE, m_downPipe = VK_NULL_HANDLE, m_upPipe = VK_NULL_HANDLE, m_postPipe = VK_NULL_HANDLE, m_uiPipe = VK_NULL_HANDLE;
 
     VkExtent2D m_window{}, m_size{}; // window size and internal render size
@@ -188,7 +193,10 @@ private:
     std::vector<VkDescriptorSet> m_bloomSets;
     std::map<uint64_t, UiTexture> m_uiTextures;
     uint64_t m_nextUiTexture = 1;
-    std::vector<MeshInstance> m_sorted;
+    std::vector<glm::vec3> m_tileWays; // see render(), for the lens m_tileProj
+    glm::mat4 m_tileProj{0};
+    float m_tileSize = 0; // the largest angle from the middle of a tile to its corner
+    std::vector<std::pair<uint64_t, uint32_t>> m_sorted; // what decides the order, and the place in SceneFrame::meshes
 };
 
 } // namespace wz

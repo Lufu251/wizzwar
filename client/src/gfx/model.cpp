@@ -2,10 +2,9 @@
 #include <algorithm>
 #include <cgltf.h>
 #include <cstring>
+#include <fstream>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <map>
-#include <memory>
 #include <stb_image.h>
 #include <stdexcept>
 
@@ -24,7 +23,31 @@ int ModelData::findAnimation(const std::string& name) const {
     return -1;
 }
 
-ModelData loadGltf(const std::filesystem::path& file) {
+std::shared_ptr<const ImageData> ImageCache::get(const unsigned char* file, size_t size) {
+    uint64_t id = 1469598103934665603ull; // FNV-1a
+    for (size_t i = 0; i < size; ++i) id = (id ^ file[i]) * 1099511628211ull;
+    std::promise<std::shared_ptr<const ImageData>> mine;
+    std::shared_future<std::shared_ptr<const ImageData>> image;
+    bool first;
+    {
+        std::lock_guard lock(m_mutex);
+        auto [it, added] = m_images.try_emplace(id);
+        if ((first = added)) it->second = mine.get_future().share();
+        image = it->second;
+    }
+    if (first) {
+        auto d = std::make_shared<ImageData>();
+        int parts = 0;
+        unsigned char* px = stbi_load_from_memory(file, int(size), &d->w, &d->h, &parts, 4);
+        if (px) d->rgba.assign(px, px + size_t(d->w) * size_t(d->h) * 4);
+        stbi_image_free(px);
+        d->id = id;
+        mine.set_value(px ? d : nullptr);
+    }
+    return image.get();
+}
+
+ModelData loadGltf(const std::filesystem::path& file, ImageCache& images) {
     cgltf_options opt{};
     cgltf_data* raw = nullptr;
     std::string path = file.string();
@@ -62,13 +85,15 @@ ModelData loadGltf(const std::filesystem::path& file) {
 
     for (size_t i = 0; i < raw->images_count; ++i) {
         const cgltf_image& im = raw->images[i];
-        int w = 0, h = 0, c = 0;
-        unsigned char* px = nullptr;
-        if (im.buffer_view) px = stbi_load_from_memory(cgltf_buffer_view_data(im.buffer_view), int(im.buffer_view->size), &w, &h, &c, 4);
-        else if (im.uri) px = stbi_load((file.parent_path() / im.uri).string().c_str(), &w, &h, &c, 4);
-        if (!px) throw std::runtime_error("cannot read a texture of " + path);
-        m.images.push_back({w, h, {px, px + size_t(w) * h * 4}});
-        stbi_image_free(px);
+        std::shared_ptr<const ImageData> image;
+        if (im.buffer_view) image = images.get(cgltf_buffer_view_data(im.buffer_view), im.buffer_view->size);
+        else if (im.uri) {
+            std::ifstream f(file.parent_path() / im.uri, std::ios::binary);
+            const std::string bytes{std::istreambuf_iterator<char>(f), {}};
+            image = images.get(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+        }
+        if (!image) throw std::runtime_error("cannot read a texture of " + path);
+        m.images.push_back(std::move(image));
     }
 
     std::vector<glm::mat4> globals;

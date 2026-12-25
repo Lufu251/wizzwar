@@ -78,6 +78,19 @@ Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because thei
 
 ### Scripted runs
 
-`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed.
+`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed. Use a current version: 1.3.275 wrongly reports that `pMultisampleState` is NULL (VUID 09026).
+
+### Find errors and measure
+
+| Tool | What it does |
+| --- | --- |
+| preset `asan` | finds memory errors and undefined behaviour: `cmake --preset asan && cmake --build --preset asan`, then `scripts/test.sh build/asan/bin/wizzwar_tests` |
+| preset `tsan` | the same for errors between threads. Use it for the tests and the server; the game itself can crash inside the graphics driver |
+| preset `release` | fully optimised, for measuring |
+| `scripts/benchmark.sh NAME` | measures start, loading and drawing. `--compare A B` shows two results side by side |
+| `scripts/pictures.sh NAME` | takes the same pictures of all maps and the main spells every time. `--compare A B` counts the pixels that differ |
+| `wizzwar_bots HOST:PORT COUNT [SECONDS] [churn]` | fills a server with players who fight on their own. With `churn` they also leave, vanish and come back |
+
+[Performance](performance.md) lists what has been measured so far, including what did not help.
 
 Sources and licences of models and fonts are listed in [ASSETS.md](../ASSETS.md).

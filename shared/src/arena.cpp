@@ -118,6 +118,7 @@ Arena parseArena(const std::string& id, const std::string& text) {
         json j = parseJson(text, "map");
         Arena a;
         a.id = id;
+        a.checksum = mapChecksum(text);
         a.title = child(j, "title").get<std::string>().substr(0, 48);
         std::string mode = child(j, "mode").get<std::string>();
         if (mode != "tdm" && mode != "lws" && mode != "capture") throw std::runtime_error("\"mode\" must be \"tdm\", \"lws\" or \"capture\"");

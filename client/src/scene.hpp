@@ -1,9 +1,8 @@
 // Builds the 3D picture from the current world view: map, wizards, spells, camera.
 #pragma once
 #include "camera.hpp"
-#include "dressing.hpp"
 #include "fx.hpp"
-#include "ground.hpp"
+#include "maplook.hpp"
 #include "net/session.hpp"
 #include "wizard.hpp"
 #include <map>
@@ -37,6 +36,10 @@ public:
 
     void setArena(const Arena* a); // call when the map changes; may be null
     const Arena* arena() const { return m_arena; }
+    void prepareMap(const Arena& a); // it will probably be shown soon. Call every frame for as long as that is so
+    void keepMap(const Arena& a) { m_looksOfMaps.always = a.id; } // comes back again and again
+    bool ready() const { return m_map != nullptr; } // false: only an empty frame can be drawn, the map is still being made
+    bool waitForMaps = false;                       // stand still until then, for runs that must always look the same
     // shakeScale: 0..1 from the settings. free: look from there instead of following our wizard.
     void build(const WorldView& v, const SceneContext& s, float dt, float shakeScale, const FreeCamera* free = nullptr);
     void buildMenu(float dt); // slow flight around an empty map
@@ -94,49 +97,38 @@ private:
         std::vector<Dangle> dangles;
         std::set<std::string> hidden;
     };
-    struct Mood { // from data/effects/arenas.json
-        struct Fire { glm::vec3 pos, color; float power, radius, size; bool bowl = false; glm::vec3 lightPos{0}; };
-        glm::vec3 moon{1}, moonDir{0, -1, 0}, ambient{0.3f}, skyTop{0}, skyBottom{0}, groundA{0.2f}, groundB{0.2f}, lift{0}, gain{1}, dustColor{1}, scenery{1};
-        glm::vec4 fog{0}, fog2{1, 0.04f, 0.1f, 0.15f}, character{0.1f, 0.1f, 0.1f, 0.4f};
-        float exposure = 0.75f, contrast = 0.1f, saturation = 1.2f, vignette = 0.35f, bloom = 0.2f, bloomThreshold = 1.3f, occlusion = 0.6f, dustRate = 0, mistRate = 0, mistAlpha = 0;
-        std::vector<Fire> fires, crystals, runes, wisps, glows;
-        glm::vec3 water{0.02f, 0.10f, 0.14f}, abyss{0.03f, 0.03f, 0.05f};
-        Sound ambience = Sound::Ambience;
-        Fx::Weather weather = Fx::Weather::None;
-        float weatherRate = 0;
-        glm::vec3 weatherColor{1};
-    };
-    Character loadCharacter(const std::filesystem::path& file, bool wizard);
+    Character loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard); // d: empty if the file could not be read
     void applyHits();
     void applyCasts(u8 me);
     void startAction(Look& l, const Character& c, const CastView& v, vec2 dir);
-    void readMood();
     void drawAmbience(float dt);
     const GpuModel& prop(const std::string& name);
-    void makeGround();
+    float plantAmount() const; // by preset
     void camera(vec2 focus, float dt, float aspect, float shake, bool limits);
     void drawArena(float safeRadius, int round);
     void drawPoints(const WorldView& v);
     void peek(const WorldView& v, float dt);
     void drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, int look, bool me, bool victory, float dt);
     void mesh(uint32_t prim, const glm::mat4& m, glm::vec3 tint, float strength = 1, glm::vec3 glow = {0, 0, 0}, uint32_t flags = 0, bool shadow = true);
-    void theme();
+    bool theme(); // false while the look of the map is being made
 
     Renderer& m_renderer;
     Audio& m_audio;
     const Tuning& m_tune;
-    Mood m_mood;
-    int m_moodGeneration = -1;
     std::filesystem::path m_assets;
     std::map<std::string, GpuModel> m_props;
     Character m_wizard, m_dummy;
     uint32_t m_rock = 0, m_crystal = 0, m_ground = 0, m_farGround = 0, m_box = 0;
     std::array<uint32_t, size_t(Shape::Count)> m_shapes{};
-    Dressing m_dressing;
-    std::unique_ptr<Ground> m_paint;
-    struct GroundPatch { uint32_t prim; vec2 mid; };
-    std::vector<GroundPatch> m_foliage;
-    uint32_t m_gapWalls = 0, m_abyss = 0;
+    uint32_t m_abyss = 0;
+    MapLooks m_looksOfMaps;
+    std::shared_ptr<const MapLook> m_map; // the look of m_arena, null while it is being made
+    struct Made { // for what we have asked last
+        const Arena* arena = nullptr;
+        int generation = -1;
+        float plants = -1;
+        bool operator==(const Made&) const = default;
+    } m_shown;
     std::map<std::string, std::vector<glm::mat4>> m_restPoses; // of the props, by model
     const Arena* m_arena = nullptr;
     std::map<u8, Look> m_looks;

@@ -18,6 +18,7 @@ struct AppOptions {
     std::filesystem::path effects;  // folder with effects.json, default data/effects next to the program; watched while playing
     bool gallery = false;           // start in the spell gallery
     int fps = 0;                    // frame limit of a scripted run, 0 = 120
+    float step = 0;                 // seconds that every frame of a scripted run counts, however long it took. 0 = real time
 };
 
 int runApp(const AppOptions& opt); // returns the process exit code

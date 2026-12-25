@@ -499,6 +499,41 @@ TEST(net_leaving_on_purpose_frees_the_place_at_once) {
     REQUIRE(l.n.until(1, [&] { return !l.b.player(slot); }));
     CHECK(!l.n.server.match() || l.match().phase == Phase::MatchEnd);
 }
+static double leaves(Session& s) { // milliseconds for which the game would stand still
+    auto t = std::chrono::steady_clock::now();
+    s.disconnect();
+    CHECK(s.state == S::Offline && s.error.empty());
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+TEST(net_giving_up_on_a_silent_server_takes_no_time) {
+    ENetAddress here{};
+    enet_address_set_host_ip(&here, "127.0.0.1");
+    ENetSocket silent = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM); // takes everything and never answers
+    REQUIRE(enet_socket_bind(silent, &here) == 0 && enet_socket_get_address(silent, &here) == 0);
+    Session s;
+    s.connect("127.0.0.1", here.port, "Ada", "", false);
+    s.update(0);
+    s.update(0.1);
+    CHECK(s.state == S::Connecting);
+    CHECK(leaves(s) < 100);
+    enet_socket_destroy(silent);
+}
+TEST(net_leaving_takes_no_time_and_the_goodbye_still_arrives) {
+    Lost l; // both players are far away from the server
+    const u8 slot = l.a.slot;
+    l.a.lag->latencyMs = 120;
+    CHECK(leaves(l.a) < 100);
+    l.a.connect("127.0.0.1", l.n.server.port(), "Zoe", "", false); // while the goodbye is still on its way
+    REQUIRE(l.n.until(2, [&] { return !l.b.player(slot); }));
+    REQUIRE(l.n.until(3, [&] { return l.a.state == S::Match; })); // joins the running match
+    CHECK(l.a.player(l.a.slot)->name == "Zoe");
+}
+TEST(net_closing_the_game_says_goodbye) {
+    Lost l;
+    const u8 slot = l.a.slot;
+    l.n.clients.erase(l.n.clients.begin()); // l.a is gone
+    REQUIRE(l.n.until(1, [&] { return !l.b.player(slot); }));
+}
 TEST(net_kicked_players_have_no_place_to_return_to) {
     Lost l;
     const u8 slot = l.a.slot;

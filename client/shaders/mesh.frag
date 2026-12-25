@@ -7,6 +7,10 @@ layout(location = 2) in vec3 inNormal;
 layout(location = 3) flat in uint inInstance;
 layout(location = 4) in vec3 inLocal;
 layout(location = 0) out vec4 outColor;
+// Each pipeline draws one kind of surface, so that the rest of this shader costs it nothing. See MeshKind in renderer.cpp
+layout(constant_id = 0) const uint kPossible = ~0u; // flags that its instances can have
+layout(constant_id = 1) const uint kAlways = 0;     // flags that all of them have
+layout(constant_id = 2) const uint kFine = 1;       // GraphicsOptions::fine
 
 float shadowAt(vec3 world, float ndl) {
     vec4 p = scene.lightViewProj * vec4(world, 1);
@@ -15,6 +19,10 @@ float shadowAt(vec3 world, float ndl) {
     float texel = 1.0 / float(textureSize(shadowMap, 0).x);
     float bias = 0.0008 + 0.0015 * (1 - ndl);
     float s = 0;
+    if (kFine == 0) {
+        for (int i = 0; i < 4; ++i) s += texture(shadowMap, vec3(uv + (vec2(i & 1, i >> 1) - 0.5) * texel, p.z - bias));
+        return s / 4;
+    }
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x) s += texture(shadowMap, vec3(uv + vec2(x, y) * texel, p.z - bias));
     return s / 9;
@@ -38,7 +46,7 @@ float spellShadow(int slot, vec3 d, float radius) {
 
 void main() {
     Instance inst = instances[inInstance];
-    uint flags = inst.misc.z;
+    const uint flags = (inst.misc.z & kPossible) | kAlways;
     float param = uintBitsToFloat(inst.misc.w);
     if ((flags & FLAG_PROP) != 0 && inWorld.y > 0.3) { // the foot of the wall stays, so that everyone sees where it stands
         for (int i = 0; i < int(scene.safeZone.y); ++i) {

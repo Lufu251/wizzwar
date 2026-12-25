@@ -44,6 +44,20 @@ void Ui::mainMenu() {
                 m_session.comeBack(m_return->place, m_return->place.password ? password : "", m_return->secondsLeft);
             }
         }
+        if (advice) {
+            static constexpr const char* names[] = {"Low", "Medium", "High"};
+            note(std::format("Large fights may not run smoothly on this computer. The graphics preset \"{}\" suits it better and shows every spell just as clearly.", names[*advice]), {1, 0.85f, 0.45f, 1});
+            float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
+            bool use = button(std::format("Use {}", names[*advice]).c_str(), {half, 46}, true);
+            ImGui::SameLine();
+            if (use || button("Keep High", {half, 46})) {
+                if (use) m_settings.applyPreset(*advice);
+                graphicsChanged = use;
+                settingsChanged = true; // also when nothing changes: from now on there is a file, and this does not come again
+                advice.reset();
+            }
+            ImGui::Spacing();
+        }
         if (button("Training", {-1, 52})) screen = Screen::Training;
         if (button("Play", {-1, 62}, !m_return)) screen = Screen::Connect;
         if (button("Spellbook", {-1, 52})) screen = Screen::Spellbook;
@@ -126,7 +140,6 @@ void Ui::lostConnection() {
 
 void Ui::connecting() {
     if (m_session.state == Session::State::Lost) return lostConnection();
-    if (!m_scene.arena()) ImGui::GetBackgroundDrawList()->AddRectFilled({0, 0}, im(m_size), IM_COL32(14, 11, 28, 255)); // between two training maps
     if (beginPanel("##connecting", 460, 0)) {
         bool training = m_training.active();
         title(training ? "Starting training" : "Connecting", 40);
@@ -246,6 +259,23 @@ const Arena* Ui::mapFile(const std::string& id) {
         } catch (const std::exception&) {} // the server has a map that we do not: it sends it when the match starts
     }
     return m_mapFiles[id].first.get();
+}
+
+const Arena* Ui::nextMap() {
+    if (m_training.active()) return mapFile(m_training.map);
+    if (m_session.state == Session::State::Lobby) { // the server has already counted the votes
+        const Arena* a = mapFile(m_session.roster.mapId);
+        for (const auto& m : m_session.serverMaps)
+            if (a && m.id == a->id && m.checksum == a->checksum) return a;
+        return nullptr;
+    }
+    return screen == Screen::Training && m_session.state == Session::State::Offline ? mapFile(m_chosenMap) : nullptr;
+}
+
+void Ui::mapLoading(bool title) {
+    ImDrawList* d = ImGui::GetBackgroundDrawList();
+    d->AddRectFilled({0, 0}, im(m_size), IM_COL32(14, 11, 28, 255));
+    if (title && m_scene.arena()) text(d, m_title, px(60), {m_size.x / 2, m_size.y * 0.45f}, IM_COL32(235, 230, 250, 255), m_scene.arena()->title, 0.5f);
 }
 
 // How a map looks. Without a picture a small plan: walls light, low cover dark, water blue, spawns in the team colours.
@@ -554,7 +584,10 @@ void Ui::settingsMenu() {
         }
     }
     ImGui::EndChild();
-    if (gfx) graphicsChanged = settingsChanged = true;
+    if (gfx) {
+        m_settings.gfx.fine = m_settings.preset() != Settings::Low;
+        graphicsChanged = settingsChanged = true;
+    }
     if (button("Done", {-1, 56}, true)) {
         screen = Screen::Main;
         rebinding = -1;

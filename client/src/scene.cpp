@@ -1,6 +1,6 @@
 #include "scene.hpp"
 #include "log.hpp"
-#include <chrono>
+#include "parallel.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -116,9 +116,34 @@ static void lightFace(ModelData& d) {
     d.primitives.push_back(std::move(face));
 }
 
-Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesystem::path& assetDir) : fx(audio, gd, tune), m_renderer(r), m_audio(audio), m_tune(tune), m_assets(assetDir) {
-    m_wizard = loadCharacter(assetDir / "models/wizard.glb", true);
-    m_dummy = loadCharacter(assetDir / "models/dummy.glb", false);
+Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesystem::path& assetDir) : fx(audio, gd, tune), m_renderer(r), m_audio(audio), m_tune(tune), m_assets(assetDir),
+      m_looksOfMaps([this](const std::string& name) { // the models never change after this constructor, so other threads may read them
+          auto it = m_props.find(name);
+          return it == m_props.end() ? Bounds{} : Bounds{it->second.data.boundsMin, it->second.data.boundsMax};
+      }, [&r](const GroundPicture& g, const MapMeshes& m) { return r.addMap(g.rgba.data(), uint32_t(g.w), uint32_t(g.h), g.half, m); }) {
+    // Load every model now so that joining a match does not stutter
+    struct File { std::filesystem::path path; ModelData data; std::string error; };
+    std::vector<File> files = {{assetDir / "models/wizard.glb", {}, {}}, {assetDir / "models/dummy.glb", {}, {}}};
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(assetDir / "models", ec)) {
+        auto ext = f.path().extension();
+        std::string name = f.path().stem().string();
+        if ((ext == ".glb" || ext == ".gltf") && name != "wizard" && name != "dummy") files.push_back({f.path(), {}, {}});
+    }
+    {
+        ImageCache images;
+        parallel(files.size(), [&](size_t i) {
+            try {
+                files[i].data = loadGltf(files[i].path, images);
+            } catch (const std::exception& e) {
+                files[i].error = e.what();
+            }
+        });
+    }
+    for (const File& f : files)
+        if (!f.error.empty()) logInfo("{}", f.error);
+    m_wizard = loadCharacter(files[0].path, std::move(files[0].data), true);
+    m_dummy = loadCharacter(files[1].path, std::move(files[1].data), false);
     std::vector<Vertex> v;
     std::vector<uint32_t> i;
     makeRock(v, i);
@@ -145,20 +170,11 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
             m_shapes[k] = r.addMesh(v, i, {1, 1, 1});
         }
     }
-    // Load every prop now so that joining a match does not stutter
-    std::error_code ec;
-    for (const auto& f : std::filesystem::directory_iterator(assetDir / "models", ec)) {
-        auto ext = f.path().extension();
-        std::string name = f.path().stem().string();
-        if ((ext == ".glb" || ext == ".gltf") && name != "wizard" && name != "dummy") {
-            try {
-                ModelData d = loadGltf(f.path());
-                if (name.find("jackolantern") != std::string::npos) lightFace(d);
-                m_props[name] = r.addModel(std::move(d));
-            } catch (const std::exception& e) {
-                logInfo("{}", e.what());
-            }
-        }
+    for (size_t k = 2; k < files.size(); ++k) {
+        if (!files[k].error.empty()) continue;
+        std::string name = files[k].path.stem().string();
+        if (name.find("jackolantern") != std::string::npos) lightFace(files[k].data);
+        m_props[name] = r.addModel(std::move(files[k].data));
     }
     m_props["__missing"] = r.addModel(placeholderModel({-0.5f, 0, -0.5f}, {0.5f, 1.5f, 0.5f}, {1, 0.1f, 0.8f}));
     for (const auto& [name, m] : m_props) {
@@ -168,7 +184,6 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
     }
     v = {{{-1, 0, -1}, {0, 1, 0}, {0, 0}}, {{1, 0, -1}, {0, 1, 0}, {0, 0}}, {{1, 0, 1}, {0, 1, 0}, {0, 0}}, {{-1, 0, 1}, {0, 1, 0}, {0, 0}}};
     m_abyss = r.addMesh(v, {0, 1, 2, 0, 2, 3}, {1, 1, 1});
-    r.keepMeshes();
     r.uploadMeshes();
 }
 
@@ -185,7 +200,8 @@ void Scene::setArena(const Arena* a) {
     fx.arena = a;
     fx.ground = nullptr; // until its ground is made
     fx.walls.clear();
-    m_moodGeneration = -1;
+    m_map = nullptr;
+    m_shown = {};
     if (!a) return;
     for (const Prop& p : a->props)
         if (!m_props.contains(p.model)) {
@@ -210,134 +226,20 @@ void Scene::mesh(uint32_t prim, const glm::mat4& m, glm::vec3 tint, float streng
     frame.meshes.push_back(i);
 }
 
-// Paints the ground and grows the plants of the current map
-void Scene::makeGround() {
-    auto start = std::chrono::steady_clock::now();
-    GroundPicture g = m_paint->paint(22);
-    m_renderer.setGround(g.rgba.data(), uint32_t(g.w), uint32_t(g.h), g.half);
-    m_renderer.dropMeshes();
-    m_foliage.clear();
-    std::vector<Vertex> v;
-    std::vector<uint32_t> idx;
-    m_paint->walls(v, idx);
-    m_gapWalls = v.empty() ? 0 : m_renderer.addMesh(v, idx, {1, 1, 1});
-    for (const Patch& p : m_paint->foliage(glm::clamp(m_renderer.options().particles, 0.3f, 1.f))) m_foliage.push_back({m_renderer.addMesh(p.v, p.idx, {1, 1, 1}), p.mid});
-    m_renderer.uploadMeshes();
-    logInfo("ground of {}: {} x {}, {} patches of plants, {} ms", m_arena->id, g.w, g.h, m_foliage.size(), std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
-}
+float Scene::plantAmount() const { return glm::clamp(m_renderer.options().particles, 0.3f, 1.f); }
 
-void Scene::readMood() {
-    m_moodGeneration = m_tune.generation;
-    m_mood = {};
-    const ArenaTheme& t = m_arena->theme;
-    Mood& m = m_mood;
-    m.moon = t.sunColor * 0.8f;
-    m.moonDir = t.sunDir;
-    m.ambient = t.ambient * 0.8f;
-    m.skyTop = t.skyTop;
-    m.skyBottom = t.skyBottom;
-    m.groundA = t.groundA;
-    m.groundB = t.groundB;
-    const json& j = m_tune.arena(m_arena->id);
-    try {
-        m_paint = std::make_unique<Ground>(*m_arena, j);
-        m_dressing = dress(*m_arena, j, [&](const std::string& name) { if (!m_props.contains(name)) return Bounds{};
-            const ModelData& d = m_props.at(name).data;
-            return Bounds{d.boundsMin, d.boundsMax};
-        }, *m_paint);
-        makeGround();
-    } catch (const std::exception& e) {
-        logInfo("arenas.json, {}: {}", m_arena->id, e.what());
-        static const json none;
-        m_paint = std::make_unique<Ground>(*m_arena, none);
-        m_dressing = dress(*m_arena, none, [](const std::string&) { return Bounds{}; }, *m_paint);
-        makeGround();
-    }
-    fx.ground = m_paint.get();
-    if (j.is_null()) return; // an arena without a mood of its own keeps the plain daylight of the map file
-    try {
-        auto vec = [](const json& v) { return glm::vec3(v.at(0).get<float>(), v.at(1).get<float>(), v.at(2).get<float>()); };
-        m.moon = vec(j.at("moon").at("color"));
-        m.moonDir = vec(j.at("moon").at("dir"));
-        m.ambient = vec(j.at("ambient"));
-        m.skyTop = vec(j.at("sky").at("top"));
-        m.skyBottom = vec(j.at("sky").at("bottom"));
-        m.groundA = vec(j.at("ground").at("a"));
-        m.groundB = vec(j.at("ground").at("b"));
-        const json &mist = j.at("mist"), &g = j.at("grade"), &w = j.at("wizard"), &dust = j.at("dust");
-        m.fog = glm::vec4(vec(mist.at("color")), mist.at("density").get<float>());
-        m.mistRate = mist.value("wisps", 0.f);
-        m.mistAlpha = mist.value("wispAlpha", 0.f);
-        m.fog2 = {mist.at("falloff").get<float>(), mist.at("spellGlow").get<float>(), mist.at("drift").get<float>(), mist.at("scale").get<float>()};
-        m.exposure = g.at("exposure");
-        m.contrast = g.at("contrast");
-        m.saturation = g.at("saturation");
-        m.lift = vec(g.at("lift"));
-        m.gain = vec(g.at("gain"));
-        m.vignette = g.at("vignette");
-        m.bloom = j.at("bloom").at("strength");
-        m.bloomThreshold = j.at("bloom").at("threshold");
-        m.occlusion = j.at("occlusion");
-        if (j.contains("scenery")) m.scenery = vec(j.at("scenery"));
-        m.character = glm::vec4(vec(w.at("fill")), w.at("rim").get<float>());
-        m.dustRate = dust.at("rate");
-        m.dustColor = vec(dust.at("color"));
-        auto fire = [&](const json& d, glm::vec3 pos) { return Mood::Fire{pos, vec(d.at("color")), d.at("power").get<float>(), d.at("radius").get<float>(), d.value("size", 0.45f), false, pos + glm::vec3(0, 0.35f, 0)}; };
-        for (const json& torch : j.at("torches"))
-            for (const Prop& p : m_arena->props)
-                if (p.model == torch.at("model").get<std::string>()) {
-                    auto place = [&](const char* key) { return at(p.pos, p.y) + glm::angleAxis(p.rotation, glm::vec3(0, 1, 0)) * vec(torch.at(key)) * p.scale; };
-                    m.fires.push_back(fire(torch, place("offset")));
-                    if (torch.contains("light")) m.fires.back().lightPos = place("light");
-                }
-        if (j.contains("water")) m.water = vec(j["water"]);
-        if (j.contains("abyss")) m.abyss = vec(j["abyss"]);
-        if (j.contains("weather")) {
-            static const std::map<std::string, Fx::Weather> kinds = {{"snow", Fx::Weather::Snow}, {"leaves", Fx::Weather::Leaves}, {"ash", Fx::Weather::Ash}, {"embers", Fx::Weather::Embers}, {"fireflies", Fx::Weather::Fireflies}, {"pollen", Fx::Weather::Pollen}};
-            m.weather = kinds.at(j["weather"].at("kind").get<std::string>());
-            m.weatherRate = j["weather"].at("rate");
-            m.weatherColor = vec(j["weather"].at("color"));
-        }
-        for (const Gap& g : m_arena->gaps) { // lava lights its banks
-            if (g.fill != GapFill::Lava) continue;
-            vec2 h = g.zone.isCircle ? vec2(0) : g.zone.box.half;
-            int nx = int(h.x / 3.5f), nz = int(h.y / 3.5f);
-            for (int z = -nz; z <= nz; ++z)
-                for (int x = -nx; x <= nx; ++x) {
-                    vec2 p = g.zone.box.pos + dirToWorld(g.zone.box, vec2(nx ? h.x * 0.85f * float(x) / float(nx) : 0, nz ? h.y * 0.85f * float(z) / float(nz) : 0));
-                    if (std::none_of(m.glows.begin(), m.glows.end(), [&](const Mood::Fire& o) { return glm::length(vec2(o.pos.x, o.pos.z) - p) < 4.2f; })) m.glows.push_back({at(p, 0.5f), {1.0f, 0.30f, 0.06f}, 7, 9, 0});
-                }
-        }
-        if (j.contains("ambience")) {
-            static const std::map<std::string, Sound> sounds = {{"wind", Sound::Ambience}, {"water", Sound::AmbienceWater}, {"garden", Sound::AmbienceGarden}, {"cave", Sound::AmbienceCave}, {"heights", Sound::AmbienceHeights}, {"lava", Sound::AmbienceLava}, {"snow", Sound::AmbienceSnow}, {"field", Sound::AmbienceField}};
-            m.ambience = sounds.at(j["ambience"].get<std::string>());
-        }
-        for (const GlowSpot& g : m_dressing.lights) m.glows.push_back({g.pos, g.color, g.power, g.radius, 0});
-        for (const json& d : j.at("decor")) {
-            std::string kind = d.at("kind");
-            vec2 at0(d.at("pos").at(0).get<float>(), d.at("pos").at(1).get<float>());
-            int copies = j.value("mirror", false) && glm::length(at0) > 0.01f ? m_arena->symmetry : 1;
-            for (int i = 0; i < copies; ++i) {
-                float turn = 2 * kPi * float(i) / float(m_arena->symmetry), c = std::cos(turn), sn = std::sin(turn);
-                glm::vec3 pos(at0.x * c - at0.y * sn, d.value("y", 0.f), at0.x * sn + at0.y * c);
-                if (kind == "brazier") {
-                    m.fires.push_back(fire(d, pos + glm::vec3(0, 0.25f, 0)));
-                    m.fires.back().bowl = d.value("bowl", true);
-                } else if (kind == "crystal") m.crystals.push_back({pos, vec(d.at("color")), d.at("power").get<float>(), d.at("radius").get<float>(), d.at("size").get<float>()});
-                else if (kind == "rune") m.runes.push_back({pos, vec(d.at("color")), 0, 0, d.at("size").get<float>()});
-                else if (kind == "glow") m.glows.push_back({pos, vec(d.at("color")), d.at("power").get<float>(), d.at("radius").get<float>(), 0});
-                else if (kind == "wisp") m.wisps.push_back({pos, vec(d.at("color")), d.at("power").get<float>(), d.at("radius").get<float>(), d.at("size").get<float>()});
-                else throw std::runtime_error("unknown decor \"" + kind + "\"");
-            }
-        }
-    } catch (const std::exception& e) {
-        logInfo("arenas.json, {}: {}", m_arena->id, e.what());
-    }
-}
+void Scene::prepareMap(const Arena& a) { m_looksOfMaps.prepare(a, m_tune.arena(a.id), plantAmount()); }
 
-void Scene::theme() {
-    if (m_moodGeneration != m_tune.generation) readMood();
-    const Mood& m = m_mood;
+bool Scene::theme() {
+    if (Made want{m_arena, m_tune.generation, plantAmount()}; m_shown != want) // another map or preset, or arenas.json was edited. The old look stays until the new one is made
+        if (auto made = m_looksOfMaps.get(*m_arena, m_tune.arena(m_arena->id), want.plants, waitForMaps)) {
+            m_map = made;
+            m_shown = want;
+            fx.ground = m_map->ground.get();
+        }
+    if (!m_map) return false;
+    frame.map = m_map->card;
+    const Mood& m = m_map->mood;
     frame.skyTop = m.skyTop;
     frame.skyBottom = m.skyBottom;
     frame.sunColor = m.moon;
@@ -357,11 +259,12 @@ void Scene::theme() {
     frame.aoStrength = m.occlusion;
     frame.lift = m.lift;
     frame.gain = m.gain;
+    return true;
 }
 
 // Torches, crystals, runes and drifting dust. None of it can be touched.
 void Scene::drawAmbience(float dt) {
-    const Mood& m = m_mood;
+    const Mood& m = m_map->mood;
     int n = 0;
     for (const Mood::Fire& x : m.fires) {
         ++n;
@@ -404,31 +307,31 @@ void Scene::drawArena(float safeRadius, int round) {
     frame.safeCenter = m_arena->safeCenter(safeRadius, round);
     for (const Zone& z : m_arena->water) {
         glm::mat4 m = glm::rotate(glm::translate(glm::mat4(1), at(z.box.pos, 0)), -z.box.angle, {0, 1, 0});
-        mesh(m_shapes[size_t(z.isCircle ? Shape::Disc : Shape::Cube)], glm::scale(m, {z.box.half.x, 0.056f, z.box.half.y}), m_mood.water, 1, {0, 0, 0}, MeshWater, false);
+        mesh(m_shapes[size_t(z.isCircle ? Shape::Disc : Shape::Cube)], glm::scale(m, {z.box.half.x, 0.056f, z.box.half.y}), m_map->mood.water, 1, {0, 0, 0}, MeshWater, false);
     }
     if (!m_arena->gaps.empty()) { // one large surface far below, seen through the holes in the ground
         GapFill fill = m_arena->gaps[0].fill;
-        float deep = m_paint->depth();
+        float deep = m_map->ground->depth();
         frame.lava = fill == GapFill::Lava;
-        if (m_gapWalls) mesh(m_gapWalls, glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted, false);
+        if (m_map->gapWalls >= 0) mesh(m_renderer.mapMesh(m_map->gapWalls), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted, false);
         glm::mat4 m = glm::scale(glm::translate(glm::mat4(1), {0, -deep + (deep > 2 ? 0.3f : 0.f), 0}), {m_arena->half.x + 40, 1, m_arena->half.y + 40});
-        if (fill == GapFill::Water) mesh(m_abyss, m, m_mood.water * 0.32f, 1, {0, 0, 0}, MeshWater, false);
-        else mesh(m_abyss, m, m_mood.abyss, 1, {0, 0, 0}, MeshAbyss, false), frame.meshes.back().param = fill == GapFill::Lava;
+        if (fill == GapFill::Water) mesh(m_abyss, m, m_map->mood.water * 0.32f, 1, {0, 0, 0}, MeshWater, false);
+        else mesh(m_abyss, m, m_map->mood.abyss, 1, {0, 0, 0}, MeshAbyss, false), frame.meshes.back().param = fill == GapFill::Lava;
     }
-    for (const GroundPatch& p : m_foliage)
-        if (m_sides.sees(at(p.mid, 0), 7)) mesh(p.prim, glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
+    for (const MapLook::Plants& p : m_map->foliage)
+        if (m_sides.sees(at(p.mid, 0), 7)) mesh(m_renderer.mapMesh(p.mesh), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
     const ArenaTheme& t = m_arena->theme;
     MeshInstance g;
     g.prim = glm::length(m_arena->half) > 33 ? m_farGround : m_ground;
-    g.tint = glm::vec4(m_mood.groundA, 0);
-    g.glow = m_mood.groundB;
+    g.tint = glm::vec4(m_map->mood.groundA, 0);
+    g.glow = m_map->mood.groundB;
     g.flags = MeshGround;
     g.shadow = false;
     frame.meshes.push_back(g);
     auto place = [&](const std::string& name, const glm::mat4& base, bool shadow, glm::vec3 tint = glm::vec3(1), bool solid = true) {
         const GpuModel& m = prop(name);
         const std::vector<glm::mat4>& rest = m_restPoses.at(m_props.contains(name) ? name : "__missing");
-        for (size_t i = 0; i < m.prims.size(); ++i) mesh(m.prims[i], base * rest[size_t(m.data.primitives[i].node)], m_mood.scenery * tint, 1, {0, 0, 0}, solid ? uint32_t(MeshProp) : 0u, shadow);
+        for (size_t i = 0; i < m.prims.size(); ++i) mesh(m.prims[i], base * rest[size_t(m.data.primitives[i].node)], m_map->mood.scenery * tint, 1, {0, 0, 0}, solid ? uint32_t(MeshProp) : 0u, shadow);
     };
     if (!t.floorModel.empty()) {
         int nx = std::min(60, int(std::ceil(m_arena->half.x / t.floorTile))), nz = std::min(60, int(std::ceil(m_arena->half.y / t.floorTile)));
@@ -440,8 +343,8 @@ void Scene::drawArena(float safeRadius, int round) {
             }
     }
     glm::vec3 fall = frame.sunDir / std::max(0.2f, std::abs(frame.sunDir.y)); // the way of a shadow, for each unit of height
-    float stretch = glm::length(fall), bottom = m_arena->gaps.empty() ? 0.f : m_paint->depth();
-    for (const Piece& p : m_dressing.pieces) {
+    float stretch = glm::length(fall), bottom = m_arena->gaps.empty() ? 0.f : m_map->ground->depth();
+    for (const Piece& p : m_map->dressing.pieces) {
         glm::vec3 from(p.m[3]);
         // The shadow can be on the screen when the piece that casts it is not
         if (p.shadow ? !m_sides.sees(from, from + fall * std::max(0.f, from.y + bottom), p.reach * stretch + 2) : !m_sides.sees(from, p.reach + 1)) continue;
@@ -560,7 +463,7 @@ void Scene::peek(const WorldView& v, float dt) {
             if (glm::length(b.box.pos - a.pos) > 14 + glm::length(b.box.half)) continue;
             hidden = covers({-b.box.half.x, 0, -b.box.half.y}, {b.box.half.x, b.height, b.box.half.y}, at(b.box.pos, 0), -b.box.angle);
         }
-        for (const Bounds& b : m_dressing.covers) hidden = hidden || covers(b.lo, b.hi, {0, 0, 0}, 0);
+        for (const Bounds& b : m_map->dressing.covers) hidden = hidden || covers(b.lo, b.hi, {0, 0, 0}, 0);
         float& c = m_looks[a.id].covered;
         c = glm::clamp(c + (hidden ? dt : -dt) * m_tune("camera.peekSpeed"), 0.f, 1.f);
         if (c > 0) frame.peeks.push_back({chest, m_tune("camera.peekSize") * c * (2 - c)});
@@ -572,7 +475,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     frame.clear();
     frame.time = m_time;
     if (!m_arena || !gd) return;
-    theme();
+    const bool ready = theme();
     VkExtent2D e = m_renderer.extent();
     float aspect = e.height ? float(e.width) / float(e.height) : 1.6f;
 
@@ -620,7 +523,8 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     }
     m_sides = ViewSides(frame.proj * frame.view);
     m_audio.setListener(m_focus);
-    fx.soundLoop("ambience", m_mood.ambience, 9000, m_focus);
+    if (!ready) return;
+    fx.soundLoop("ambience", m_map->mood.ambience, 9000, m_focus);
 
     for (const ActorState& a : v.actors)
         if (a.status & StAlive) frame.movers.push_back({at(a.pos, 0), 1.15f});
@@ -691,15 +595,14 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     fx.drawMeteors(frame, dt);
     fx.build(frame, m_time);
     frame.fade = 1;
-    frame.saturation = me && !(me->status & StAlive) && v.phase == Phase::Playing ? 0.45f : m_mood.saturation;
+    frame.saturation = me && !(me->status & StAlive) && v.phase == Phase::Playing ? 0.45f : m_map->mood.saturation;
 }
 
 void Scene::buildMenu(float dt) {
     m_time += dt;
     frame.clear();
     frame.time = m_time;
-    if (!m_arena) return;
-    theme();
+    if (!m_arena || !theme()) return;
     fx.focus = m_focus;
     fx.update(dt);
     VkExtent2D e = m_renderer.extent();
@@ -715,7 +618,7 @@ void Scene::buildMenu(float dt) {
     drawAmbience(dt);
     fx.build(frame, m_time);
     frame.fade = 0.75f;
-    frame.saturation = m_mood.saturation;
+    frame.saturation = m_map->mood.saturation;
 }
 
 } // namespace wz

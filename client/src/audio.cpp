@@ -1,5 +1,7 @@
 #include "audio.hpp"
+#include "voices.hpp"
 #include "log.hpp"
+#include "parallel.hpp"
 #include <cmath>
 #include <functional>
 #include <miniaudio.h>
@@ -15,7 +17,7 @@ using Samples = std::vector<float>;
 // ---------------------------------------------------------------- synthesis
 
 namespace {
-std::mt19937 g_rng{1234};
+thread_local std::mt19937 g_rng;
 float noise() { return std::uniform_real_distribution<float>(-1, 1)(g_rng); }
 float sine(float phase) { return std::sin(phase * 2 * kPi); }
 float tri(float phase) { return 4 * std::abs(phase - std::floor(phase + 0.5f)) - 1; }
@@ -563,21 +565,13 @@ bool isUi(Sound s) { return s == Sound::Click || s == Sound::Beep || s == Sound:
 
 // ---------------------------------------------------------------- mixing
 
-struct Voice {
-    const Samples* samples;
-    double pos = 0;
-    float rate = 1, left = 0, right = 0; // target gains
-    float curL = 0, curR = 0;
-    int key = -1; // >= 0: loop
-    bool alive = true, refreshed = true;
-};
-
 struct Audio::Impl {
     std::array<Samples, size_t(Sound::Count)> bank;
     std::vector<Voice> voices;
     std::mutex mutex;
     ma_device device{};
     bool running = false;
+    int dropped = 0;
     float master = 1, effects = 1, ui = 1;
     vec2 listener{0};
     float duck = 0, duckRate = 1; // 0 = normal, 1 = loops silent
@@ -627,12 +621,15 @@ struct Audio::Impl {
     }
     void add(Voice v) {
         std::lock_guard lock(mutex);
-        if (voices.size() < 64) voices.push_back(v);
+        if (!addVoice(voices, v)) ++dropped;
     }
 };
 
 Audio::Audio() : m(std::make_unique<Impl>()) {
-    for (size_t i = 0; i < m->bank.size(); ++i) m->bank[i] = synth(Sound(i));
+    parallel(m->bank.size(), [&](size_t i) {
+        g_rng.seed(uint32_t(1234 + i)); // each sound comes out the same, whichever thread makes it
+        m->bank[i] = synth(Sound(i));
+    });
     ma_device_config c = ma_device_config_init(ma_device_type_playback);
     c.playback.format = ma_format_f32;
     c.playback.channels = 2;
@@ -660,6 +657,7 @@ void Audio::setListener(vec2 pos) { m->listener = pos; }
 void Audio::play(Sound s, float volume, float pitch) {
     if (!m->running) return;
     Voice v{&m->bank[size_t(s)]};
+    v.own = true;
     v.rate = pitch;
     v.left = v.right = volume * 0.7f * (isUi(s) ? m->ui : m->effects);
     m->add(v);
@@ -698,6 +696,7 @@ void Audio::duck(float amount, float seconds) {
     m->duck = std::max(m->duck, std::min(amount, 1.f));
     m->duckRate = 1 / std::max(seconds, 0.05f);
 }
+int Audio::dropped() const { return m->dropped; }
 void Audio::endFrame() {
     std::lock_guard lock(m->mutex);
     for (Voice& v : m->voices) {

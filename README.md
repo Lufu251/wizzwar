@@ -141,6 +141,7 @@ Wizzwar is written in C++20 with its own Vulkan 1.3 renderer. A dedicated server
 | Read more | |
 | --- | --- |
 | [Building and developing](docs/building.md) | compile it, test it, find your way around the code |
+| [Performance](docs/performance.md) | what makes the game fast, and how to measure it |
 | [Hosting a server](docs/hosting.md) | settings, voting, Docker |
 | [Changing the game](docs/modding.md) | balance, your own maps, how spells look and sound |
 | [Assets](ASSETS.md) | where models and fonts come from, with their licences |

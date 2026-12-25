@@ -1,5 +1,7 @@
 #include "renderer.hpp"
+#include "camera.hpp"
 #include "log.hpp"
+#include "parallel.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -11,10 +13,10 @@
 
 namespace wz {
 
-static constexpr VkFormat kHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kDepth = VK_FORMAT_D32_SFLOAT;
+static constexpr VkFormat kFineHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kSmallHdr = VK_FORMAT_B10G11R11_UFLOAT_PACK32, kDepth = VK_FORMAT_D32_SFLOAT;
 static constexpr uint32_t kMaxTextures = 64, kGroundTexture = kMaxTextures - 1; // the last one is the painted ground
 static constexpr int kBloomLevels = 5;
-static constexpr int kTilesX = 24, kTilesY = 14;
+static constexpr int kTilesX = 48, kTilesY = 27;
 static constexpr uint32_t kLightShadowTile = 512;
 static constexpr VkFormat kSingle = VK_FORMAT_R8_UNORM;
 
@@ -41,12 +43,16 @@ enum class Layout { None, Mesh, Fx, Ui };
 struct Renderer::PipelineDesc {
     const char *vert, *frag;
     Layout input = Layout::None;
-    VkFormat color = kHdr;
+    VkFormat color = VK_FORMAT_UNDEFINED; // the one of m_hdr
     bool depth = false, depthWrite = false;
     Blend blend = Blend::None;
     int samples = 1;
     bool shadow = false;
+    uint32_t possible = ~0u, always = 0; // for mesh.frag
+    bool nearer = false;                 // only what is really nearer is drawn, not what is at the same depth
 };
+// What needs different parts of mesh.frag. Only Cut and Any can leave out pixels, which slows down everything behind them.
+enum MeshKind { Scenery, Cut, Any, TheGround, PlantsKind, MeshKinds };
 struct GpuLight { glm::vec4 posRadius, color; };
 
 Renderer::Renderer(SDL_Window* window, VkExtent2D headlessSize, const GraphicsOptions& opt, const std::filesystem::path& shaderDir, bool validation)
@@ -85,13 +91,13 @@ Renderer::~Renderer() {
     VkDevice d = m_dev.device;
     for (auto& [id, t] : m_uiTextures) m_dev.destroy(t.image);
     for (Image& t : m_textures) m_dev.destroy(t);
-    m_dev.destroy(m_ground);
     m_dev.destroy(m_shadow);
     m_dev.destroy(m_lightShadow);
     vkDestroyQueryPool(d, m_queries, nullptr);
     m_dev.destroy(m_vertexBuffer);
     m_dev.destroy(m_indexBuffer);
     for (FrameData& f : m_frames) {
+        f.map.reset();
         m_dev.destroy(f.scene);
         for (Growable* g : {&f.instances, &f.joints, &f.particles, &f.fx, &f.lights, &f.tiles, &f.uiVertices, &f.uiIndices}) m_dev.destroy(g->buf);
     }
@@ -159,6 +165,7 @@ void Renderer::createLayouts() {
 }
 
 VkDescriptorSet Renderer::imageSet(VkImageView view, VkImageLayout layout, VkSampler sampler) {
+    ++m_sets;
     VkDescriptorSet s;
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, m_pool, 1, &m_imageLayout};
     vkCheck(vkAllocateDescriptorSets(m_dev.device, &ai, &s), "vkAllocateDescriptorSets");
@@ -170,6 +177,11 @@ VkDescriptorSet Renderer::imageSet(VkImageView view, VkImageLayout layout, VkSam
     w.pImageInfo = &ii;
     vkUpdateDescriptorSets(m_dev.device, 1, &w, 0, nullptr);
     return s;
+}
+
+void Renderer::freeSet(VkDescriptorSet s) {
+    --m_sets;
+    vkFreeDescriptorSets(m_dev.device, m_pool, 1, &s);
 }
 
 // ---------------------------------------------------------------- pipelines
@@ -188,12 +200,16 @@ VkShaderModule Renderer::shader(const std::string& name) {
 }
 
 VkPipeline Renderer::makePipeline(const PipelineDesc& d) {
+    const uint32_t values[] = {d.possible, d.always, m_opt.fine}; // constants of mesh.frag
+    const VkSpecializationMapEntry entries[] = {{0, 0, 4}, {1, 4, 4}, {2, 8, 4}};
+    const VkSpecializationInfo constants{3, entries, sizeof values, values};
     std::vector<VkPipelineShaderStageCreateInfo> stages;
     auto stage = [&](const char* name, VkShaderStageFlagBits bit) {
         VkPipelineShaderStageCreateInfo s{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
         s.stage = bit;
         s.module = shader(name);
         s.pName = "main";
+        if (bit == VK_SHADER_STAGE_FRAGMENT_BIT && d.input == Layout::Mesh) s.pSpecializationInfo = &constants;
         stages.push_back(s);
     };
     stage(d.vert, VK_SHADER_STAGE_VERTEX_BIT);
@@ -238,7 +254,7 @@ VkPipeline Renderer::makePipeline(const PipelineDesc& d) {
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     ds.depthTestEnable = d.depth;
     ds.depthWriteEnable = d.depthWrite;
-    ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+    ds.depthCompareOp = d.nearer ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_LESS_OR_EQUAL;
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = 0xf;
     ba.blendEnable = d.blend != Blend::None;
@@ -253,7 +269,8 @@ VkPipeline Renderer::makePipeline(const PipelineDesc& d) {
     VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn};
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = d.shadow ? 0 : 1;
-    ri.pColorAttachmentFormats = &d.color;
+    const VkFormat color = d.color ? d.color : m_hdr;
+    ri.pColorAttachmentFormats = &color;
     ri.depthAttachmentFormat = d.depth ? kDepth : VK_FORMAT_UNDEFINED;
 
     VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri};
@@ -276,25 +293,50 @@ VkPipeline Renderer::makePipeline(const PipelineDesc& d) {
 }
 
 void Renderer::createPipelines() {
+    auto start = std::chrono::steady_clock::now();
     int ms = m_opt.msaa;
+    VkFormatProperties small{}; // not every card can draw into it
+    vkGetPhysicalDeviceFormatProperties(m_dev.gpu, kSmallHdr, &small);
+    m_hdr = !m_opt.fine && small.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT ? kSmallHdr : kFineHdr;
     VkFormat out = m_dev.targetFormat();
-    m_shadowPipe = makePipeline({.vert = "shadow.vert", .frag = nullptr, .input = Layout::Mesh, .depth = true, .depthWrite = true, .shadow = true});
-    m_pointShadowPipe = makePipeline({.vert = "shadow_point.vert", .frag = nullptr, .input = Layout::Mesh, .depth = true, .depthWrite = true, .shadow = true});
-    m_aoPipe = makePipeline({.vert = "fullscreen.vert", .frag = "ao.frag", .color = kSingle});
-    m_aoBlurPipe = makePipeline({.vert = "fullscreen.vert", .frag = "ao_blur.frag", .color = kSingle});
-    m_meshPipe = makePipeline({.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms});
-    m_plantPipe = makePipeline({.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = false, .samples = ms}); // no depth, so that they get no outlines
-    m_skyPipe = makePipeline({.vert = "fullscreen.vert", .frag = "sky.frag", .depth = true, .samples = ms});
-    m_outlinePipe = makePipeline({.vert = "fullscreen.vert", .frag = "outline.frag", .depth = true, .blend = Blend::Premultiplied});
-    m_particlePipe = makePipeline({.vert = "particle.vert", .frag = "particle.frag", .depth = true, .blend = Blend::Premultiplied});
-    m_fxPipe = makePipeline({.vert = "fx.vert", .frag = "fx.frag", .input = Layout::Fx, .depth = true, .blend = Blend::Premultiplied});
-    m_downPipe = makePipeline({.vert = "fullscreen.vert", .frag = "bloom_down.frag"});
-    m_upPipe = makePipeline({.vert = "fullscreen.vert", .frag = "bloom_up.frag", .blend = Blend::Add});
-    m_postPipe = makePipeline({.vert = "fullscreen.vert", .frag = "post.frag", .color = out});
-    m_uiPipe = makePipeline({.vert = "ui.vert", .frag = "ui.frag", .input = Layout::Ui, .color = out, .blend = Blend::Alpha});
+    const std::pair<VkPipeline*, PipelineDesc> list[] = {
+        {&m_shadowPipe, {.vert = "shadow.vert", .frag = nullptr, .input = Layout::Mesh, .depth = true, .depthWrite = true, .shadow = true}},
+        {&m_pointShadowPipe, {.vert = "shadow_point.vert", .frag = nullptr, .input = Layout::Mesh, .depth = true, .depthWrite = true, .shadow = true}},
+        {&m_aoPipe, {.vert = "fullscreen.vert", .frag = "ao.frag", .color = kSingle}},
+        {&m_aoBlurPipe, {.vert = "fullscreen.vert", .frag = "ao_blur.frag", .color = kSingle}},
+        {&m_meshPipes[Scenery], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = 0}},
+        {&m_meshPipes[Cut], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = MeshProp}},
+        {&m_meshPipes[Any], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms}},
+        {&m_meshPipes[TheGround], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = 0, .always = MeshGround, .nearer = true}}, // it comes last, but what lies on it wins
+        {&m_meshPipes[PlantsKind], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = false, .samples = ms, .possible = 0, .always = MeshPainted | MeshFoliage}}, // no depth, so that they get no outlines
+        {&m_skyPipe, {.vert = "fullscreen.vert", .frag = "sky.frag", .depth = true, .samples = ms}},
+        {&m_outlinePipe, {.vert = "fullscreen.vert", .frag = "outline.frag", .depth = true, .blend = Blend::Premultiplied}},
+        {&m_particlePipe, {.vert = "particle.vert", .frag = "particle.frag", .depth = true, .blend = Blend::Premultiplied}},
+        {&m_fxPipe, {.vert = "fx.vert", .frag = "fx.frag", .input = Layout::Fx, .depth = true, .blend = Blend::Premultiplied}},
+        {&m_downPipe, {.vert = "fullscreen.vert", .frag = "bloom_down.frag"}},
+        {&m_upPipe, {.vert = "fullscreen.vert", .frag = "bloom_up.frag", .blend = Blend::Add}},
+        {&m_postPipe, {.vert = "fullscreen.vert", .frag = "post.frag", .color = out}},
+        {&m_uiPipe, {.vert = "ui.vert", .frag = "ui.frag", .input = Layout::Ui, .color = out, .blend = Blend::Alpha}},
+    };
+    std::vector<std::exception_ptr> errors(std::size(list));
+    parallel(std::size(list), [&](size_t i) { // takes long when the driver does not know them yet
+        try {
+            *list[i].first = makePipeline(list[i].second);
+        } catch (...) {
+            errors[i] = std::current_exception();
+        }
+    });
+    for (const std::exception_ptr& e : errors)
+        if (e) std::rethrow_exception(e);
+    pipelineTime = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+Renderer::Memory Renderer::memory() const {
+    VmaTotalStatistics s{};
+    vmaCalculateStatistics(m_dev.allocator, &s);
+    return {s.total.statistics.allocationBytes, s.total.statistics.allocationCount, m_sets, m_dev.swapchains};
 }
 void Renderer::destroyPipelines() {
-    for (VkPipeline* p : {&m_pointShadowPipe, &m_aoPipe, &m_aoBlurPipe, &m_shadowPipe, &m_meshPipe, &m_plantPipe, &m_skyPipe, &m_outlinePipe, &m_particlePipe, &m_fxPipe, &m_downPipe, &m_upPipe, &m_postPipe, &m_uiPipe}) {
+    for (VkPipeline* p : {&m_pointShadowPipe, &m_aoPipe, &m_aoBlurPipe, &m_shadowPipe, &m_meshPipes[0], &m_meshPipes[1], &m_meshPipes[2], &m_meshPipes[3], &m_meshPipes[4], &m_skyPipe, &m_outlinePipe, &m_particlePipe, &m_fxPipe, &m_downPipe, &m_upPipe, &m_postPipe, &m_uiPipe}) {
         vkDestroyPipeline(m_dev.device, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -330,10 +372,10 @@ void Renderer::createTargets(VkExtent2D window) {
     m_size = {std::max(16u, uint32_t(float(window.width) * m_opt.renderScale)), std::max(16u, uint32_t(float(window.height) * m_opt.renderScale))};
     if (m_opt.msaa > 1) {
         auto s = VkSampleCountFlagBits(m_opt.msaa);
-        m_msColor = m_dev.createImage(m_size, kHdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, s);
+        m_msColor = m_dev.createImage(m_size, m_hdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, s);
         m_msDepth = m_dev.createImage(m_size, kDepth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, s);
     }
-    m_color = m_dev.createImage(m_size, kHdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    m_color = m_dev.createImage(m_size, m_hdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     m_depth = m_dev.createImage(m_size, kDepth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
     m_colorSet = imageSet(m_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_linear);
     m_depthSet = imageSet(m_depth.view, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, m_nearest);
@@ -344,7 +386,7 @@ void Renderer::createTargets(VkExtent2D window) {
     }
     for (int i = 0; i < kBloomLevels; ++i) {
         VkExtent2D e{std::max(1u, m_size.width >> (i + 1)), std::max(1u, m_size.height >> (i + 1))};
-        m_bloom.push_back(m_dev.createImage(e, kHdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
+        m_bloom.push_back(m_dev.createImage(e, m_hdr, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         m_bloomSets.push_back(imageSet(m_bloom.back().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_linear));
     }
 }
@@ -352,10 +394,10 @@ void Renderer::destroyTargets() {
     for (Image* i : {&m_msColor, &m_msDepth, &m_color, &m_depth, &m_ao, &m_aoBlur}) m_dev.destroy(*i);
     for (Image& i : m_bloom) m_dev.destroy(i);
     m_bloom.clear();
-    for (VkDescriptorSet s : m_bloomSets) vkFreeDescriptorSets(m_dev.device, m_pool, 1, &s);
+    for (VkDescriptorSet s : m_bloomSets) freeSet(s);
     m_bloomSets.clear();
     for (VkDescriptorSet* s : {&m_colorSet, &m_depthSet, &m_aoSet, &m_aoBlurSet}) {
-        if (*s) vkFreeDescriptorSets(m_dev.device, m_pool, 1, s);
+        if (*s) freeSet(*s);
         *s = VK_NULL_HANDLE;
     }
 }
@@ -369,7 +411,7 @@ void Renderer::setOptions(const GraphicsOptions& o) {
     m_dev.setVsync(m_opt.vsync);
     m_opt.lightShadows = std::clamp(m_opt.lightShadows, 0, kMaxLightShadows);
     if (m_opt.shadowSize != old.shadowSize || (m_opt.lightShadows > 0) != (old.lightShadows > 0)) createShadowMap();
-    if (m_opt.msaa != old.msaa) {
+    if (m_opt.msaa != old.msaa || m_opt.fine != old.fine) {
         destroyPipelines();
         createPipelines();
     }
@@ -379,26 +421,33 @@ void Renderer::setOptions(const GraphicsOptions& o) {
 // ---------------------------------------------------------------- meshes and textures
 
 uint32_t Renderer::addTexture(const ImageData& img) {
-    uint64_t h = 1469598103934665603ull; // FNV-1a; every dungeon prop embeds the same texture
-    for (unsigned char c : img.rgba) h = (h ^ c) * 1099511628211ull;
-    if (auto it = m_textureByHash.find(h); it != m_textureByHash.end()) return it->second;
+    if (auto it = m_textureById.find(img.id); it != m_textureById.end()) return it->second;
     if (m_textures.size() >= kGroundTexture) {
         logInfo("too many textures; using white");
         return 0;
     }
     m_textures.push_back(m_dev.createTexture(img.rgba.data(), uint32_t(img.w), uint32_t(img.h), true));
-    return m_textureByHash[h] = uint32_t(m_textures.size() - 1);
+    return m_textureById[img.id] = uint32_t(m_textures.size() - 1);
+}
+
+static glm::vec4 outline(const std::vector<Vertex>& v) { // a ball around all of it
+    if (v.empty()) return {};
+    glm::vec3 lo = v[0].pos, hi = lo;
+    for (const Vertex& x : v) lo = glm::min(lo, x.pos), hi = glm::max(hi, x.pos);
+    glm::vec3 mid = (lo + hi) * 0.5f;
+    float r = 0;
+    for (const Vertex& x : v) r = std::max(r, glm::length(x.pos - mid));
+    return {mid, r};
 }
 
 GpuModel Renderer::addModel(ModelData data) {
     GpuModel g;
     std::vector<uint32_t> tex;
-    for (ImageData& i : data.images) {
-        tex.push_back(addTexture(i));
-        i.rgba.clear();
-    }
+    for (const auto& i : data.images) tex.push_back(addTexture(*i));
+    data.images.clear();
     for (ModelPrimitive& p : data.primitives) {
-        Prim r{uint32_t(m_indices.size()), uint32_t(p.indices.size()), int32_t(m_vertices.size()), p.image >= 0 ? tex[size_t(p.image)] : 0, p.baseColor, p.emissive};
+        Prim r{uint32_t(m_indices.size()), uint32_t(p.indices.size()), int32_t(m_vertices.size()), p.image >= 0 ? tex[size_t(p.image)] : 0, p.baseColor, p.emissive, outline(p.vertices)};
+        if (p.skinned) r.ball = {0, 1.2f, 0, 4.5f}; // in any pose, with staff and hat
         m_vertices.insert(m_vertices.end(), p.vertices.begin(), p.vertices.end());
         m_indices.insert(m_indices.end(), p.indices.begin(), p.indices.end());
         g.prims.push_back(uint32_t(m_prims.size()));
@@ -411,45 +460,40 @@ GpuModel Renderer::addModel(ModelData data) {
 }
 
 uint32_t Renderer::addMesh(const std::vector<Vertex>& v, const std::vector<uint32_t>& i, glm::vec3 color) {
-    m_prims.push_back({uint32_t(m_indices.size()), uint32_t(i.size()), int32_t(m_vertices.size()), 0, glm::vec4(color, 1), glm::vec3(0)});
+    m_prims.push_back({uint32_t(m_indices.size()), uint32_t(i.size()), int32_t(m_vertices.size()), 0, glm::vec4(color, 1), glm::vec3(0), outline(v)});
     m_vertices.insert(m_vertices.end(), v.begin(), v.end());
     m_indices.insert(m_indices.end(), i.begin(), i.end());
     return uint32_t(m_prims.size() - 1);
 }
 
-void Renderer::dropMeshes() {
-    m_prims.resize(m_kept.prims);
-    m_vertices.resize(m_kept.vertices);
-    m_indices.resize(m_kept.indices);
-}
+struct MapOnCard {
+    Buffer vertices, indices;
+    Image ground;
+    glm::vec2 half{1};
+    std::vector<MapMeshes::Part> parts;
+};
 
-void Renderer::setGround(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half) {
-    m_dev.waitIdle();
-    m_dev.destroy(m_ground);
-    m_ground = m_dev.createTexture(rgba, w, h, true);
-    m_groundHalf = half;
-    for (FrameData& f : m_frames) {
-        VkDescriptorImageInfo ii{m_linear, m_ground.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet d{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        d.dstSet = f.set;
-        d.dstBinding = 3;
-        d.dstArrayElement = kGroundTexture;
-        d.descriptorCount = 1;
-        d.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        d.pImageInfo = &ii;
-        vkUpdateDescriptorSets(m_dev.device, 1, &d, 0, nullptr);
+std::shared_ptr<const MapOnCard> Renderer::addMap(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half, const MapMeshes& m) {
+    // Frames keep the map they show until they are finished, so the last owner can always destroy it at once
+    std::shared_ptr<MapOnCard> c(new MapOnCard, [this](MapOnCard* c) {
+        m_dev.destroy(c->vertices);
+        m_dev.destroy(c->indices);
+        m_dev.destroy(c->ground);
+        delete c;
+    });
+    c->half = half;
+    c->parts = m.parts;
+    c->ground = m_dev.createTexture(rgba, w, h, true);
+    if (!m.vertices.empty()) {
+        c->vertices = m_dev.createFilled(m.vertices.data(), m.vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        c->indices = m_dev.createFilled(m.indices.data(), m.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     }
+    return c;
 }
 
 void Renderer::uploadMeshes() {
-    m_dev.waitIdle();
-    m_dev.destroy(m_vertexBuffer);
-    m_dev.destroy(m_indexBuffer);
-    VkDeviceSize vs = m_vertices.size() * sizeof(Vertex), is = m_indices.size() * sizeof(uint32_t);
-    m_vertexBuffer = m_dev.createBuffer(vs, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-    m_indexBuffer = m_dev.createBuffer(is, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
-    m_dev.uploadBuffer(m_vertexBuffer, m_vertices.data(), vs);
-    m_dev.uploadBuffer(m_indexBuffer, m_indices.data(), is);
+    m_vertexBuffer = m_dev.createFilled(m_vertices.data(), m_vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    m_indexBuffer = m_dev.createFilled(m_indices.data(), m_indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
     std::vector<VkDescriptorImageInfo> infos;
     for (Image& t : m_textures) infos.push_back({m_linear, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
@@ -463,6 +507,8 @@ void Renderer::uploadMeshes() {
         vkUpdateDescriptorSets(m_dev.device, 1, &w, 0, nullptr);
     }
     logInfo("{} meshes, {} vertices, {} textures", m_prims.size(), m_vertices.size(), m_textures.size());
+    m_vertices = {};
+    m_indices = {};
 }
 
 // Copies per-frame data, growing the buffer if needed. binding >= 0 also updates the scene descriptor set.
@@ -560,6 +606,25 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     FrameData& f = m_frames[m_dev.frameIndex()];
     VkExtent2D ext = m_dev.extent();
     if (ext.width != m_window.width || ext.height != m_window.height) createTargets(ext);
+    if (f.map != s.map) { // this frame's last use of the old one is over
+        f.map = s.map;
+        if (f.map) {
+            VkDescriptorImageInfo ii{m_linear, f.map->ground.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet d{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            d.dstSet = f.set;
+            d.dstBinding = 3;
+            d.dstArrayElement = kGroundTexture;
+            d.descriptorCount = 1;
+            d.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            d.pImageInfo = &ii;
+            vkUpdateDescriptorSets(m_dev.device, 1, &d, 0, nullptr);
+        }
+    }
+    auto prim = [&](uint32_t id) { // of the models, then of the map
+        if (id < m_prims.size()) return m_prims[id];
+        const MapMeshes::Part& p = f.map->parts[id - m_prims.size()];
+        return Prim{p.first, p.count, p.offset, 0, glm::vec4(1), glm::vec3(0)};
+    };
 
     // Light camera: a box around the focus, moved in whole texels so shadows do not shimmer
     glm::vec3 sun = glm::normalize(s.sunDir);
@@ -593,13 +658,28 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     u.character = s.character;
     for (size_t i = 0; i < std::min(s.peeks.size(), size_t(kMaxPeeks)); ++i) u.peek[i] = glm::vec4(s.peeks[i].pos, s.peeks[i].radius);
     u.safeZone.y = float(std::min(s.peeks.size(), size_t(kMaxPeeks)));
-    u.ground = {m_groundHalf, s.lava, float(std::min(s.movers.size(), size_t(kMaxMovers)))};
+    u.ground = {f.map ? f.map->half : glm::vec2(1), s.lava, float(std::min(s.movers.size(), size_t(kMaxMovers)))};
     for (size_t i = 0; i < std::min(s.movers.size(), size_t(kMaxMovers)); ++i) u.movers[i] = glm::vec4(s.movers[i].pos, s.movers[i].radius);
     LightView lv = chooseLights(s);
     u.grid = {kTilesX, kTilesY, float(lv.chosen.size()), 0};
     std::memcpy(f.scene.mapped, &u, sizeof u);
 
     // Which lights reach which part of the screen
+    if (m_tileProj != proj) { // the way from the eye through each tile
+        m_tileProj = proj;
+        m_tileWays.clear();
+        m_tileSize = 0;
+        const glm::mat4 back = glm::inverse(proj);
+        auto way = [&](float x, float y) {
+            glm::vec4 p = back * glm::vec4(x / kTilesX * 2 - 1, y / kTilesY * 2 - 1, 0.5f, 1);
+            return glm::normalize(glm::vec3(p) / p.w);
+        };
+        for (int y = 0; y < kTilesY; ++y)
+            for (int x = 0; x < kTilesX; ++x) {
+                m_tileWays.push_back(way(float(x) + 0.5f, float(y) + 0.5f));
+                for (int k = 0; k < 4; ++k) m_tileSize = std::max(m_tileSize, glm::length(m_tileWays.back() - way(float(x + (k & 1)), float(y + (k >> 1)))) * 1.01f + 1e-3f);
+            }
+    }
     std::vector<GpuLight> lights;
     std::vector<uint64_t> tiles(size_t(kTilesX) * kTilesY);
     for (size_t i = 0; i < lv.chosen.size(); ++i) {
@@ -620,36 +700,98 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
             y0 = std::max(0, int(std::floor(lo.y * kTilesY)));
             y1 = std::min(kTilesY - 1, int(std::floor(hi.y * kTilesY)));
         }
+        // Only a circle of it is lit, with room for the size of a tile
+        float dist = glm::length(c), least = -2; // cosine of the angle to the middle of the light
+        if (dist > l.radius * 1.001f) least = std::cos(std::min(3.14f, std::asin(l.radius / dist) + m_tileSize));
         for (int y = y0; y <= y1; ++y)
-            for (int x = x0; x <= x1; ++x) tiles[size_t(y) * kTilesX + size_t(x)] |= uint64_t(1) << i;
+            for (int x = x0; x <= x1; ++x)
+                if (size_t t = size_t(y) * kTilesX + size_t(x); glm::dot(m_tileWays[t], c) >= least * dist) tiles[t] |= uint64_t(1) << i;
     }
     write(f.lights, lights.data(), lights.size() * sizeof(GpuLight), 6);
     write(f.tiles, tiles.data(), tiles.size() * 8, 7);
 
     // Group instances of the same mesh; shadow casters first inside each group
-    m_sorted = s.meshes;
-    std::sort(m_sorted.begin(), m_sorted.end(), [](const MeshInstance& a, const MeshInstance& b) { return a.prim != b.prim ? a.prim < b.prim : a.shadow > b.shadow; });
-    std::vector<GpuInstance> gpu(m_sorted.size());
-    std::vector<Batch> batches;
-    for (size_t i = 0; i < m_sorted.size(); ++i) {
-        const MeshInstance& m = m_sorted[i];
-        const Prim& p = m_prims[m.prim];
-        glm::vec4 tint = m.tint;
-        if (!(m.flags & (MeshRecolor | MeshGround | MeshAbyss)) && p.texture == 0) tint = m.tint.a > 0 ? glm::vec4(glm::vec3(p.color) * glm::mix(glm::vec3(1), glm::vec3(m.tint), m.tint.a), 1) : glm::vec4(glm::vec3(p.color), 1);
-        gpu[i] = {m.model, tint, glm::vec4(m.glow + (m.flags & MeshGround ? glm::vec3(0) : p.emissive), 0), {p.texture, m.firstJoint, m.flags, std::bit_cast<uint32_t>(m.param)}};
-        if (batches.empty() || batches.back().prim != m.prim) batches.push_back({m.prim, uint32_t(i), 0, 0, (m.flags & MeshFoliage) != 0});
-        ++batches.back().count;
-        batches.back().shadowCount += m.shadow;
+    m_sorted.clear();
+    for (size_t i = 0; i < s.meshes.size(); ++i) {
+        // The ground comes after what stands on it, and then what lies below its holes: hidden pixels are not computed that way.
+        // Plants are last because they leave no depth. They were sorted from north to south when they were made, the camera never turns
+        const MeshInstance& m = s.meshes[i];
+        uint64_t rank = m.flags & MeshFoliage ? 3 : m.flags & (MeshAbyss | MeshPainted) ? 2 : m.flags & MeshGround ? 1 : 0;
+        m_sorted.push_back({rank << 40 | uint64_t(m.prim) << 1 | uint64_t(!m.shadow), uint32_t(i)});
     }
-    // For each shadow-casting spell light: only what stands near it
-    std::array<std::vector<Batch>, kMaxLightShadows> lightBatches;
-    for (int i = 0; i < lv.shadowed; ++i) {
-        const PointLight& l = lv.chosen[size_t(i)];
-        for (const Batch& b : batches) {
-            uint32_t first = uint32_t(gpu.size());
-            for (uint32_t k = b.first; k < b.first + b.shadowCount; ++k)
-                if (float d = glm::length(glm::vec3(gpu[k].model[3]) - l.pos); d < l.radius + 2.5f && d > 0.8f) gpu.push_back(GpuInstance(gpu[k]));
-            if (uint32_t n = uint32_t(gpu.size()) - first) lightBatches[size_t(i)].push_back({b.prim, first, n, n});
+    std::sort(m_sorted.begin(), m_sorted.end());
+    // Everything is left out that cannot be seen by whoever looks: the camera, the moon, each direction of a spell light
+    const ViewSides view(s.proj * s.view), moon(u.lightViewProj);
+    const glm::vec3 fall = sun / std::max(0.2f, -sun.y); // the way of a shadow, for each unit of height
+    constexpr float kLowest = -8;                        // of anything a shadow can fall on
+    std::vector<GpuInstance> gpu;
+    gpu.reserve(m_sorted.size() * 3);
+    std::vector<Batch> seen, moonlit;
+    std::array<std::array<std::vector<Batch>, 4>, kMaxLightShadows> spellLit;
+    static const glm::vec3 dirs[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+    std::array<std::array<glm::mat4, 4>, kMaxLightShadows> faces;
+    std::array<std::array<ViewSides, 4>, kMaxLightShadows> faceSides;
+    for (size_t i = 0; i < size_t(lv.shadowed); ++i)
+        for (size_t k = 0; k < 4; ++k) {
+            const PointLight& l = lv.chosen[i]; // same numbers as spellShadow() in mesh.frag
+            faces[i][k] = glm::perspective(glm::radians(90.f), 1.f, 0.2f, l.radius) * glm::lookAt(l.pos, l.pos + dirs[k], {0, 1, 0});
+            faceSides[i][k] = ViewSides(faces[i][k]);
+        }
+    auto inTheWay = [&](glm::vec3 at, float r) { // of the view to a hidden wizard, see mesh.frag
+        for (size_t i = 0; i < std::min(s.peeks.size(), size_t(kMaxPeeks)); ++i) {
+            glm::vec3 to = s.peeks[i].pos - s.eye, d = at - s.eye;
+            float len = std::max(glm::length(to), 1e-3f), along = glm::clamp(glm::dot(d, to) / len, 0.f, len);
+            if (glm::length(d - to / len * along) < s.peeks[i].radius * 1.1f + r) return true;
+        }
+        return false;
+    };
+    std::vector<GpuInstance> group;
+    std::vector<glm::vec4> balls;
+    std::vector<uint32_t> near_;
+    for (size_t from = 0, to; from < m_sorted.size(); from = to) { // one mesh after the other
+        const uint32_t id = s.meshes[m_sorted[from].second].prim;
+        const Prim p = prim(id);
+        group.clear();
+        balls.clear();
+        uint32_t casters = 0; // they come first
+        for (to = from; to < m_sorted.size() && s.meshes[m_sorted[to].second].prim == id; ++to) {
+            const MeshInstance& m = s.meshes[m_sorted[to].second];
+            glm::vec4 tint = m.tint;
+            if (!(m.flags & (MeshRecolor | MeshGround | MeshAbyss)) && p.texture == 0) tint = m.tint.a > 0 ? glm::vec4(glm::vec3(p.color) * glm::mix(glm::vec3(1), glm::vec3(m.tint), m.tint.a), 1) : glm::vec4(glm::vec3(p.color), 1);
+            group.push_back({m.model, tint, glm::vec4(m.glow + (m.flags & MeshGround ? glm::vec3(0) : p.emissive), 0), {p.texture, m.firstJoint, m.flags, std::bit_cast<uint32_t>(m.param)}});
+            float size = std::sqrt(std::max({glm::dot(m.model[0], m.model[0]), glm::dot(m.model[1], m.model[1]), glm::dot(m.model[2], m.model[2])}));
+            balls.push_back({glm::vec3(m.model * glm::vec4(glm::vec3(p.ball), 1)), p.ball.w * size + (m.flags & MeshFoliage ? 1.5f : 0.f)}); // plants bend
+            casters += m.shadow;
+        }
+        for (size_t k = 0; k < group.size(); ++k) {
+            glm::vec3 at(balls[k]);
+            if (!view.sees(at, balls[k].w)) continue;
+            const uint32_t flags = group[k].misc.z;
+            int kind = flags & MeshFoliage ? PlantsKind : flags & MeshGround ? TheGround : flags & ~uint32_t(MeshProp) ? Any : flags && inTheWay(at, balls[k].w) ? Cut : Scenery;
+            if (seen.empty() || seen.back().prim != id || seen.back().kind != kind) seen.push_back({id, uint32_t(gpu.size()), 0, kind});
+            ++seen.back().count;
+            gpu.push_back(group[k]);
+        }
+        auto first = uint32_t(gpu.size());
+        for (size_t k = 0; k < casters && m_opt.shadowSize > 0; ++k) {
+            glm::vec3 at(balls[k]);
+            float r = balls[k].w;
+            if (moon.sees(at, r) && view.sees(at, at + fall * std::max(0.f, at.y - kLowest), r * 1.5f)) gpu.push_back(group[k]);
+        }
+        if (uint32_t count = uint32_t(gpu.size()) - first) moonlit.push_back({id, first, count});
+        for (size_t i = 0; casters && i < size_t(lv.shadowed); ++i) {
+            const PointLight& l = lv.chosen[i];
+            near_.clear(); // to this light
+            for (uint32_t k = 0; k < casters; ++k) {
+                float d = glm::length(glm::vec3(group[k].model[3]) - l.pos);
+                if (d < l.radius + 2.5f && d > 0.8f && glm::length(glm::vec3(balls[k]) - l.pos) < l.radius * 1.5f + balls[k].w) near_.push_back(k);
+            }
+            for (size_t f = 0; !near_.empty() && f < 4; ++f) {
+                auto first = uint32_t(gpu.size());
+                for (uint32_t k : near_)
+                    if (faceSides[i][f].sees(glm::vec3(balls[k]), balls[k].w)) gpu.push_back(group[k]);
+                if (uint32_t count = uint32_t(gpu.size()) - first) spellLit[i][f].push_back({id, first, count});
+            }
         }
     }
     m_times.lights = int(lv.chosen.size());
@@ -668,15 +810,20 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     f.timed = true;
 
     vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &f.set, 0, nullptr);
-    auto drawMeshes = [&](const std::vector<Batch>& list, bool shadow, bool plants = false) {
+    auto drawMeshes = [&](const std::vector<Batch>& list, const VkPipeline* pipes = nullptr) { // pipes: one for each kind
         VkDeviceSize zero = 0;
-        vkCmdBindVertexBuffers(c, 0, 1, &m_vertexBuffer.handle, &zero);
-        vkCmdBindIndexBuffer(c, m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
+        VkBuffer bound = VK_NULL_HANDLE;
+        int kind = -1;
         for (const Batch& b : list) {
-            if (b.plants != plants) continue;
-            uint32_t n = shadow ? b.shadowCount : b.count;
-            const Prim& p = m_prims[b.prim];
-            if (n) vkCmdDrawIndexed(c, p.indexCount, n, p.firstIndex, p.vertexOffset, b.first);
+            if (pipes && b.kind != kind) vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[kind = b.kind]);
+            const bool ofMap = b.prim >= m_prims.size();
+            if (VkBuffer v = ofMap ? f.map->vertices.handle : m_vertexBuffer.handle; v != bound) {
+                vkCmdBindVertexBuffers(c, 0, 1, &v, &zero);
+                vkCmdBindIndexBuffer(c, ofMap ? f.map->indices.handle : m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
+                bound = v;
+            }
+            const Prim p = prim(b.prim);
+            vkCmdDrawIndexed(c, p.indexCount, b.count, p.firstIndex, p.vertexOffset, b.first);
         }
     };
 
@@ -693,7 +840,7 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
         if (m_opt.shadowSize > 0) {
             setViewport(c, m_shadow.extent);
             vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipe);
-            drawMeshes(batches, true);
+            drawMeshes(moonlit);
         }
         vkCmdEndRendering(c);
     }
@@ -713,17 +860,13 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
         vkCmdBeginRendering(c, &ri);
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pointShadowPipe);
         for (int i = 0; i < lv.shadowed; ++i) {
-            const PointLight& l = lv.chosen[size_t(i)];
-            glm::mat4 face = glm::perspective(glm::radians(90.f), 1.f, 0.2f, l.radius); // same numbers as spellShadow() in mesh.frag
-            static const glm::vec3 dirs[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
             for (int k = 0; k < 4; ++k) {
                 VkViewport vp{float(k) * kLightShadowTile, float(i) * kLightShadowTile, float(kLightShadowTile), float(kLightShadowTile), 0, 1};
                 VkRect2D sc{{k * int32_t(kLightShadowTile), i * int32_t(kLightShadowTile)}, {kLightShadowTile, kLightShadowTile}};
                 vkCmdSetViewport(c, 0, 1, &vp);
                 vkCmdSetScissor(c, 0, 1, &sc);
-                glm::mat4 m = face * glm::lookAt(l.pos, l.pos + dirs[k], {0, 1, 0});
-                vkCmdPushConstants(c, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof m, &m);
-                drawMeshes(lightBatches[size_t(i)], true);
+                vkCmdPushConstants(c, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(glm::mat4), &faces[size_t(i)][size_t(k)]);
+                drawMeshes(spellLit[size_t(i)][size_t(k)]);
             }
         }
         vkCmdEndRendering(c);
@@ -759,10 +902,7 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
         ri.pDepthAttachment = &dep;
         vkCmdBeginRendering(c, &ri);
         setViewport(c, m_size);
-        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshPipe);
-        drawMeshes(batches, false);
-        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_plantPipe); // sorted from north to south when they were made, the camera never turns
-        drawMeshes(batches, false, true);
+        drawMeshes(seen, m_meshPipes);
         vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, m_skyPipe); // drawn at the far plane, behind everything
         vkCmdDraw(c, 3, 1, 0, 0);
         vkCmdEndRendering(c);
@@ -864,7 +1004,7 @@ void Renderer::updateUiTextures(ImDrawData* ui) {
                 UiTexture old = it->second;
                 m_uiTextures.erase(it);
                 m_dev.later([this, old]() mutable {
-                    vkFreeDescriptorSets(m_dev.device, m_pool, 1, &old.set);
+                    freeSet(old.set);
                     m_dev.destroy(old.image);
                 });
             }

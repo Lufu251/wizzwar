@@ -70,6 +70,7 @@ struct Arena {
     vec2 cameraHalf{20, 20}; // the camera stays within this
     int minPlayers = 1, maxPlayers = kMaxPlayers; // the rotation prefers maps that fit
     MapSize size = MapSize::Duel;
+    u64 checksum = 0; // of the text it was read from, see mapChecksum()
 
     vec2 safeCenter(float safeRadiusNow, int round) const;
     bool inWater(vec2 p) const;

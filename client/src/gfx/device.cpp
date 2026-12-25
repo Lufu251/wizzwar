@@ -1,5 +1,6 @@
 #include "device.hpp"
 #include "log.hpp"
+#include <tuple>
 #include <SDL3/SDL_vulkan.h>
 #include <VkBootstrap.h>
 #include <cstring>
@@ -24,9 +25,21 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL onMessage(VkDebugUtilsMessageSeverityFlagB
 
 void transition(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to, VkImageAspectFlags aspect) {
     VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    b.srcStageMask = b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-    b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    // Who uses an image in this layout. Only they have to wait, the rest of the graphics card goes on
+    auto use = [](VkImageLayout l) -> std::pair<VkPipelineStageFlags2, VkAccessFlags2> {
+        constexpr VkPipelineStageFlags2 depthTests = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+        constexpr VkPipelineStageFlags2 output = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT; // where depth is resolved, too
+        switch (l) {
+        case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: return {output, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+        case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL: return {depthTests | output, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
+        case VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL: return {depthTests | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return {VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
+        default: return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
+        }
+    };
+    std::tie(b.srcStageMask, b.srcAccessMask) = use(from == VK_IMAGE_LAYOUT_UNDEFINED ? to : from);
+    std::tie(b.dstStageMask, b.dstAccessMask) = use(to);
+    if (from == VK_IMAGE_LAYOUT_UNDEFINED) b.srcStageMask |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT; // the frame before may still be reading it
     b.oldLayout = from;
     b.newLayout = to;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -77,7 +90,10 @@ Device::Device(SDL_Window* window, VkExtent2D headlessSize, bool vsync, bool val
     volkLoadDevice(device);
     m_queue = dev->get_queue(vkb::QueueType::graphics).value();
     m_family = dev->get_queue_index(vkb::QueueType::graphics).value();
-    logInfo("graphics: {}", props.deviceName);
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 more{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver, {}};
+    vkGetPhysicalDeviceProperties2(gpu, &more);
+    logInfo("graphics: {}, driver {} {}", props.deviceName, driver.driverName, driver.driverInfo);
 
     VmaVulkanFunctions fn{};
     fn.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
@@ -148,6 +164,7 @@ void Device::createSwapchain(VkExtent2D size) {
     if (!sc) throw std::runtime_error("Cannot create the swapchain: " + sc.error().message());
     destroySwapchain();
     m_swapchain = sc->swapchain;
+    ++swapchains;
     m_format = sc->image_format;
     m_extent = sc->extent;
     m_targets = sc->get_images().value();
@@ -244,7 +261,8 @@ void Device::immediate(const std::function<void(VkCommandBuffer)>& f) {
     vkDestroyCommandPool(device, pool, nullptr);
 }
 
-void Device::uploadBuffer(Buffer& dst, const void* data, VkDeviceSize size) {
+Buffer Device::createFilled(const void* data, VkDeviceSize size, VkBufferUsageFlags usage) {
+    Buffer dst = createBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
     Buffer staging = createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
     std::memcpy(staging.mapped, data, size);
     immediate([&](VkCommandBuffer c) {
@@ -252,6 +270,7 @@ void Device::uploadBuffer(Buffer& dst, const void* data, VkDeviceSize size) {
         vkCmdCopyBuffer(c, staging.handle, dst.handle, 1, &r);
     });
     destroy(staging);
+    return dst;
 }
 
 Image Device::createTexture(const unsigned char* rgba, uint32_t w, uint32_t h, bool srgb) {
@@ -280,7 +299,19 @@ bool Device::beginFrame(VkExtent2D windowSize) {
         if (windowSize.width == 0 || windowSize.height == 0) return false;
         if (m_dirty || windowSize.width != m_extent.width || windowSize.height != m_extent.height) {
             waitIdle();
-            createSwapchain(windowSize);
+            using Clock = std::chrono::steady_clock;
+            try {
+                createSwapchain(windowSize);
+                m_failingSince = {};
+            } catch (const std::exception& e) { // can happen for a moment, e.g. while the window or the screen changes: skip the frame and try again
+                if (m_failingSince == Clock::time_point{}) {
+                    m_failingSince = Clock::now();
+                    logInfo("{}, trying again", e.what());
+                } else if (Clock::now() - m_failingSince > std::chrono::seconds(5)) throw;
+                destroySwapchain(); // the old one cannot be used any more, not even after a failure
+                m_dirty = true;
+                return false;
+            }
         }
         VkResult r = vkAcquireNextImageKHR(device, m_swapchain, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &m_image);
         if (r == VK_ERROR_OUT_OF_DATE_KHR) {

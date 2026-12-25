@@ -125,6 +125,9 @@
     "meteorRumble":{ "volume": 0.45, "vary": 0 },
     "meteorHit":   { "volume": 0.80, "vary": 0.12 },
     "nova":        { "volume": 1.00, "vary": 0.03 },
+    "fall":        { "volume": 0.45, "vary": 0.05 },   // into a chasm
+    "splash":      { "volume": 0.65, "vary": 0.06 },   // into deep water
+    "lavaBurst":   { "volume": 0.40, "vary": 0.05 },   // into lava
     "duckRecover": 1.1             // seconds until background sound is back
   },
 

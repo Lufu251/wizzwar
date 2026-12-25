@@ -5,7 +5,35 @@
 
 namespace wz {
 
-Gallery::Gallery(const GameData& gd, const Arena& arena, Scene& scene) : m_scene(scene), m_match(gd, arena, Mode::Sandbox, {}, {{0, 0}}, 1) {
+// Nobody has to wait or walk for long, so that all eight are on the screen most of the time
+static GameData fightRules(GameData gd) {
+    gd.tdm.respawnDelay = 1;
+    gd.countdown = 0;
+    return gd;
+}
+static std::vector<Match::Entrant> entrants(bool fight) {
+    std::vector<Match::Entrant> v;
+    for (u8 i = 0; i < (fight ? kMaxPlayers : 1); ++i) v.push_back({i, u8(i % 2)});
+    return v;
+}
+
+Gallery::Gallery(const GameData& gd, const Arena& arena, Scene& scene, u32 fight)
+    : m_scene(scene), m_match(fight ? fightRules(gd) : gd, arena, fight ? Mode::TeamDeathmatch : Mode::Sandbox, {10000, 100000, 0, 0}, entrants(fight), fight ? fight : 1) {
+    if (fight) {
+        for (float r = 0; r < arena.extent() && m_ring == vec2(0) && (r > 0 || arena.blocked({0, 0}, 1.2f)); r += 1) // the free place closest to the middle
+            for (int i = 0; i < 24 && m_ring == vec2(0); ++i)
+                if (vec2 p = dirFromAngle(2 * kPi * float(i) / 24) * r; !arena.blocked(p, 1.2f)) m_ring = p;
+        for (u8 i = 0; i < kMaxPlayers; ++i) {
+            m_bots.emplace_back(fight * 100 + i);
+            RosterEntry& e = m_fighters.emplace_back();
+            e.slot = i;
+            e.team = u8(i % 2);
+            m_down[i] = true; // to be placed in the ring
+        }
+        m_match.tick();
+        m_now = m_before = makeSnapshot(m_match, 0);
+        return;
+    }
     for (int i = 0; i < 3; ++i) spell.add(Element::Fire);
     m_match.tick();
     m_now = m_before = makeSnapshot(m_match, 0);
@@ -49,9 +77,37 @@ void Gallery::restart() {
         a.sustained = {};
     }
     if (mirror) w.structures.push_back({60000, 0, StructureKind::Barrier, {}, {from + vec2(4, 0), kPi / 4, {m_match.gd.barrier.halfLength, m_match.gd.barrier.halfThickness}}, m_match.gd.barrier.health, 20});
+    for (int i = 0; i < walls; ++i) {
+        float a = 2 * kPi * float(i) / float(walls);
+        w.structures.push_back({u16(60001 + i), 0, StructureKind::SolidWall, {}, {from + vec2(distance, 0) + dirFromAngle(a) * 4.5f, a + kPi / 2, {m_match.gd.barrier.halfLength, m_match.gd.barrier.halfThickness}}, 1e6f, 60});
+        w.structures.back().spell.add(Element::Earth);
+    }
     bool projectile = forwardForm(spell) == Form::Projectile;
     float charge = spell.has(Element::Earth) ? m_match.gd.rock.chargeTime : m_match.gd.shards.chargeTime;
     m_hold = cast != Forward ? 0.05f : projectile ? std::max(0.04f, strength * (charge + 0.12f)) : std::max(0.1f, strength * 3.f);
+}
+
+void Gallery::stepFight() {
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        Actor& a = m_match.world.actors[i];
+        if (m_down[i] && a.core.alive) // back again: into the ring instead of the long way from the start
+            for (int k = 0; k < 16; ++k)
+                if (vec2 p = m_ring + dirFromAngle(kPi / 4 * float(i) + 0.4f * float(k)) * (8.f - 0.4f * float(k)); !m_match.arena.blocked(p, 0.8f)) {
+                    a.core.pos = p;
+                    a.history.fill(p);
+                    break;
+                }
+        m_down[i] = !a.core.alive;
+        vec2 enemy = m_ring;
+        float best = 1e9f;
+        for (const Actor& o : m_match.world.actors)
+            if (float d = glm::length(o.core.pos - a.core.pos); o.used && o.core.alive && o.team != a.team && d < best) best = d, enemy = o.core.pos;
+        InputCmd in = m_bots[i].next(a.core.pos, m_ring, enemy);
+        in.seq = m_seq + 1;
+        in.viewTick = m_match.world.tick;
+        m_match.applyInput(i, in);
+    }
+    ++m_seq;
 }
 
 void Gallery::push(vec2 from, vec2 speed) {
@@ -65,19 +121,22 @@ void Gallery::push(vec2 from, vec2 speed) {
     }
 }
 void Gallery::step() {
-    InputCmd in;
-    in.seq = ++m_seq;
-    in.viewTick = m_match.world.tick;
-    in.aim = m_match.world.actors[0].core.pos + vec2(cast == MagickCast ? distance : 12.f, 0);
     constexpr float kStart = 0.45f; // time to look at the queued elements
-    if (running && !m_pressed && !spell.empty()) {
-        m_match.world.actors[0].core.queue = spell; // already combined, so not typed again
-        m_pressed = true;
-    } else if (running && m_time > kStart && m_time < kStart + m_hold) {
-        in.buttons = cast == Forward ? BtnCast : m_released ? 0 : cast == AreaCast ? BtnArea : cast == SelfCast ? BtnSelf : BtnMagick;
-        m_released = true;
+    if (!m_bots.empty()) stepFight();
+    else {
+        InputCmd in;
+        in.seq = ++m_seq;
+        in.viewTick = m_match.world.tick;
+        in.aim = m_match.world.actors[0].core.pos + vec2(cast == MagickCast ? distance : 12.f, 0);
+        if (running && !m_pressed && !spell.empty()) {
+            m_match.world.actors[0].core.queue = spell; // already combined, so not typed again
+            m_pressed = true;
+        } else if (running && m_time > kStart && m_time < kStart + m_hold) {
+            in.buttons = cast == Forward ? BtnCast : m_released ? 0 : cast == AreaCast ? BtnArea : cast == SelfCast ? BtnSelf : BtnMagick;
+            m_released = true;
+        }
+        m_match.applyInput(0, in);
     }
-    m_match.applyInput(0, in);
     m_match.tick();
     m_time += kDt;
     m_before = std::move(m_now);
@@ -145,7 +204,9 @@ WorldView Gallery::view() const {
 void Gallery::draw(float dt, float shakeScale) {
     SceneContext c;
     c.slot = 0;
-    m_scene.previewLook = look;
+    c.mode = m_match.mode;
+    c.roster = &m_fighters;
+    m_scene.previewLook = m_bots.empty() ? look : -1;
     m_scene.mapPicture = empty;
     m_scene.build(view(), c, paused ? 0.f : dt * speed, shakeScale, freeCamera ? &m_camera : nullptr);
     m_scene.previewLook = -1;

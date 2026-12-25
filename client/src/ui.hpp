@@ -27,6 +27,8 @@ public:
 
     void menus();                                  // everything outside of a match
     void hud(const WorldView& v, const Input& in, float dt);
+    void mapLoading(bool title);                   // instead of the scene, while its map is being made
+    const Arena* nextMap();                        // that will probably be played next: null if unknown, or if the server has another version of it
     void pauseMenu();
     void lostConnection();                         // over the frozen match, while the session tries to come back
     void onEvent(const GameEvent& e, const Session& s);
@@ -45,6 +47,7 @@ public:
     bool quit = false, graphicsChanged = false, settingsChanged = false; // read and reset by the app
     int rebinding = -1; // action waiting for a key
     std::string password;
+    std::optional<Settings::Preset> advice; // this preset would run better here. Reset when the player has decided
 
 private:
     std::filesystem::path m_mapDir, m_pictureDir;
@@ -91,6 +94,8 @@ private:
 public:
     FrameTimes times; // for the overlay
     float cpuGame = 0, cpuScene = 0;
+    std::array<float, 240> frameTimes{}; // the last ones, in milliseconds
+    size_t frames = 0;
 private:
     ImU32 nameColor(u8 slot, float alpha = 1) const;
 

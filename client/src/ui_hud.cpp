@@ -164,6 +164,7 @@ void Ui::connectionNews() {
 }
 
 void Ui::overhead(ImDrawList* d, const WorldView& v) {
+    if (!m_scene.ready()) return;
     for (const ActorState& a : v.actors) {
         if (!(a.status & StAlive)) continue;
         bool visible, me = a.id == m_session.slot, dummy = a.status & StDummy;
@@ -547,6 +548,11 @@ void Ui::debugOverlay(ImDrawList* d) {
     NetStats s = m_session.stats();
     std::string lag = m_settings.simulateLag ? std::format("simulated: {} ms, {} ms jitter, {:.0f}% loss", m_settings.simLatency, m_settings.simJitter, m_settings.simLoss * 100) : "no simulated lag";
     std::vector<std::string> t = {std::format("{:.0f} fps", m_fps), std::format("ping {} ms, packet loss {:.1f}%", s.ping, s.loss * 100), std::format("{} inputs in flight, last correction {:.3f}", s.pending, s.correction), lag};
+    if (frames >= frameTimes.size()) {
+        auto x = frameTimes;
+        std::sort(x.begin(), x.end());
+        t.push_back(std::format("frame  p95 {:.1f}  p99 {:.1f}  longest {:.1f} ms", x[x.size() * 95 / 100], x[x.size() * 99 / 100], x.back()));
+    }
     t.push_back(std::format("CPU  game {:.2f}  scene {:.2f}  recording {:.2f} ms", cpuGame, cpuScene, times.cpuRecord));
     t.push_back(std::format("GPU  total {:.2f} ms", times.gpuTotal));
     for (int i = 0; i < kPassCount; ++i) t.push_back(std::format("       {:.2f}  {}", times.gpu[size_t(i)], passName(Pass(i))));

@@ -58,9 +58,9 @@ std::optional<RejoinFile::Found> RejoinFile::find() {
         Found r;
         r.place.host = j.at("address").get<std::string>();
         r.place.name = j.at("name").get<std::string>();
-        r.place.port = j.at("port").get<u16>();
+        r.place.port = u16(std::clamp(wholeNumber(j.at("port")), 0, 65535));
         r.place.password = j.at("password").get<bool>();
-        r.place.seconds = std::clamp(j.at("seconds").get<int>(), 0, kMaxReconnectSeconds);
+        r.place.seconds = std::clamp(wholeNumber(j.at("seconds")), 0, kMaxReconnectSeconds);
         r.place.token.v = {j.at("token").at(0).get<u64>(), j.at("token").at(1).get<u64>()};
         r.secondsLeft = r.place.seconds + 3 - age; // the server needs at least 3 seconds to notice the loss
         if (age >= 0 && r.secondsLeft > 0 && r.place.token) return r;
