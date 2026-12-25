@@ -5,7 +5,9 @@ You need a graphics card and driver with Vulkan 1.3.
 HOW TO PLAY
 1. One of you hosts: start wizzwar_server and open UDP port 27500 in the router.
 2. Everyone else starts wizzwar, chooses Play and enters the host's address.
-To try it alone, start both on your own computer and join 127.0.0.1.
+To play alone, start wizzwar and choose Training. That needs no server.
+Lost the connection? The game brings you back by itself. After a crash, start it
+again and choose Return to match.
 Everybody needs the same version of the game.
 
 CONTROLS (can be changed under Settings > Controls)

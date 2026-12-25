@@ -88,7 +88,7 @@ Everyone votes in the lobby for the next map and mode.
 | 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
 | 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. [More about it](docs/capture-mode.md) |
 
-Alone on a server? Then you get a sandbox with training dummies to blow up.
+Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies that stand, walk or raise barriers, and no cooldowns if you like. It needs no server and no network.
 
 ## Start playing
 
@@ -96,7 +96,9 @@ Alone on a server? Then you get a sandbox with training dummies to blow up.
 2. **One of you hosts:** start `wizzwar_server` and open UDP port 27500. [How to host](docs/hosting.md)
 3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address.
 
-To try it alone, start both on your own computer and join `127.0.0.1`. Everybody needs the same version of the game.
+**To play alone**, start `wizzwar` and choose **Training**. No server needed.
+
+Everybody needs the same version of the game. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
 
 ## Controls
 

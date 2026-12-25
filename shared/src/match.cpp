@@ -17,23 +17,61 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     roundsToWin = lim.roundsToWin > 0 ? lim.roundsToWin : gd.lws.roundsToWin;
     world.teams = isTeamMode(mode);
     for (auto [slot, team] : players) world.addActor(team, false, slot);
-    if (mode == Mode::Sandbox)
-        for (int i = 0; i < std::min(gd.sandbox.dummies, int(arena.dummySpawns.size())); ++i) {
-            u8 id = world.addActor(1, true);
-            if (id != kNoActor) world.spawn(id, arena.dummySpawns[size_t(i)]);
-        }
+    if (mode == Mode::Sandbox) {
+        findDummyPlaces();
+        TrainingOptions o;
+        o.dummies = std::min(gd.sandbox.dummies, int(arena.dummySpawns.size()));
+        setTraining(o);
+    }
     startRound();
 }
 
+// Those of the map first. The rest are the free places closest to the player's start, away from each other and from any edge.
+void Match::findDummyPlaces() {
+    m_dummyPlaces = arena.dummySpawns;
+    if (m_dummyPlaces.size() > kMaxDummies) m_dummyPlaces.resize(kMaxDummies);
+    const vec2 start = arena.sandboxSpawns[0].pos;
+    for (float apart : {3.f, 1.6f}) // closer together where there is little room
+        for (float r = 5; r < 2 * arena.extent(); r += 1)
+            for (int i = 0; i < 24 && m_dummyPlaces.size() < kMaxDummies; ++i) {
+                vec2 p = start + dirFromAngle(2 * kPi * float(i) / 24) * r;
+                if (arena.blocked(p, 1.2f) || arena.inWater(p) || !arena.lineOfSight(start, p)) continue;
+                if (std::any_of(m_dummyPlaces.begin(), m_dummyPlaces.end(), [&](const Spawn& s) { return glm::length(s.pos - p) < apart; })) continue;
+                m_dummyPlaces.push_back({p, angleOf(start - p)});
+            }
+}
+
+void Match::setTraining(const TrainingOptions& o) {
+    for (u8 i = 0; i < kMaxDummies; ++i) {
+        u8 id = u8(kMaxPlayers + i);
+        bool want = i < o.dummies && i < m_dummyPlaces.size();
+        if (want && !world.actors[id].used && world.addActor(1, true, id) != kNoActor) respawn(id);
+        else if (!want && world.actors[id].used) world.removeActor(id);
+    }
+    world.dummyMode = o.mode;
+    world.setCooldowns(o.cooldowns);
+}
+
+void Match::resetTraining() {
+    for (u8 i = 0; i < kMaxActors; ++i) {
+        if (!world.actors[i].used) continue;
+        if (world.actors[i].dummy || !world.actors[i].core.alive) respawn(i);
+        else world.refresh(i);
+    }
+}
+
 int Match::playerCount() const {
-    return int(std::count_if(world.actors.begin(), world.actors.end(), [](const Actor& a) { return a.used && !a.dummy; }));
+    return int(std::count_if(world.actors.begin(), world.actors.end(), [](const Actor& a) { return a.used && !a.dummy && !a.left; }));
 }
 int Match::playersOnTeam(int team) const {
-    return int(std::count_if(world.actors.begin(), world.actors.end(), [&](const Actor& a) { return a.used && !a.dummy && a.team == team; }));
+    return int(std::count_if(world.actors.begin(), world.actors.end(), [&](const Actor& a) { return a.used && !a.dummy && !a.left && a.team == team; })) +
+           int(std::count_if(m_reserved.begin(), m_reserved.end(), [&](const Reserved& r) { return r.on && r.team == team; }));
 }
 
 void Match::startRound() {
     world.clearSpells();
+    for (u8 i = 0; i < kMaxPlayers; ++i)
+        if (world.actors[i].left) world.removeActor(i);
     phase = Phase::Countdown;
     timer = mode == Mode::Sandbox ? 0 : gd.countdown;
     world.friendlyPhase = true;
@@ -58,13 +96,38 @@ void Match::startRound() {
 
 void Match::addPlayer(u8 slot, u8 team) {
     stats[slot] = {};
+    enter(slot, team);
+}
+
+// Nobody gets into a running match quicker than those who wait for their respawn, or leaving would be a way around it.
+// In Last Wizard Standing everyone waits for the next round.
+void Match::enter(u8 slot, u8 team) {
+    m_reserved[slot] = {};
+    world.removeActor(slot); // a body may still lie there
     if (world.addActor(team, false, slot) == kNoActor) return;
-    // Round-based games: wait for the next round. Otherwise join right away.
-    if (mode != Mode::LastWizardStanding || phase == Phase::Countdown) respawn(slot);
+    if (phase == Phase::Countdown || mode == Mode::Sandbox) respawn(slot);
+    else world.actors[slot].core.pos = pickSpawn(slot).pos; // what the camera shows until then
+}
+
+// Whoever was just hit by an enemy cannot escape by leaving: that is a kill. It counts at once, while the team is still known.
+void Match::takeOff(u8 slot) {
+    if (phase == Phase::Playing && world.leave(slot)) scoreDeaths();
+    else world.removeActor(slot);
+}
+
+void Match::leaveField(u8 slot) {
+    if (!world.actors[slot].used || world.actors[slot].left) return;
+    m_reserved[slot] = {true, world.actors[slot].team};
+    takeOff(slot);
+}
+
+void Match::returnPlayer(u8 slot) {
+    if (m_reserved[slot].on) enter(slot, m_reserved[slot].team);
 }
 
 void Match::removePlayer(u8 slot) {
-    world.removeActor(slot);
+    if (!world.actors[slot].left) takeOff(slot);
+    m_reserved[slot] = {};
     stats[slot] = {};
 }
 
@@ -96,7 +159,7 @@ Spawn Match::pickSpawn(u8 id) {
 }
 
 void Match::respawn(u8 id) {
-    if (world.actors[id].dummy) world.spawn(id, arena.dummySpawns[size_t(id - kMaxPlayers) % arena.dummySpawns.size()]);
+    if (world.actors[id].dummy) world.spawn(id, m_dummyPlaces[size_t(id - kMaxPlayers)]);
     else world.spawn(id, pickSpawn(id));
 }
 
@@ -174,7 +237,7 @@ void Match::endMatch() {
     } else {
         int best = 0;
         for (u8 i = 0; i < kMaxPlayers; ++i)
-            if (world.actors[i].used && stats[i].score > best) {
+            if (((world.actors[i].used && !world.actors[i].left) || isReserved(i)) && stats[i].score > best) {
                 best = stats[i].score;
                 winner = i;
             }
@@ -194,11 +257,16 @@ void Match::tick() {
         return;
     }
     bool emptySide = isTeamMode(mode) && (playersOnTeam(0) == 0 || playersOnTeam(1) == 0);
-    bool tooFew = mode == Mode::LastWizardStanding && playerCount() < 2;
+    bool tooFew = mode == Mode::LastWizardStanding && playerCount() + reservedCount() < 2;
+    bool waiting = mode == Mode::LastWizardStanding && playerCount() < 2; // nobody wins rounds alone while the others may still come back
     if ((emptySide || tooFew) && phase != Phase::MatchEnd) endMatch();
 
     switch (phase) {
     case Phase::Countdown:
+        if (waiting) {
+            timer = gd.countdown;
+            break;
+        }
         if ((timer -= kDt) <= 0) {
             phase = Phase::Playing;
             world.friendlyPhase = false;
@@ -212,7 +280,7 @@ void Match::tick() {
         if (mode != Mode::LastWizardStanding) {
             for (u8 i = 0; i < kMaxActors; ++i) {
                 const Actor& a = world.actors[i];
-                if (!a.used || a.core.alive) continue;
+                if (!a.used || a.left || a.core.alive) continue;
                 float delay = a.dummy ? gd.sandbox.dummyRespawnDelay : respawnDelay();
                 if (a.deadTime >= delay) respawn(i);
             }
@@ -249,9 +317,9 @@ void Match::tick() {
     }
 
     case Phase::RoundEnd:
-        if ((timer -= kDt) <= 0) {
+        if ((timer = std::max(0.f, timer - kDt)) <= 0) {
             if (winner != kNoActor && stats[winner].score >= roundsToWin) endMatch();
-            else {
+            else if (!waiting) {
                 ++round;
                 startRound();
             }

@@ -10,9 +10,9 @@ ImU32 toU32(glm::vec3 c, float a) {
     return ImGui::ColorConvertFloat4ToU32({c.r, c.g, c.b, a});
 }
 
-Ui::Ui(Settings& settings, Session& session, Scene& scene, Audio& audio, const std::filesystem::path& assetDir)
+Ui::Ui(Settings& settings, Session& session, Training& training, RejoinFile& rejoin, Scene& scene, Audio& audio, const std::filesystem::path& assetDir)
     : m_mapDir(assetDir.parent_path() / "data/maps"), m_pictureDir(assetDir / "maps"),
-      m_settings(settings), m_session(session), m_scene(scene), m_audio(audio) {
+      m_settings(settings), m_session(session), m_training(training), m_rejoin(rejoin), m_scene(scene), m_audio(audio) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;

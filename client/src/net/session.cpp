@@ -1,6 +1,7 @@
 #include "session.hpp"
 #include "log.hpp"
 #include "json_util.hpp"
+#include <thread>
 
 namespace wz {
 
@@ -16,15 +17,38 @@ template <class M> void Session::send(const M& m, u8 channel, bool reliable) {
     if (enet_peer_send(m_peer, channel, p) < 0) enet_packet_destroy(p);
 }
 
-void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag) {
+void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local) {
     disconnect();
     error.clear();
+    wrongPassword = false;
     m_name = name;
     m_password = password;
+    m_local = local;
+    m_simulateLag = simulateLag;
+    m_address = host;
+    m_port = port;
+    m_resolved = {};
     state = State::Connecting;
-    m_connectStart = m_now;
-    // Looking up a host name can block for seconds, so do it in the background.
-    m_resolving = std::async(std::launch::async, [host, port, simulateLag, lagSettings = lag]() -> Resolved {
+    startConnection();
+}
+
+void Session::comeBack(const Place& p, const std::string& password, double secondsLeft) {
+    connect(p.host, p.port, p.name, password, false);
+    if (state != State::Connecting) return;
+    place = p;
+    state = State::Lost;
+    m_deadline = m_now + secondsLeft;
+}
+
+void Session::startConnection() {
+    m_connectStart = -1; // the clock starts with the next update
+    ENetAddress addr{};
+    if (!m_simulateLag && (m_resolved.port || enet_address_set_host_ip(&addr, m_address.c_str()) == 0)) {
+        if (!m_resolved.port) m_resolved.host = addr.host, m_resolved.port = m_port;
+        return openConnection(m_resolved);
+    }
+    // Looking up a host name can block for seconds, so do it in the background. Not with std::async: nobody should have to wait for it when giving up
+    std::packaged_task<Resolved()> task([host = m_address, port = m_port, simulateLag = m_simulateLag, lagSettings = lag]() -> Resolved {
         Resolved r;
         try {
             if (simulateLag) {
@@ -40,22 +64,56 @@ void Session::connect(const std::string& host, u16 port, const std::string& name
         }
         return r;
     });
+    m_resolving = task.get_future();
+    std::thread(std::move(task)).detach();
 }
 
 void Session::openConnection(const ENetAddress& addr) {
-    m_host = enet_host_create(nullptr, 1, kChannels, 0, 0);
+    ENetAddress here{};
+    enet_address_set_host_ip(&here, "127.0.0.1");
+    m_host = enet_host_create(m_local ? &here : nullptr, 1, kChannels, 0, 0); // training stays within this computer
     if (!m_host) return fail("Cannot open a network socket.");
     m_host->maximumPacketSize = 2 * 1024 * 1024;
     m_peer = enet_host_connect(m_host, &addr, kChannels, kProtocolVersion);
     if (!m_peer) return fail("Cannot start the connection.");
-    enet_peer_timeout(m_peer, 32, 3000, 8000);
+    if (m_local) enet_peer_timeout(m_peer, 0, kLocalTimeout, kLocalTimeout);
+    else enet_peer_timeout(m_peer, 32, 3000, 8000);
 }
 
-void Session::close() {
+void Session::hangUp() {
     if (m_host) enet_host_destroy(m_host);
     m_host = nullptr;
     m_peer = nullptr;
     m_proxy.reset();
+    m_resolving = {};
+    m_welcome = false;
+}
+
+// The connection is gone. The match stays on the screen, but nothing in it goes on.
+void Session::lose() {
+    hangUp();
+    if (state != State::Lost) {
+        logInfo("lost the connection, trying to come back");
+        state = State::Lost;
+        // The server needs at least 3 seconds to notice, and only then the time starts to run
+        m_deadline = std::max(m_heardAt + 3 + place.seconds, m_now + 3);
+        while (m_snaps.size() > 1) m_snaps.pop_front();
+        if (!m_snaps.empty()) {
+            for (ActorState& a : m_snaps.back().actors) a.cast = CastState::None;
+            m_snaps.back().projectiles.clear();
+        }
+        self.cast = CastState::None;
+        m_events.clear();
+        ghosts.clear();
+        ghostWalls.clear();
+    }
+    m_tryAt = m_now + 1;
+}
+
+void Session::close() {
+    hangUp();
+    place = {};
+    everyone.clear();
     state = State::Offline;
     arena.reset();
     m_snaps.clear();
@@ -80,12 +138,10 @@ void Session::fail(const std::string& why) {
 }
 
 void Session::disconnect() {
-    if (m_resolving.valid()) m_resolving.wait();
-    m_resolving = {};
     if (m_peer && state != State::Offline) {
-        enet_peer_disconnect(m_peer, 0);
+        enet_peer_disconnect(m_peer, kGoodbye);
         ENetEvent ev;
-        for (int i = 0; i < 10; ++i) { // up to 100 ms for the goodbye
+        for (int i = 0; i < 30; ++i) { // up to 300 ms for the goodbye: without it the place would stay reserved
             int r = enet_host_service(m_host, &ev, 10);
             if (r > 0 && ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
             if (r > 0 && ev.type == ENET_EVENT_TYPE_DISCONNECT) break;
@@ -99,11 +155,18 @@ void Session::update(double now) {
     m_now = now;
     m_smooth *= float(std::exp(-dt * 12));
     if (state == State::Offline) return;
+    if (state == State::Lost && !m_host && !m_resolving.valid()) {
+        if (now >= m_deadline) return fail("The connection could not be restored in time.");
+        if (now < m_tryAt) return;
+        startConnection();
+    }
+    if (m_connectStart < 0) m_connectStart = now;
 
     if (m_resolving.valid()) {
         if (m_resolving.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         Resolved r = m_resolving.get();
-        if (!r.error.empty()) return fail(r.error);
+        if (!r.error.empty()) return state == State::Lost ? lose() : fail(r.error); // without a network no name can be found
+        if (!m_simulateLag) m_resolved = r.addr;
         m_proxy = std::move(r.proxy);
         m_connectStart = now;
         openConnection(r.addr);
@@ -114,40 +177,56 @@ void Session::update(double now) {
     while (m_host && enet_host_service(m_host, &ev, 0) > 0) {
         if (ev.type == ENET_EVENT_TYPE_CONNECT) {
             enet_peer_throttle_configure(m_peer, 5000, 32, 0);
-            state = State::Joining;
+            m_connectStart = now; // from here on it may take a little longer
+            if (state != State::Lost) state = State::Joining;
             HelloMsg h;
             h.name = m_name;
             h.password = m_password;
+            h.token = place.token;
             send(h, kChControl, true);
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
+            m_heardAt = now;
             onPacket(ev.packet->data, ev.packet->dataLength);
             enet_packet_destroy(ev.packet);
         } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
             m_peer = nullptr;
-            fail(!error.empty() ? error : state == State::Connecting ? "The server did not answer." : "Lost the connection to the server.");
+            bool reserved = state == State::Match && place.token && matchInfo.mode != Mode::Sandbox;
+            if (error.empty() && (state == State::Lost || reserved)) lose();
+            else fail(!error.empty() ? error : state == State::Connecting ? "The server did not answer." : "Lost the connection to the server.");
         }
     }
     if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail("The server did not answer.");
+    if (state == State::Match && place.token && matchInfo.mode != Mode::Sandbox && now - m_heardAt > kMaxSilence) lose();
+    if (state == State::Lost && m_host && now - m_connectStart > (m_peer && m_peer->state == ENET_PEER_STATE_CONNECTED ? 8 : 3)) lose(); // try once more
 }
 
 void Session::onPacket(const u8* data, size_t n) {
     if (n == 0) return;
     switch (Msg(data[0])) {
     case Msg::Reject:
-        if (auto m = decode<RejectMsg>(data, n)) error = m->reason; // the disconnect follows
+        if (auto m = decode<RejectMsg>(data, n)) { // the disconnect follows
+            error = m->reason;
+            wrongPassword = error == kWrongPassword;
+        }
         break;
     case Msg::Welcome:
         if (auto m = decode<WelcomeMsg>(data, n)) {
             slot = std::min<u8>(m->slot, kMaxPlayers - 1);
             serverName = m->serverName;
             serverMaps = std::move(m->maps);
-            state = State::Lobby;
+            place = {m_address, m_name, m_port, m->token, m->reconnectSeconds, !m_password.empty()};
+            if (state == State::Lost) m_welcome = true; // the roster or the match says where we are
+            else state = State::Lobby;
         }
         break;
     case Msg::Roster:
         if (auto m = decode<RosterMsg>(data, n)) {
             roster = std::move(*m);
-            if (!roster.inMatch && state == State::Match) {
+            for (const RosterEntry& p : roster.players) {
+                std::erase_if(everyone, [&](const RosterEntry& o) { return o.slot == p.slot; });
+                everyone.push_back(p);
+            }
+            if (!roster.inMatch && (state == State::Match || (state == State::Lost && m_welcome))) {
                 state = State::Lobby;
                 arena.reset();
                 m_snaps.clear();
@@ -510,6 +589,14 @@ void Session::setReady(bool ready) {
     send(m, kChControl, true);
 }
 void Session::leaveSandbox() { send(LeaveSandboxMsg{}, kChControl, true); }
+void Session::training(const TrainingOptions& o, bool reset) {
+    TrainingMsg m;
+    m.dummies = u8(glm::clamp(o.dummies, 0, kMaxDummies));
+    m.mode = o.mode;
+    m.cooldowns = o.cooldowns;
+    m.reset = reset;
+    send(m, kChControl, true);
+}
 
 NetStats Session::stats() const {
     NetStats s;
@@ -522,6 +609,11 @@ NetStats Session::stats() const {
     return s;
 }
 
+const RosterEntry* Session::known(u8 id) const {
+    for (const RosterEntry& p : everyone)
+        if (p.slot == id) return &p;
+    return nullptr;
+}
 const RosterEntry* Session::player(u8 id) const {
     for (const RosterEntry& p : roster.players)
         if (p.slot == id) return &p;

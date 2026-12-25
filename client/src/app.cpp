@@ -9,7 +9,7 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | players N | vote MAP|- MODE|- | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier COOLDOWNS [reset] | players N | vote MAP|- MODE|- | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
 //   preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | debug | perf start | perf report NAME
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
@@ -71,7 +71,9 @@ int runApp(const AppOptions& opt) {
     Tuning tune(opt.effects.empty() ? opt.base / "data/effects" : opt.effects);
     Scene scene(renderer, audio, tune, opt.base / "assets");
     Session session;
-    Ui ui(settings, session, scene, audio, opt.base / "assets");
+    Training training(session, opt.base / "data");
+    RejoinFile rejoin(settingsFile.empty() ? settingsFile : settingsFile.parent_path() / "rejoin.json");
+    Ui ui(settings, session, training, rejoin, scene, audio, opt.base / "assets");
     Input input;
 
     // An empty map behind the menus
@@ -118,6 +120,7 @@ int runApp(const AppOptions& opt) {
             port = std::atoi(host.c_str() + c + 1);
             host.resize(c);
         }
+        training.stop();
         ui.password = opt.password;
         settings.address = host;
         settings.port = glm::clamp(port, 1, 65535);
@@ -211,13 +214,16 @@ int runApp(const AppOptions& opt) {
         session.lag->jitterMs = settings.simJitter;
         session.lag->loss = settings.simLoss;
         session.update(now);
+        training.update();
+        rejoin.update(session, now);
         if ((reloadTimer -= dt) <= 0 && (watch || gallery)) {
             reloadTimer = 0.4f;
             tune.reloadIfChanged();
         }
 
         // Entering or leaving a match
-        bool inMatch = session.state == Session::State::Match && session.arena;
+        const bool playing = session.state == Session::State::Match && session.arena;
+        const bool inMatch = playing || (session.state == Session::State::Lost && session.arena); // while the connection is lost the match stands still
         if (inMatch && session.matchCounter != match) {
             match = session.matchCounter;
             gallery.reset();
@@ -231,12 +237,14 @@ int runApp(const AppOptions& opt) {
             gallery.reset();
             scene.gd = inMatch ? session.gd.get() : nullptr;
             scene.setArena(inMatch ? session.arena.get() : menuArena.get());
-        } else if (!inMatch && !gallery && scene.arena() != menuArena.get()) {
+        } else if (!inMatch && !gallery && scene.arena() && scene.arena() != menuArena.get()) {
             scene.gd = nullptr;
-            scene.setArena(menuArena.get());
+            scene.setArena(training.active() ? nullptr : menuArena.get()); // another training map follows in a moment
             ui.paused = false;
             match = 0;
         }
+
+        if (!inMatch && !gallery && !scene.arena() && !training.active()) scene.setArena(menuArena.get());
 
         // Scripted runs
         if (script) {
@@ -253,9 +261,19 @@ int runApp(const AppOptions& opt) {
                         const RosterEntry* me = session.player(session.slot);
                         if (me && !me->ready) session.setReady(true);
                     }
-                    advance = inMatch && session.view(1).phase == Phase::Playing;
+                    advance = playing && session.view(1).phase == Phase::Playing;
                     if (!advance && (hangGuard > 40 || session.state == Session::State::Offline)) throw std::runtime_error("script: could not get into a match: " + session.error);
                 } else if (cmd == "join") { l >> a; join(a); }
+                else if (cmd == "remember") { l >> a; rejoin = RejoinFile(a); } // headless runs do not touch the player's own file
+                else if (cmd == "loss") l >> settings.simLoss; // 1 = the cable is out. Only with --lag
+                else if (cmd == "training") { l >> a; training.start(a, settings.name); if (!training.active()) throw std::runtime_error("script: " + training.error); }
+                else if (cmd == "dummies") { // dummies N stand|walk|barrier COOLDOWNS [reset]: like the panel in the pause menu
+                    l >> training.options.dummies >> a >> training.options.cooldowns;
+                    training.options.mode = a == "walk" ? DummyMode::Walk : a == "barrier" ? DummyMode::Barrier : DummyMode::Stand;
+                    a.clear();
+                    l >> a;
+                    training.apply(a == "reset");
+                }
                 else if (cmd == "players") { // waits until this many players are on the server
                     size_t n = 0;
                     l >> n;
@@ -280,7 +298,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.screen = a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : Screen::Main; }
+                else if (cmd == "screen") { l >> a; ui.screen = a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : Screen::Main; }
                 else if (cmd == "gfx") { GraphicsOptions& g = settings.gfx; int o, b; l >> g.msaa >> g.shadowSize >> o >> b >> g.renderScale; g.outlines = o; g.bloom = b; ui.graphicsChanged = true; }
                 else if (cmd == "move" || cmd == "down" || cmd == "up") { // real input events: move X Y | down/up KEYNAME or mouse1-3
                     SDL_Event ev{};
@@ -359,7 +377,7 @@ int runApp(const AppOptions& opt) {
         }
 
         // Fixed 60 Hz input and prediction
-        acc = inMatch ? std::min(acc + double(dt), 0.25) : 0;
+        acc = playing ? std::min(acc + double(dt), 0.25) : 0;
         while (acc >= double(kDt)) {
             acc -= double(kDt);
             vec2 aim = script && script->aim ? *script->aim : scene.pickGround(mouse, {float(w), float(h)});
@@ -372,7 +390,7 @@ int runApp(const AppOptions& opt) {
         }
 
         // The camera leans towards the cursor, but not while it is used for a menu or a script aims by coordinates
-        bool lean = inMatch && !gallery && mouseSeen && focused && !ui.paused && !(script && script->aim);
+        bool lean = playing && !gallery && mouseSeen && focused && !ui.paused && !(script && script->aim);
         scene.setCursor(lean ? std::optional(mouse) : std::nullopt, {float(w), float(h)}, settings.cameraShift);
 
         // Draw
@@ -416,10 +434,11 @@ int runApp(const AppOptions& opt) {
                 ui.onEvent(e, session);
             }
             for (u32 seq : session.takeRejectedCasts()) scene.fx.cancel(seq);
-            scene.build(view, {session.slot, session.matchInfo.mode, &session.roster.players}, dt * pace, settings.cameraShake);
+            scene.build(view, {session.slot, session.matchInfo.mode, &session.everyone}, dt * pace, settings.cameraShake);
             if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
             ui.hud(view, input, dt);
-            if (ui.paused) ui.pauseMenu();
+            if (!playing) ui.lostConnection();
+            else if (ui.paused) ui.pauseMenu();
         } else {
             scene.buildMenu(dt);
             ui.menus();
@@ -450,7 +469,11 @@ int runApp(const AppOptions& opt) {
         }
         if (ui.quit) running = false;
     }
-    session.disconnect();
+    training.stop();
+    if (session.state != Session::State::Lost) { // otherwise it is no goodbye, and starting the game again may help
+        session.disconnect();
+        rejoin.update(session, now);
+    }
     if (opt.validation) {
         logInfo("{} validation message(s)", Device::validationErrors);
         return Device::validationErrors ? 3 : 0;

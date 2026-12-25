@@ -1,10 +1,13 @@
 // Game mode rules on top of the World: rounds, scores, respawns, the shrinking circle.
 #pragma once
 #include "world.hpp"
+#include <algorithm>
 
 namespace wz {
 
 struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; }; // 0 = from the balance data
+
+struct TrainingOptions { int dummies = 5; DummyMode mode = DummyMode::Stand; bool cooldowns = true; }; // what a player can choose in training
 
 struct PlayerStats { int kills = 0, deaths = 0, score = 0; }; // score = round wins in Last Wizard Standing
 
@@ -21,9 +24,16 @@ public:
     Match(const Match&) = delete;
 
     void addPlayer(u8 slot, u8 team); // joined while the match is running
-    void removePlayer(u8 slot);
+    void leaveField(u8 slot);         // lost the connection: the wizard goes, the place with score and team stays reserved
+    void returnPlayer(u8 slot);       // back on the reserved place
+    void removePlayer(u8 slot);       // gives up the place, reserved or not
+    bool isReserved(u8 slot) const { return m_reserved[slot].on; }
     void applyInput(u8 slot, InputCmd in);
     void tick();
+
+    // Sandbox only
+    void setTraining(const TrainingOptions& o);
+    void resetTraining(); // health, cooldowns and dummies
 
     float respawnDelay() const;
     bool finished() const { return m_finished; } // back to the lobby
@@ -47,16 +57,23 @@ public:
     float timeLimit;
 
 private:
+    void enter(u8 slot, u8 team);
+    void takeOff(u8 slot);
     void startRound();
     void endMatch();
     void respawn(u8 id);
     Spawn pickSpawn(u8 id);
+    void findDummyPlaces();
     void scoreDeaths();
     void stepPoints();
-    int playersOnTeam(int team) const;
-    int playerCount() const;
+    int playersOnTeam(int team) const; // reserved places included
+    int playerCount() const;           // only those who are connected
+    int reservedCount() const { return int(std::count_if(m_reserved.begin(), m_reserved.end(), [](const Reserved& r) { return r.on; })); }
+    struct Reserved { bool on = false; u8 team = 0; };
+    std::array<Reserved, kMaxPlayers> m_reserved{};
     std::mt19937 m_rng;
     bool m_finished = false;
+    std::vector<Spawn> m_dummyPlaces;
     float m_held[2] = {0, 0}; // score in Capture with fractions
 };
 

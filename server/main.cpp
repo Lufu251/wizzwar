@@ -3,7 +3,6 @@
 #include <atomic>
 #include <csignal>
 #include <cstring>
-#include <thread>
 
 static std::atomic<bool> g_stop{false};
 
@@ -60,23 +59,7 @@ int main(int argc, char** argv) {
         if (password) cfg.password = password;
         Server server(cfg, data);
         logInfo("\"{}\" is listening on UDP port {} ({} players max, {})", cfg.name, server.port(), cfg.maxPlayers, cfg.password.empty() ? "no password" : "password required");
-
-        using Clock = std::chrono::steady_clock;
-        const auto step = std::chrono::nanoseconds(1'000'000'000 / kTickRate);
-        auto next = Clock::now() + step;
-        while (!g_stop) {
-            auto now = Clock::now();
-            if (now < next) {
-                int ms = int(std::chrono::duration_cast<std::chrono::milliseconds>(next - now).count());
-                if (ms > 0) server.pump(ms);
-                else std::this_thread::sleep_until(next);
-                continue;
-            }
-            server.pump(0);
-            server.tick();
-            next += step;
-            if (now - next > std::chrono::milliseconds(250)) next = now; // the machine was asleep; do not try to catch up
-        }
+        server.run(g_stop);
         logInfo("shutting down");
         server.shutdown("The server is shutting down.");
     } catch (const std::exception& e) {

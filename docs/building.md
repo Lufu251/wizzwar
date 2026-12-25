@@ -48,20 +48,22 @@ build/linux/bin/wizzwar_server     # terminal 1
 build/linux/bin/wizzwar            # then Play > Join, address 127.0.0.1
 ```
 
+For most things **Training** in the main menu is enough. It starts the same server inside the game, reachable only from your own computer.
+
 `wizzwar --help` lists the command line options, for example `--connect host:port --name Merla`.
 
 ## Test a bad connection
 
-Tick "Simulate a bad connection" when joining, or start with `--sim-latency 100 --sim-loss 2`. This delays, shuffles and drops the real UDP packets below the network library. F3 shows ping, loss and how far the prediction had to be corrected.
+Tick "Simulate a bad connection" when joining, or start with `--sim-latency 100 --sim-loss 2`. This delays, shuffles and drops the real UDP packets below the network library. F3 shows ping, loss and how far the prediction had to be corrected. To see what happens when the connection breaks, end the game with `kill -9` or the task manager and start it again. Use two computers for that: games on the same one share the file that remembers the match (`rejoin.json`, next to the settings).
 
 ## How it fits together
 
 | Folder | Content |
 | --- | --- |
 | `shared` | the simulation, spell rules, data loading and network messages; used by both sides |
-| `server` | the dedicated server: lobby, matches, checks everything clients send |
-| `client` | Vulkan 1.3 renderer, input, sound, interface, prediction |
-| `tests` | rules, spells, matches, and real client/server connections with latency and loss |
+| `server` | lobby, matches, reserved places, checks everything clients send. A library for the dedicated server and for training inside the client (`local.cpp`) |
+| `client` | Vulkan 1.3 renderer, input, sound, interface, prediction, reconnecting |
+| `tests` | rules, spells, matches, training, and real client/server connections with latency, loss and broken connections |
 
 The server runs the only true simulation at 60 ticks per second and sends 30 snapshots per second. Clients send inputs, never results. A client applies its own inputs immediately through the same code as the server (`shared/src/core.cpp`), and replays the unconfirmed ones on top of every snapshot. Other players are shown 100 ms in the past, and the server takes that into account when a beam or lightning is aimed at them.
 
@@ -76,6 +78,6 @@ Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because thei
 
 ### Scripted runs
 
-`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed.
+`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed.
 
 Sources and licences of models and fonts are listed in [ASSETS.md](../ASSETS.md).

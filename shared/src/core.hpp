@@ -48,6 +48,7 @@ struct PlayerCore {
     bool castHeld = false;
     float cooldown = 0;
     std::array<float, kMagickCount> magickCd{};
+    bool noCooldowns = false; // training only. Charging and the longest time of a beam or spray stay
     float haste = 0, chill = 0, freeze = 0; // seconds left
     u32 castSeq = 0;
     bool alive = false;

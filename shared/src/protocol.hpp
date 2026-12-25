@@ -7,8 +7,9 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 8; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 9; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
+constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
 // ENet channels
 constexpr u8 kChControl = 0; // reliable
@@ -16,10 +17,22 @@ constexpr u8 kChState = 1;   // unreliable: inputs and snapshots
 constexpr u8 kChEvents = 2;  // reliable: game events
 constexpr int kChannels = 3;
 
+constexpr u32 kGoodbye = 0x57495a5a; // sent with the disconnect by whoever leaves on purpose. After a timeout ENet reports 0
+constexpr double kMaxSilence = 8;    // seconds without any sign of life. ENet looks at its own limit too rarely and may take twice as long
+constexpr int kMaxReconnectSeconds = 600;
+constexpr const char* kWrongPassword = "Wrong password.";
+
+// Proves that somebody is the player who lost the connection. All zeros = none
+struct Token {
+    std::array<u64, 2> v{};
+    explicit operator bool() const { return v[0] || v[1]; }
+    bool operator==(const Token&) const = default;
+};
+
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Count };
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -27,7 +40,8 @@ struct HelloMsg {
     static constexpr Msg kId = Msg::Hello;
     u32 version = kProtocolVersion; // must stay the first field forever
     std::string name, password;
-    template <class A> void serialize(A& a) { a.raw(version); a.str(name, 64); a.str(password, kMaxPassword); }
+    Token token; // to take a reserved place again
+    template <class A> void serialize(A& a) { a.raw(version); a.str(name, 64); a.str(password, kMaxPassword); a.raw(token.v[0]); a.raw(token.v[1]); }
 };
 struct SetTeamMsg {
     static constexpr Msg kId = Msg::SetTeam;
@@ -49,6 +63,18 @@ struct VoteMsg { // for the next match, replaces the previous vote of this playe
 struct LeaveSandboxMsg {
     static constexpr Msg kId = Msg::LeaveSandbox;
     template <class A> void serialize(A&) {}
+};
+struct TrainingMsg { // only for the training that a player started themselves
+    static constexpr Msg kId = Msg::Training;
+    u8 dummies = 0;
+    DummyMode mode{};
+    u8 cooldowns = 1, reset = 0;
+    template <class A> void serialize(A& a) {
+        a.en(dummies, kMaxDummies + 1);
+        a.en(mode, int(DummyMode::Count));
+        a.en(cooldowns, 2);
+        a.en(reset, 2);
+    }
 };
 struct InputsMsg { // the newest inputs, oldest first; repeats unacknowledged ones so a lost packet costs nothing
     static constexpr Msg kId = Msg::Inputs;
@@ -80,12 +106,18 @@ struct RejectMsg {
 struct WelcomeMsg {
     static constexpr Msg kId = Msg::Welcome;
     u8 slot = 0;
+    Token token;               // for coming back after a lost connection. None if this server does not reserve places
+    u16 reconnectSeconds = 0;  // how long it does
     std::string serverName;
     std::string balance; // merged balance JSON
     struct MapInfo { std::string id; u64 checksum = 0; };
     std::vector<MapInfo> maps; // the rotation, to compare with our own files
     template <class A> void serialize(A& a) {
         a.raw(slot);
+        a.raw(token.v[0]);
+        a.raw(token.v[1]);
+        a.raw(reconnectSeconds);
+        if constexpr (A::reading) if (reconnectSeconds > kMaxReconnectSeconds) a.fail();
         a.str(serverName, 64);
         a.str(balance, 128 * 1024);
         a.size(maps, 64);
@@ -99,6 +131,7 @@ struct RosterEntry {
     u16 ping = 0;
     i16 kills = 0, deaths = 0, score = 0;
     u8 mapVote = kNoVote, modeVote = kNoVote; // index into candidates, Mode
+    u16 lostFor = 0; // the connection is lost: seconds until the place is free again
 };
 struct MapChoice { // a map that can be voted for
     std::string id, title;
@@ -141,7 +174,7 @@ struct RosterMsg { // lobby and scoreboard
             a.en(p.team, 2);
             a.en(p.ready, 2);
             a.raw(p.ping); a.raw(p.kills); a.raw(p.deaths); a.raw(p.score);
-            a.raw(p.mapVote); a.raw(p.modeVote);
+            a.raw(p.mapVote); a.raw(p.modeVote); a.raw(p.lostFor);
         }
     }
 };
@@ -291,6 +324,7 @@ struct SnapshotMsg {
         for (int i = 0; i < self.laterCount; ++i) a.en(self.later[i], kBasicElementCount);
         a.en(self.castHeld, 2);
         a.f32(self.cooldown);
+        a.en(self.noCooldowns, 2);
         for (float& c : self.magickCd) a.f32(c);
         a.f32(self.haste); a.f32(self.chill); a.f32(self.freeze);
         a.raw(self.castSeq);

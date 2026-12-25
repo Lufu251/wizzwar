@@ -43,16 +43,25 @@ struct WorldView { // what to draw this frame
 
 struct NetStats { int ping = 0; float loss = 0; float correction = 0; int pending = 0; };
 
+struct Place { // what it takes to come back to a match after a lost connection
+    std::string host, name;
+    u16 port = 0;
+    Token token;
+    int seconds = 0;       // how long the server reserves it
+    bool password = false; // the server wants one. It is never stored
+};
+
 class Session {
 public:
-    enum class State { Offline, Connecting, Joining, Lobby, Match };
+    enum class State { Offline, Connecting, Joining, Lobby, Match, Lost }; // Lost: the last picture stays, and it keeps trying to come back
 
     Session();
     ~Session();
     Session(const Session&) = delete;
 
-    void connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag);
-    void disconnect();
+    void connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local = false); // local: a training server in this program
+    void comeBack(const Place& p, const std::string& password, double secondsLeft); // for after a crash
+    void disconnect(); // on purpose: a reserved place is given up
     void update(double now); // call every frame, before step()
 
     // Runs one 60 Hz input step: predicts it locally and sends it.
@@ -63,6 +72,7 @@ public:
     void setReady(bool ready);
     void vote(const std::string& map, u8 mode); // map: id or empty, mode: Mode or kNoVote
     void leaveSandbox();
+    void training(const TrainingOptions& o, bool reset);
 
     WorldView view(float alpha) const;     // alpha = progress towards the next input step, 0..1
     std::vector<GameEvent> takeEvents();   // events whose time has come
@@ -70,6 +80,9 @@ public:
 
     State state = State::Offline;
     std::string error; // why we are offline, empty after a normal disconnect
+    Place place;       // has a token while there is something to come back to
+    double secondsLeft() const { return std::max(0.0, m_deadline - m_now); } // while Lost
+    bool wrongPassword = false; // that is why we are offline
     u8 slot = 0;
     std::string serverName;
     RosterMsg roster;
@@ -87,9 +100,15 @@ public:
     std::shared_ptr<LagSettings> lag = std::make_shared<LagSettings>();
     NetStats stats() const;
     const RosterEntry* player(u8 slot) const;
+    const RosterEntry* known(u8 slot) const; // also those who have just left: their last moments are still on the screen
+    std::vector<RosterEntry> everyone;       // the same as a list
+    int connected() const { return int(std::count_if(roster.players.begin(), roster.players.end(), [](const RosterEntry& p) { return p.lostFor == 0; })); }
 
 private:
+    void startConnection();
     void openConnection(const ENetAddress& addr);
+    void hangUp(); // ends the connection, keeps what is on the screen
+    void lose();
     void onPacket(const u8* data, size_t n);
     void onSnapshot(SnapshotMsg&& s);
     void onMatchStart(MatchStartMsg&& m);
@@ -110,6 +129,12 @@ private:
     struct Resolved { ENetAddress addr{}; std::unique_ptr<LagProxy> proxy; std::string error; };
     std::future<Resolved> m_resolving;
     std::string m_name, m_password;
+    bool m_local = false, m_simulateLag = false;
+    std::string m_address;
+    u16 m_port = 0;
+    ENetAddress m_resolved{}; // port 0 = not looked up yet
+    double m_heardAt = 0, m_deadline = 0, m_tryAt = 0;
+    bool m_welcome = false; // while Lost: the server has taken us back, the match follows
     double m_now = 0, m_connectStart = 0;
     double m_clockOffset = 0; // server tick = now * 60 + offset
     bool m_haveClock = false;

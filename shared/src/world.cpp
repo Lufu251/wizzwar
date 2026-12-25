@@ -27,9 +27,7 @@ u8 World::addActor(u8 team, bool dummy, u8 slot) {
     return kNoActor;
 }
 
-void World::removeActor(u8 id) {
-    if (id >= kMaxActors) return;
-    actors[id] = {};
+void World::forget(u8 id) {
     std::erase_if(projectiles, [&](auto& p) { return p.owner == id; });
     std::erase_if(structures, [&](auto& s) { return s.owner == id; });
     std::erase_if(storms, [&](auto& s) { return s.owner == id; });
@@ -37,7 +35,27 @@ void World::removeActor(u8 id) {
     for (Actor& a : actors) {
         if (a.lastHitBy == id) a.lastHitBy = kNoActor;
         if (a.burnSource == id) a.burnSource = kNoActor;
+        if (a.lastEnemy == id) a.lastEnemy = kNoActor;
     }
+}
+
+void World::removeActor(u8 id) {
+    if (id >= kMaxActors) return;
+    actors[id] = {};
+    forget(id);
+}
+
+bool World::leave(u8 id) {
+    Actor& a = actors[id];
+    bool killed = a.used && a.core.alive && !friendlyPhase && a.lastEnemy != kNoActor && a.lastEnemyAge < gd.wizard.killCreditTime;
+    if (!killed) {
+        removeActor(id);
+        return false;
+    }
+    kill(id, a.lastEnemy);
+    a.left = true;
+    forget(id);
+    return true;
 }
 
 void World::spawn(u8 id, const Spawn& at) {
@@ -45,6 +63,7 @@ void World::spawn(u8 id, const Spawn& at) {
     u32 seq = a.core.castSeq;
     a.core = {};
     a.core.castSeq = seq;
+    a.core.noCooldowns = m_noCooldowns;
     a.core.pos = at.pos;
     a.core.facing = at.facing;
     a.core.alive = true;
@@ -52,11 +71,13 @@ void World::spawn(u8 id, const Spawn& at) {
     a.health = a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health;
     a.ward = a.wardTime = a.resistTime = a.regen = a.regenTime = a.wet = a.burn = a.freezeImmune = 0;
     a.resistMask = 0;
-    a.lastHitBy = a.burnSource = kNoActor;
-    a.lastHitAge = a.sinceHit = 1000;
+    a.lastHitBy = a.lastEnemy = a.burnSource = kNoActor;
+    a.lastHitAge = a.lastEnemyAge = a.sinceHit = 1000;
     a.protect = a.dummy ? 0 : gd.wizard.spawnProtection;
     a.deadTime = a.shownDamage = a.shownHeal = 0;
     a.sustained = {};
+    a.path = {};
+    a.path.wait = 0.5f; // a moment to arrive
     a.history.fill(at.pos);
     emit(EventType::Respawn, id, at.pos);
 }
@@ -66,6 +87,20 @@ void World::clearSpells() {
     structures.clear();
     storms.clear();
     meteors.clear();
+}
+
+void World::refresh(u8 id) {
+    Actor& a = actors[id];
+    if (!a.used || !a.core.alive) return;
+    a.health = a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health;
+    a.wet = a.burn = a.freezeImmune = 0;
+    a.core.chill = a.core.freeze = a.core.cooldown = 0;
+    a.core.magickCd = {};
+}
+
+void World::setCooldowns(bool on) {
+    m_noCooldowns = !on;
+    for (Actor& a : actors) a.core.noCooldowns = !on;
 }
 
 GameEvent& World::emit(EventType t, u8 actor, vec2 pos) {
@@ -143,14 +178,21 @@ void World::flushDamage(u8 id) {
     a.shownDamage = 0;
 }
 
+void World::rememberHit(u8 id, u8 attacker) {
+    if (attacker == kNoActor || attacker == id) return;
+    Actor& a = actors[id];
+    a.lastHitBy = attacker;
+    a.lastHitReflected = m_reflected;
+    a.lastHitAge = 0;
+    if (friends(id, attacker)) return;
+    a.lastEnemy = attacker;
+    a.lastEnemyAge = 0;
+}
+
 void World::damage(u8 id, u8 attacker, float amount) {
     Actor& a = actors[id];
     if (!a.used || !a.core.alive || amount <= 0 || a.protect > 0 || friendlyPhase) return;
-    if (attacker != kNoActor && attacker != id) {
-        a.lastHitBy = attacker;
-        a.lastHitReflected = m_reflected;
-        a.lastHitAge = 0;
-    }
+    rememberHit(id, attacker);
     a.sinceHit = 0;
     float soaked = std::min(a.ward, amount);
     a.ward -= soaked;
@@ -221,7 +263,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     if (kb > 0 && knockScale > 0) {
         pushed = kb * knockScale * time;
         a.core.push += dir * kb * knockScale * time;
-        if (attacker != kNoActor && attacker != id) a.lastHitBy = attacker, a.lastHitReflected = m_reflected, a.lastHitAge = 0; // even if a ward takes the damage
+        rememberHit(id, attacker); // even if a ward takes the damage
         float len = glm::length(a.core.push);
         if (len > gd.wizard.maxKnockback) a.core.push *= gd.wizard.maxKnockback / len;
     }
@@ -711,6 +753,75 @@ void World::stepStorms() {
     }
 }
 
+// The longest straight stretch through this place that is free of everything a wizard cannot walk through
+void World::findPath(Actor& a) const {
+    constexpr float kStep = 0.25f, kLongest = 5, kShortest = 1.5f;
+    const vec2 pos = a.core.pos, heading = a.path.to - a.path.from;
+    const std::vector<Obb> walls = solidWalls();
+    auto free = [&](vec2 dir) {
+        float d = 0;
+        for (; d < kLongest; d += kStep) {
+            vec2 p = pos + dir * (d + kStep);
+            // Someone who touches a wall has to get away from it first, everywhere else a little distance is kept
+            float r = gd.wizard.radius + (d < 0.5f ? -0.05f : 0.15f);
+            if (arena.blocked(p, r) || std::any_of(walls.begin(), walls.end(), [&](const Obb& w) { return distanceTo(w, p) < r; })) break;
+            if (std::any_of(actors.begin(), actors.end(), [&](const Actor& o) { return &o != &a && o.used && o.core.alive && glm::length(o.core.pos - p) < gd.wizard.radius + r; })) break;
+        }
+        return d;
+    };
+    float longest = kShortest;
+    a.path.found = false;
+    for (int i = 0; i < 8; ++i) {
+        vec2 dir = dirFromAngle(kPi * float(i) / 8);
+        float there = free(dir), back = free(-dir);
+        if (there + back <= longest + 0.01f) continue;
+        longest = there + back;
+        a.path.found = true;
+        a.path.from = pos - dir * back;
+        a.path.to = pos + dir * there;
+    }
+    if (a.path.found && glm::dot(a.path.to - pos, heading) > 0) std::swap(a.path.from, a.path.to); // that way was blocked
+}
+
+// Dummies use the same rules as players. Standing ones only get pushed around.
+void World::stepDummy(u8 id) {
+    Actor& a = actors[id];
+    InputCmd in;
+    in.aim = a.core.pos;
+    in.viewTick = tick;
+    if (dummyMode == DummyMode::Stand) {
+        std::vector<CastEvent> none;
+        std::vector<Obb> walls = solidWalls();
+        stepCore(a.core, in, {gd, arena, walls, {}}, none);
+        return;
+    }
+    a.path.wait = approach(a.path.wait, kDt);
+    if (dummyMode == DummyMode::Walk) {
+        if (!a.path.found && a.path.wait <= 0) {
+            findPath(a);
+            a.path.wait = 0.5f; // no room at all: look again in a moment
+        }
+        if (a.path.found) {
+            if (glm::length(a.path.to - a.core.pos) < 0.3f) std::swap(a.path.from, a.path.to);
+            in.aim = a.path.to;
+            in.buttons = BtnMove;
+            bool moved = glm::length(a.core.pos - a.history[(tick - 1) % a.history.size()]) > 0.01f;
+            a.path.stuck = moved || a.core.freeze > 0 ? approach(a.path.stuck, 2 * kDt) : a.path.stuck + kDt;
+            if (a.path.stuck > 0.4f) a.path.stuck = 0, a.path.found = false;
+        }
+    } else {
+        float nearest = 1000;
+        for (u8 i = 0; i < kMaxPlayers; ++i)
+            if (const Actor& p = actors[i]; p.used && p.core.alive && glm::length(p.core.pos - a.core.pos) < nearest) nearest = glm::length(p.core.pos - a.core.pos), in.aim = p.core.pos;
+        if (a.path.wait <= 0 && nearest < 1000 && a.core.freeze <= 0) {
+            a.path.wait = 5 + 0.3f * float(id - kMaxPlayers); // not all at once
+            in.buttons = BtnClear | BtnCast;
+            in.presses[in.pressCount++] = Element::Shield;
+        }
+    }
+    applyInput(id, in);
+}
+
 void World::stepActor(u8 id) {
     Actor& a = actors[id];
     a.history[tick % a.history.size()] = a.core.pos;
@@ -718,12 +829,8 @@ void World::stepActor(u8 id) {
         a.deadTime += kDt;
         return;
     }
-    if (a.dummy) { // dummies only get pushed around
-        InputCmd idle;
-        idle.aim = a.core.pos;
-        std::vector<CastEvent> none;
-        std::vector<Obb> walls = solidWalls();
-        stepCore(a.core, idle, {gd, arena, walls, {}}, none);
+    if (a.dummy) {
+        stepDummy(id);
         if (a.sinceHit > gd.sandbox.dummyRegenDelay) a.health = std::min(gd.sandbox.dummyHealth, a.health + gd.sandbox.dummyRegen * kDt);
     }
     if (a.core.fell) {
@@ -740,6 +847,7 @@ void World::stepActor(u8 id) {
         if (!(a.resistMask >> int(Element::Water) & 1)) a.wet = gd.wet.duration;
     }
     a.lastHitAge += kDt;
+    a.lastEnemyAge += kDt;
     a.sinceHit += kDt;
     if ((a.wardTime = approach(a.wardTime, kDt)) <= 0) a.ward = 0;
     if ((a.resistTime = approach(a.resistTime, kDt)) <= 0) a.resistMask = 0;
@@ -783,7 +891,10 @@ void World::step() {
     stepStructures();
     stepStorms();
     for (u8 i = 0; i < kMaxActors; ++i)
-        if (actors[i].used) stepActor(i);
+        if (actors[i].used) {
+            stepActor(i);
+            if (actors[i].left && actors[i].deadTime > kBodyStays) removeActor(i);
+        }
 }
 
 } // namespace wz

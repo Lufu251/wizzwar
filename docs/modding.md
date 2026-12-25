@@ -20,7 +20,7 @@ Edit the copy **next to the server program** (`build/<preset>/bin/data`); the fi
 
 Maps are in `data/maps`. They are written once for one half (or quarter) and mirrored, which keeps them fair.
 
-A new map is one new JSON file, no program change: start with a copy of the map closest to your idea. Add its name to `mapRotation` in `data/server.json`. The server only picks maps that fit the number of players; `"fitMapsToPlayers": false` turns that off. Players get the map from the server when a match starts; if their own copy differs, the lobby says so.
+A new map is one new JSON file, no program change: start with a copy of the map closest to your idea. Put it into `data/maps` next to the game and you can try it at once under **Training**. To play it with others, add its name to `mapRotation` in `data/server.json`. The server only picks maps that fit the number of players; `"fitMapsToPlayers": false` turns that off. Players get the map from the server when a match starts; if their own copy differs, the lobby says so.
 
 | Field | Meaning |
 | --- | --- |
@@ -38,7 +38,7 @@ A new map is one new JSON file, no program change: start with a copy of the map 
 
 The look of a map is separate, in `data/effects/arenas.json`: a style for every kind of block (`bricks`, `rock`, `crystal`, `hedge`, `pillar`, `rubble`, `tree`, `beacon` or `model`), painted ground in layers, plants, small things, scenery, light, weather and ambient sound (`wind`, `water`, `garden`, `cave`, `heights`, `lava`, `snow`, `field`). The top of that file explains every entry. The look is generated inside the collision shapes, so the two always match. A map without an entry there is playable in plain colours.
 
-**F5** in the spell gallery or the sandbox shows what the rules know about a map: collision, then also spawns, camera limits and the end of the circle, then also what can be seen from the cursor. F5 also shows gaps, ice and points. `WZ_MAP=my_map build/linux/bin/wizzwar_tests map` checks a map for dead ends, unreachable places, spots that are too safe, spawns in sight of each other and more.
+**F5** in the spell gallery, in training or in the sandbox shows what the rules know about a map: collision, then also spawns, camera limits and the end of the circle, then also what can be seen from the cursor. F5 also shows gaps, ice and points. `WZ_MAP=my_map build/linux/bin/wizzwar_tests map` checks a map for dead ends, unreachable places, spots that are too safe, spawns in sight of each other and more.
 
 The lobby shows a picture of each map from `assets/maps`. `scripts/map_pictures.sh my_map` takes one, then build again. A map without a picture gets a small drawn plan.
 
@@ -50,4 +50,4 @@ The section `camera` in `effects.json` sets how the camera leans, follows and st
 
 Every screen shows the same part of the battle, the 16:9 picture. Wider or taller screens get dark borders.
 
-Press **F4** in the main menu or in the sandbox for the **spell gallery**: it repeats any spell at any strength, in slow motion if you like, with a free camera. While it is open, the files next to the program are read again whenever you save them. `--effects DIR` watches another folder during normal play, for example `--effects data/effects` for the source files. The example buttons cover every element, walls, mines, the ward and the four magicks. You can also look at the eight wizards and their victory dance. F3 shows the CPU and GPU time of every render pass.
+Press **F4** in the main menu, in training or in the sandbox for the **spell gallery**: it repeats any spell at any strength, in slow motion if you like, with a free camera. While it is open, the files next to the program are read again whenever you save them. `--effects DIR` watches another folder during normal play, for example `--effects data/effects` for the source files. The example buttons cover every element, walls, mines, the ward and the four magicks. You can also look at the eight wizards and their victory dance. F3 shows the CPU and GPU time of every render pass.

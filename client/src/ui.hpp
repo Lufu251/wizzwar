@@ -1,7 +1,9 @@
 // All screens and the HUD, drawn with Dear ImGui.
 #pragma once
 #include "input.hpp"
+#include "net/rejoin.hpp"
 #include "net/session.hpp"
+#include "net/training.hpp"
 #include "scene.hpp"
 #include "settings.hpp"
 #include <imgui.h>
@@ -10,13 +12,13 @@ struct SDL_Window;
 
 namespace wz {
 
-enum class Screen { Main, Connect, Settings, Spellbook };
+enum class Screen { Main, Training, Connect, Settings, Spellbook };
 
-struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; };
+struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; std::string news = {}; }; // news: only a message
 
 class Ui {
 public:
-    Ui(Settings& settings, Session& session, Scene& scene, Audio& audio, const std::filesystem::path& assetDir);
+    Ui(Settings& settings, Session& session, Training& training, RejoinFile& rejoin, Scene& scene, Audio& audio, const std::filesystem::path& assetDir);
     ~Ui();
 
     void begin(SDL_Window* window, glm::vec2 size, float dt); // starts the ImGui frame
@@ -26,6 +28,7 @@ public:
     void menus();                                  // everything outside of a match
     void hud(const WorldView& v, const Input& in, float dt);
     void pauseMenu();
+    void lostConnection();                         // over the frozen match, while the session tries to come back
     void onEvent(const GameEvent& e, const Session& s);
     void onMatchStart();
     void onElements(const InputCmd& in); // elements just pressed, before the simulation gets them
@@ -60,6 +63,10 @@ private:
     float px(float v) const { return v * m_scale; }
     // ui_menu.cpp
     void mainMenu();
+    void trainingMenu();
+    void trainingPanel();
+    bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine); // true: clicked
+    const Arena* mapFile(const std::string& id);
     void mapPreview(const std::string& id, glm::vec2 size);
     ImTextureData* mapPicture(const std::string& id, float width);
     void connectMenu();
@@ -74,6 +81,7 @@ private:
     void points(ImDrawList* d, const WorldView& v, glm::vec2 mid);
     void playerPanel(ImDrawList* d, const WorldView& v);
     void messages(ImDrawList* d, const WorldView& v);
+    void connectionNews();
     void scoreboard(const WorldView& v);
     void debugOverlay(ImDrawList* d);
     void onElement(Element e, ElementSet& queue);
@@ -88,6 +96,8 @@ private:
 
     Settings& m_settings;
     Session& m_session;
+    Training& m_training;
+    RejoinFile& m_rejoin;
     Scene& m_scene;
     Audio& m_audio;
     ImFont *m_body = nullptr, *m_title = nullptr;
@@ -112,9 +122,14 @@ private:
     ImU32 m_momentColor = 0;
     float m_momentAge = 10, m_sinceKill = 100, m_beat = 0, m_spawnGlow = 0, m_healthTrail = 0, m_bigAge = 10;
     int m_series = 0;
+    bool m_lived = false; // have we been on the field in this match?
+    std::map<u8, std::string> m_lost; // whose connection is lost, by slot
     std::string m_lastBig;
     bool m_textInput = false, m_connectAttempted = false;
     int m_settingsTab = 0;
+    std::string m_chosenMap; // for training
+    std::optional<RejoinFile::Found> m_return; // a match to go back to
+    float m_returnAge = 100; // since we looked for it
 };
 
 inline ImVec2 im(glm::vec2 v) { return {v.x, v.y}; }

@@ -64,10 +64,14 @@ struct Actor {
     float sinceHit = 100;  // for dummy regeneration
     u8 lastHitBy = kNoActor;
     float lastHitAge = 1000;
+    u8 lastEnemy = kNoActor; // the same, but not wiped out by a teammate: who gets the kill if this wizard leaves the field
+    float lastEnemyAge = 1000;
+    bool left = false;       // the body of someone who has left the field: not a player any more, gone in a moment
     float deadTime = 0;
     float shownDamage = 0, shownHeal = 0; // collected until the next damage number
     struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; bool warded = true; } sustained; // same, for the Hit event
     std::array<vec2, 32> history{};
+    struct { vec2 from{0}, to{0}; bool found = false; float stuck = 0, wait = 0; } path; // dummies: the stretch they walk, seconds without getting on, pause
 };
 
 struct Projectile {
@@ -105,8 +109,11 @@ public:
 
     u8 addActor(u8 team, bool dummy, u8 slot = kNoActor); // slot: ask for a specific id
     void removeActor(u8 id);
+    bool leave(u8 id); // takes a wizard off the field. True if that was a kill for the last enemy: then the body stays for a moment
     void spawn(u8 id, const Spawn& at);
     void clearSpells();
+    void refresh(u8 id); // training: full health, no effects, nothing to wait for
+    void setCooldowns(bool on);
 
     // Runs one input for one wizard. Call zero or more times per tick, then step() once.
     void applyInput(u8 id, const InputCmd& in);
@@ -117,6 +124,7 @@ public:
     Payload payload(const ElementSet& s) const;
     void hit(u8 victim, u8 attacker, const Payload& p, float scale, vec2 dir, float knockScale, float dt = 0);
     void damage(u8 victim, u8 attacker, float amount);
+    static constexpr float kBodyStays = 2.5f; // seconds, long enough for the way a wizard dies
     void heal(u8 id, float amount);
 
     std::vector<Obb> solidWalls() const;
@@ -127,6 +135,7 @@ public:
     bool teams = false;         // players with the same team number are allies
     bool capture = false;       // the points of the map are in play
     bool friendlyPhase = false; // true while nobody may take damage (countdown)
+    DummyMode dummyMode = DummyMode::Stand;
     std::array<Actor, kMaxActors> actors;
     std::vector<Projectile> projectiles;
     std::vector<Structure> structures;
@@ -148,9 +157,13 @@ private:
     void stepStructures();
     void stepStorms();
     void stepActor(u8 id);
+    void stepDummy(u8 id);
+    void findPath(Actor& a) const;
     void blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner);
     void emitHit(u8 victim, u8 attacker, float amount, vec2 dir, float push, const ElementSet& elems, u8 flags);
     void flushDamage(u8 id);
+    void rememberHit(u8 victim, u8 attacker);
+    void forget(u8 id); // everything of this wizard that is still around
     void damageStructure(Structure& s, float amount);
     void removeDeadStructures();
     void explodeMine(const Structure& s);
@@ -166,6 +179,7 @@ private:
     std::mt19937 m_rng;
     std::array<u32, kMaxActors> m_viewTick{};
     u16 m_nextId = 1;
+    bool m_noCooldowns = false;
     bool m_reflected = false; // the damage being dealt comes from a reflected beam
 };
 

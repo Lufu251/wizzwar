@@ -1,5 +1,6 @@
 #pragma once
 #include "protocol.hpp"
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <enet/enet.h>
@@ -18,6 +19,10 @@ struct ServerConfig {
     bool voting = true;     // players choose the map and, unless "mode" forces one, the mode
     bool fitPlayers = true; // skip maps that are too small or too large for the number of players
     MatchLimits limits;
+    float reconnectSeconds = 60; // how long the place of a player with a lost connection is reserved, 0 = not at all
+    // Not in the settings file, only for the training that a client starts for its own player:
+    bool localOnly = false;                  // cannot be reached from other computers
+    std::optional<TrainingOptions> training; // the player may change the sandbox
 };
 ServerConfig loadServerConfig(const std::filesystem::path& file);
 
@@ -30,6 +35,7 @@ public:
 
     void pump(int waitMs); // handle network traffic
     void tick();           // one 60 Hz step
+    void run(const std::atomic<bool>& stop); // pump and tick in real time until told to stop
     void shutdown(const std::string& reason);
 
     // For tests
@@ -52,9 +58,9 @@ private:
     struct Client {
         ENetPeer* peer = nullptr;
         double connectedAt = 0;
+        double heardAt = 0;    // when the player last gave a sign of life
+        u32 receiveTime = 0;   // the same in the time of ENet, to notice changes
         int slot = -1; // -1 until the Hello was accepted
-        std::string name;
-        u8 team = 0;
         bool ready = false;
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
@@ -67,9 +73,23 @@ private:
         int strikes = 0;
     };
 
+    struct Seat { // what stays while the connection is lost
+        bool used = false;
+        std::string name;
+        u8 team = 0;
+        Token token;
+        Token before;      // the one used to come back. Works until the new connection has proved itself, in case that one is lost right away
+        double until = 0;  // > 0: nobody is connected, and at this time the place is free again
+    };
+
     void onPacket(Client& c, const u8* data, size_t n);
     void onHello(Client& c, const u8* data, size_t n);
-    void onDisconnect(Client& c);
+    void onReturn(Client& c, int slot, const Token& token);
+    void welcome(Client& c);
+    void onDisconnect(Client& c, bool onPurpose);
+    void freeSeat(int slot);
+    Seat& seat(const Client& c) { return m_seats[size_t(c.slot)]; }
+    Token newToken() const;
     void reject(Client& c, const std::string& reason);
     void strike(Client& c, int amount, const char* why);
     Client* bySlot(int slot);
@@ -93,6 +113,8 @@ private:
     std::filesystem::path m_dataDir;
     ENetHost* m_host = nullptr;
     std::vector<Client> m_clients; // index = peer index
+    std::array<Seat, kMaxPlayers> m_seats;
+    double m_matchOver = -1000; // when the last real match ended
     std::string m_balance;
     GameData m_gd{};
     struct Map { std::string json; Arena arena; u64 checksum; };

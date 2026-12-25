@@ -9,7 +9,7 @@ static std::string clock(float s) {
 }
 
 ImU32 Ui::nameColor(u8 slot, float alpha) const {
-    const RosterEntry* p = m_session.player(slot);
+    const RosterEntry* p = m_session.known(slot);
     return toU32(glm::mix(playerColor(slot, p ? p->team : 0, m_session.matchInfo.mode), glm::vec3(1), 0.25f), alpha);
 }
 
@@ -25,6 +25,9 @@ void Ui::onMatchStart() {
     m_series = 0;
     m_sinceKill = 100;
     m_killer.clear();
+    m_lived = false;
+    m_lost.clear();
+    m_lastHealth = m_healthTrail = 0;
 }
 
 // The part of the queue that the next element goes to: while a cast waits for its turn, that is the spell after it.
@@ -95,7 +98,7 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
     const u8 me = s.slot;
     if (e.type == EventType::Respawn && e.actor == me) m_spawnGlow = 1, m_killer.clear();
     if (e.type == EventType::PointTaken || e.type == EventType::PointLost) {
-        const RosterEntry* p = s.player(me);
+        const RosterEntry* p = s.known(me);
         if (!p || !s.arena) return;
         bool taken = e.type == EventType::PointTaken, ours = e.flags == p->team, good = taken == ours;
         std::string which = s.arena->points.size() < 2 ? "The point" : std::format("Point {}", char('A' + e.value % 26));
@@ -108,11 +111,11 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
     }
     if (e.type != EventType::Death) return;
     if (e.actor == me) {
-        const RosterEntry* by = s.player(e.other);
+        const RosterEntry* by = s.known(e.other);
         m_killer = by && e.other != me ? "Defeated by " + by->name : "";
         m_series = 0;
     } else if (e.other == me) {
-        const RosterEntry *a = s.player(me), *b = s.player(e.actor);
+        const RosterEntry *a = s.known(me), *b = s.known(e.actor);
         bool friendly = a && b && isTeamMode(s.matchInfo.mode) && a->team == b->team;
         if (friendly && (e.flags & DeathReflected)) return; // an accident without a penalty
         m_series = friendly ? 0 : m_sinceKill < m_scene.fx.tune("moments.multiKill") ? m_series + 1 : 1;
@@ -129,18 +132,35 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
         }
     }
     KillEntry k;
-    auto name = [&](u8 id) { const RosterEntry* p = s.player(id); return p ? p->name : std::string("Training dummy"); };
+    auto name = [&](u8 id) { const RosterEntry* p = s.known(id); return p ? p->name : std::string("Training dummy"); };
     k.victim = name(e.actor);
     k.fell = e.flags & DeathFell;
     k.victimColor = nameColor(e.actor);
     if (e.other != kNoActor && e.other != e.actor) {
         k.killer = name(e.other);
         k.killerColor = nameColor(e.other);
-        const RosterEntry *a = s.player(e.other), *b = s.player(e.actor);
+        const RosterEntry *a = s.known(e.other), *b = s.known(e.actor);
         if (a && b && isTeamMode(s.matchInfo.mode) && a->team == b->team) k.killer += " (team kill)";
     }
     m_kills.push_back(k);
     if (m_kills.size() > 6) m_kills.erase(m_kills.begin());
+}
+
+// Who lost the connection, who is back and who has given up: found by comparing the list of players
+void Ui::connectionNews() {
+    auto tell = [&](const std::string& news) {
+        m_kills.push_back({.news = news});
+        if (m_kills.size() > 6) m_kills.erase(m_kills.begin());
+    };
+    for (const RosterEntry& p : m_session.roster.players)
+        if (p.lostFor && m_lost.emplace(p.slot, p.name).second) tell(p.name + " lost the connection");
+    std::erase_if(m_lost, [&](const auto& l) {
+        const RosterEntry* p = m_session.player(l.first);
+        bool same = p && p->name == l.second;
+        if (same && p->lostFor) return false;
+        tell(l.second + (same ? " is back" : " did not come back"));
+        return true;
+    });
 }
 
 void Ui::overhead(ImDrawList* d, const WorldView& v) {
@@ -227,8 +247,8 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         }
     } else {
         box(cx - px(130), cx + px(130), IM_COL32(24, 18, 44, 235));
-        text(d, m_title, px(32), {cx, y + px(11)}, IM_COL32_WHITE, "Sandbox", 0.5f);
-        text(d, m_body, px(18), {cx, y + px(60)}, IM_COL32(220, 215, 240, 230), "Practise on the dummies. A match starts once friends join.", 0.5f);
+        text(d, m_title, px(32), {cx, y + px(11)}, IM_COL32_WHITE, m_training.active() ? "Training" : "Sandbox", 0.5f);
+        text(d, m_body, px(18), {cx, y + px(60)}, IM_COL32(220, 215, 240, 230), m_training.active() ? "Esc: dummies, cooldowns and other maps" : "Practise on the dummies. A match starts once friends join.", 0.5f);
     }
 }
 
@@ -379,19 +399,24 @@ void Ui::messages(ImDrawList* d, const WorldView& v) {
     Mode mode = m_session.matchInfo.mode;
     std::string big, small;
     ImU32 col = IM_COL32_WHITE;
-    auto playerName = [&](u8 id) { const RosterEntry* p = m_session.player(id); return p ? p->name : std::string("Nobody"); };
+    auto playerName = [&](u8 id) { const RosterEntry* p = m_session.known(id); return p ? p->name : std::string("Nobody"); };
 
     switch (v.phase) {
     case Phase::Countdown:
         big = std::to_string(std::max(1, int(std::ceil(v.timer))));
-        small = mode == Mode::LastWizardStanding ? "Be the last wizard alive" : mode == Mode::Capture ? "Stand in the circles to hold them. Friendly fire is on" : "Friendly fire is on";
+        small = mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back" : mode == Mode::LastWizardStanding ? "Be the last wizard alive" : mode == Mode::Capture ? "Stand in the circles to hold them. Friendly fire is on" : "Friendly fire is on";
         break;
     case Phase::Playing:
         if (m_goTime < 1) {
             big = "Fight!";
             col = IM_COL32(255, 215, 100, int(255 * std::min(1.f, (1 - m_goTime) * 3)));
         }
-        if (me && !(me->status & StAlive)) {
+        if (me && (me->status & StAlive)) m_lived = true;
+        else if (me && !m_lived) { // joined or came back while the match is running
+            big = "Get ready";
+            col = IM_COL32(255, 215, 100, 255);
+            small = mode == Mode::LastWizardStanding ? "You join in the next round" : std::format("You join in {:.0f}", std::ceil(v.respawnIn));
+        } else if (me) {
             big = "You are down";
             col = IM_COL32(255, 120, 110, 255);
             small = (m_killer.empty() ? "" : m_killer + ".  ") + (mode == Mode::LastWizardStanding ? "Watching until the next round" : std::format("Back in {:.0f}", std::ceil(v.respawnIn)));
@@ -400,6 +425,7 @@ void Ui::messages(ImDrawList* d, const WorldView& v) {
     case Phase::RoundEnd:
         big = v.winner == kNoActor ? "Nobody survived" : v.winner == m_session.slot ? "You win the round!" : playerName(v.winner) + " wins the round";
         if (v.winner != kNoActor) col = nameColor(v.winner);
+        if (mode == Mode::LastWizardStanding && v.timer <= 0 && m_session.connected() < 2) small = "Waiting for the others to come back";
         break;
     case Phase::MatchEnd:
         if (v.winner == kNoActor) big = "Draw";
@@ -451,12 +477,12 @@ void Ui::scoreboard(const WorldView& v) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushStyleColor(ImGuiCol_Text, nameColor(p.slot));
-            ImGui::TextUnformatted((p.name + (p.slot == m_session.slot ? "  (you)" : "")).c_str());
+            ImGui::TextUnformatted((p.lostFor ? std::format("{} lost the connection ({} s)", p.name, p.lostFor) : p.name + (p.slot == m_session.slot ? "  (you)" : "")).c_str());
             ImGui::PopStyleColor();
             if (rounds) { ImGui::TableNextColumn(); ImGui::Text("%d", p.score); }
             ImGui::TableNextColumn(); ImGui::Text("%d", p.kills);
             ImGui::TableNextColumn(); ImGui::Text("%d", p.deaths);
-            ImGui::TableNextColumn(); ImGui::Text("%d ms", p.ping);
+            ImGui::TableNextColumn(); p.lostFor ? ImGui::TextUnformatted("-") : ImGui::Text("%d ms", p.ping);
         }
         ImGui::EndTable();
     }
@@ -578,7 +604,7 @@ void Ui::feedback(ImDrawList* d, const WorldView& v, float dt) {
     if (me && m_session.gd) {
         float k = me->health / m_session.gd->wizard.health, low = tune("moments.lowHealth");
         m_healthTrail = k >= m_healthTrail ? k : std::max(k, m_healthTrail - dt * (m_hurt > 0.15f ? 0.1f : 0.8f));
-        if ((me->status & StAlive) && k < low && v.phase == Phase::Playing) {
+        if ((me->status & StAlive) && k < low && v.phase == Phase::Playing && m_session.state == Session::State::Match) {
             if (m_beat > 0.62f + 0.45f * k / low) {
                 m_beat = 0;
                 m_audio.play(Sound::Heartbeat, tune("sound.heartbeat.volume"));
@@ -636,10 +662,16 @@ void Ui::hud(const WorldView& v, const Input& in, float dt) {
     scoreHeader(d, v);
     messages(d, v);
 
+    connectionNews();
     float y = px(20);
     for (KillEntry& k : m_kills) {
         k.age += dt;
         float x = m_size.x - px(22);
+        if (!k.news.empty()) {
+            text(d, m_body, px(18), {x, y}, IM_COL32(255, 215, 130, 255), k.news, 1);
+            y += px(28);
+            continue;
+        }
         if (k.killer.empty()) { // own spell, burning or the shrinking circle
             text(d, m_body, px(17), {x, y + px(1)}, IM_COL32(200, 195, 220, 255), "fell", 1);
             x -= m_body->CalcTextSizeA(px(17), FLT_MAX, 0, "fell").x + px(20);

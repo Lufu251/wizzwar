@@ -18,6 +18,7 @@ constexpr float kDt = 1.0f / kTickRate;
 constexpr int kSnapshotInterval = 2; // ticks between snapshots -> 30 Hz
 constexpr int kMaxPlayers = 8;
 constexpr int kMaxActors = 16; // players + training dummies
+constexpr int kMaxDummies = kMaxActors - kMaxPlayers;
 constexpr int kQueueSize = 3;
 constexpr u8 kNoActor = 0xff;
 constexpr float kPi = 3.14159265358979f;
@@ -40,6 +41,7 @@ constexpr bool isTeamMode(Mode m) { return m == Mode::TeamDeathmatch || m == Mod
 constexpr const char* modeTitle(Mode m) {
     return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : "Sandbox";
 }
+enum class DummyMode : u8 { Stand, Walk, Barrier, Count }; // what training dummies do
 constexpr int kMaxPoints = 3; // places to hold in Capture
 enum class Phase : u8 { Lobby, Countdown, Playing, RoundEnd, MatchEnd };
 

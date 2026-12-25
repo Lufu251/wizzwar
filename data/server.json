@@ -8,6 +8,7 @@
   "mode": "map",              // "map" = by vote, or the mode each map was built for. "tdm", "lws" or "capture" to force one mode
   "mapRotation": ["shattered_span", "sunken_courtyard", "ember_rift", "frostmere", "pumpkin_hollow", "harvest_vale",
                   "sunken_ruins", "forgotten_citadel", "overgrown_monastery", "crystal_cavern"],
+  "reconnectSeconds": 60,     // whoever loses the connection during a match keeps their place, team and score this long. 0 = off, at most 600
   "fitMapsToPlayers": true,   // skip maps that are too small or too large for the number of players
 
   // 0 = use the value from data/balance/match.json

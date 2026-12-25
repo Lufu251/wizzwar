@@ -221,7 +221,7 @@ static void collide(PlayerCore& p, const StepEnv& env) {
     for (int i = 0; i < 2; ++i) pushOutOfMap(p.pos, r, env, flying);
 }
 
-void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector<CastEvent>& out) {
+static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector<CastEvent>& out) {
     const GameData& gd = env.gd;
     p.cooldown = approach(p.cooldown, kDt);
     for (float& c : p.magickCd) c = approach(c, kDt);
@@ -364,6 +364,11 @@ void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector
         stopWaiting();
     }
     collide(p, env);
+}
+
+void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector<CastEvent>& out) {
+    advance(p, in, env, out);
+    if (p.noCooldowns) p.cooldown = 0, p.magickCd = {};
 }
 
 StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, bool ring, const GameData& gd, const Arena& arena, bool capture) {

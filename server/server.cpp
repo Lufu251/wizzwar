@@ -2,6 +2,7 @@
 #include "json_util.hpp"
 #include "log.hpp"
 #include <random>
+#include <thread>
 
 namespace wz {
 
@@ -20,6 +21,7 @@ ServerConfig loadServerConfig(const std::filesystem::path& file) {
         for (const json& m : child(j, "mapRotation")) c.rotation.push_back(m.get<std::string>());
         if (c.rotation.empty()) throw std::runtime_error("\"mapRotation\" is empty");
         c.fitPlayers = j.value("fitMapsToPlayers", true);
+        if (j.contains("reconnectSeconds")) c.reconnectSeconds = num(j, "reconnectSeconds", 0, kMaxReconnectSeconds);
         if (j.contains("killsToWin")) c.limits.killsToWin = int(num(j, "killsToWin", 0, 1000));
         if (j.contains("timeLimitSeconds")) c.limits.timeLimit = num(j, "timeLimitSeconds", 0, 36000);
         if (j.contains("scoreToWin")) c.limits.scoreToWin = int(num(j, "scoreToWin", 0, 10000));
@@ -34,6 +36,7 @@ Server::Server(ServerConfig cfg, std::filesystem::path dataDir) : m_cfg(std::mov
     loadData();
     ENetAddress addr{};
     addr.host = ENET_HOST_ANY;
+    if (m_cfg.localOnly) enet_address_set_host_ip(&addr, "127.0.0.1");
     addr.port = m_cfg.port;
     // A few spare connections so that a full server can still say that it is full.
     m_host = enet_host_create(&addr, size_t(m_cfg.maxPlayers) + 4, kChannels, 0, 0);
@@ -72,8 +75,8 @@ Server::Client* Server::bySlot(int slot) {
 }
 u8 Server::smallerTeam() const {
     int n[2] = {0, 0};
-    for (const Client& c : m_clients)
-        if (c.slot >= 0) ++n[c.team];
+    for (const Seat& s : m_seats)
+        if (s.used) ++n[s.team];
     return n[1] < n[0] ? 1 : 0;
 }
 
@@ -105,9 +108,10 @@ void Server::pump(int waitMs) {
         case ENET_EVENT_TYPE_CONNECT:
             c = {};
             c.peer = ev.peer;
-            c.connectedAt = m_now;
+            c.connectedAt = c.heardAt = m_now;
             c.control.last = c.state.last = m_now;
-            enet_peer_timeout(ev.peer, 32, 3000, 8000);
+            if (m_cfg.localOnly) enet_peer_timeout(ev.peer, 0, kLocalTimeout, kLocalTimeout);
+            else enet_peer_timeout(ev.peer, 32, 3000, 8000);
             enet_peer_throttle_configure(ev.peer, 5000, 32, 0); // never drop snapshots on purpose
             break;
         case ENET_EVENT_TYPE_RECEIVE:
@@ -115,7 +119,7 @@ void Server::pump(int waitMs) {
             enet_packet_destroy(ev.packet);
             break;
         case ENET_EVENT_TYPE_DISCONNECT:
-            onDisconnect(c);
+            onDisconnect(c, ev.data == kGoodbye);
             break;
         default: break;
         }
@@ -132,22 +136,45 @@ void Server::reject(Client& c, const std::string& reason) {
 void Server::strike(Client& c, int amount, const char* why) {
     c.strikes += amount;
     if (c.strikes < 100) return;
-    logInfo("kicking {}: {}", c.name.empty() ? "a client" : c.name, why);
+    logInfo("kicking {}: {}", c.slot < 0 ? "a client" : seat(c).name, why);
     c.strikes = -1000000; // only once
     reject(c, std::string("Kicked: ") + why);
-    onDisconnect(c);
+    onDisconnect(c, true);
 }
 
-void Server::onDisconnect(Client& c) {
-    if (c.slot >= 0) {
-        logInfo("{} left (slot {})", c.name, c.slot);
-        int slot = c.slot;
-        c.slot = -1;
-        if (m_match) m_match->removePlayer(u8(slot));
-        m_notice = c.name + " left";
-        m_rosterDirty = true;
-    }
+void Server::onDisconnect(Client& c, bool onPurpose) {
     c.peer = nullptr;
+    if (c.slot < 0) return; // never got in, was kicked, or came back on another connection
+    const int slot = std::exchange(c.slot, -1);
+    Seat& s = m_seats[size_t(slot)];
+    // It takes a few seconds to notice a loss, and the match may have ended since then
+    bool inMatch = m_match ? m_match->mode != Mode::Sandbox : c.heardAt <= m_matchOver;
+    if (!onPurpose && m_cfg.reconnectSeconds > 0 && inMatch) {
+        logInfo("{} lost the connection (slot {})", s.name, slot);
+        s.until = m_now + double(m_cfg.reconnectSeconds);
+        if (m_match) m_match->leaveField(u8(slot));
+        m_notice = s.name + " lost the connection";
+    } else {
+        logInfo("{} left (slot {})", s.name, slot);
+        m_notice = s.name + " left";
+        freeSeat(slot);
+    }
+    m_rosterDirty = true;
+}
+
+void Server::freeSeat(int slot) {
+    if (m_match) m_match->removePlayer(u8(slot));
+    m_seats[size_t(slot)] = {};
+    m_rosterDirty = true;
+}
+
+Token Server::newToken() const {
+    if (m_cfg.reconnectSeconds <= 0) return {};
+    std::random_device rd; // the one of the operating system: cannot be guessed
+    Token t;
+    while (!t)
+        for (u64& v : t.v) v = u64(rd()) << 32 | rd();
+    return t;
 }
 
 void Server::onPacket(Client& c, const u8* data, size_t n) {
@@ -158,6 +185,8 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
         else strike(c, 20, "invalid packets");
         return;
     }
+    c.heardAt = m_now;
+    seat(c).before = {};
     if (id == Msg::Inputs) {
         if (!c.state.take(m_now)) return strike(c, 1, "too many packets");
         auto m = decode<InputsMsg>(data, n);
@@ -175,8 +204,8 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
     switch (id) {
     case Msg::SetTeam:
         if (auto m = decode<SetTeamMsg>(data, n)) {
-            if (!m_match && c.team != m->team) {
-                c.team = m->team;
+            if (!m_match && seat(c).team != m->team) {
+                seat(c).team = m->team;
                 c.ready = false;
                 m_rosterDirty = true;
             }
@@ -208,6 +237,14 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
             return;
         }
         break;
+    case Msg::Training:
+        if (auto m = decode<TrainingMsg>(data, n); m && m_cfg.training && m_match && m_match->mode == Mode::Sandbox) {
+            m_cfg.training = TrainingOptions{m->dummies, m->mode, m->cooldowns != 0};
+            m_match->setTraining(*m_cfg.training);
+            if (m->reset) m_match->resetTraining();
+            return;
+        }
+        break;
     default: break;
     }
     strike(c, 20, "invalid packets");
@@ -222,37 +259,81 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
     if (!m) return strike(c, 100, "invalid packets");
     if (m->password != m_cfg.password) {
         logInfo("connection refused: wrong password");
-        return reject(c, m->password.empty() ? "This server needs a password." : "Wrong password.");
+        return reject(c, m->password.empty() ? "This server needs a password." : kWrongPassword);
+    }
+    if (m->token) {
+        for (int i = 0; i < kMaxPlayers; ++i)
+            if (const Seat& s = m_seats[size_t(i)]; s.used && (m->token == s.token || m->token == s.before)) return onReturn(c, i, m->token);
+        logInfo("connection refused: no place is reserved for this player");
+        return reject(c, "Your place in the match is no longer reserved.");
     }
     int slot = -1;
     for (int i = 0; i < m_cfg.maxPlayers && slot < 0; ++i)
-        if (!bySlot(i)) slot = i;
+        if (!m_seats[size_t(i)].used) slot = i;
     if (slot < 0) return reject(c, "The server is full.");
 
     std::string name = cleanName(m->name), base = name;
-    for (int i = 2; std::any_of(m_clients.begin(), m_clients.end(), [&](const Client& o) { return o.slot >= 0 && o.name == name; }); ++i)
+    for (int i = 2; std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); ++i)
         name = base + " (" + std::to_string(i) + ")";
-    c.team = smallerTeam();
+    const u8 team = smallerTeam();
+    m_seats[size_t(slot)] = {true, name, team, newToken(), {}, 0};
     c.slot = slot;
-    c.name = name;
     c.ready = false;
-    logInfo("{} joined (slot {})", c.name, slot);
+    logInfo("{} joined (slot {})", name, slot);
+    welcome(c);
+    m_notice = name + " joined";
+    if (m_match && m_match->mode == Mode::Sandbox) {
+        m_match->finish();
+        m_notice = name + " joined: sandbox ended, get ready for a real match!";
+    } else if (m_match) {
+        m_match->addPlayer(u8(slot), team);
+        sendMatchStart(c);
+    }
+}
 
+// Somebody with a valid token. The server may not even have noticed that the old connection is gone.
+void Server::onReturn(Client& c, int slot, const Token& token) {
+    Seat& s = m_seats[size_t(slot)];
+    Client* old = bySlot(slot);
+    if (old) {
+        c.ready = old->ready;
+        c.mapVote = old->mapVote;
+        c.modeVote = old->modeVote;
+        c.lastAim = old->lastAim;
+        old->slot = -1; // whatever still happens to that connection does not concern this player any more
+        reject(*old, "You came back on another connection.");
+        old->peer = nullptr;
+    }
+    c.slot = slot;
+    s.until = 0;
+    s.before = token;
+    s.token = newToken();
+    logInfo("{} is back (slot {})", s.name, slot);
+    welcome(c);
+    m_notice = s.name + " is back";
+    if (!m_match) return;
+    if (m_match->mode == Mode::Sandbox) {
+        if (!old) m_match->finish();
+        else sendMatchStart(c);
+        return;
+    }
+    if (!old) {
+        if (m_match->isReserved(u8(slot))) m_match->returnPlayer(u8(slot));
+        else m_match->addPlayer(u8(slot), s.team); // another match has started in the meantime
+    }
+    sendMatchStart(c);
+}
+
+void Server::welcome(Client& c) {
     WelcomeMsg w;
-    w.slot = u8(slot);
+    w.slot = u8(c.slot);
+    w.token = seat(c).token;
+    w.reconnectSeconds = u16(std::ceil(m_cfg.reconnectSeconds));
     w.serverName = m_cfg.name;
     w.balance = m_balance;
     for (const Map& map : m_maps) w.maps.push_back({map.arena.id, map.checksum});
     send(c, w, kChControl, true);
-    m_notice = c.name + " joined";
     m_rosterDirty = true;
-    if (m_match && m_match->mode == Mode::Sandbox) {
-        m_match->finish();
-        m_notice = c.name + " joined: sandbox ended, get ready for a real match!";
-    } else if (m_match) {
-        m_match->addPlayer(u8(slot), c.team);
-        sendMatchStart(c);
-    }
 }
 
 void Server::sendRoster() {
@@ -275,16 +356,18 @@ void Server::sendRoster() {
     r.notice = m_notice;
     r.maxPlayers = u8(m_cfg.maxPlayers);
     for (int s = 0; s < kMaxPlayers; ++s)
-        if (Client* c = bySlot(s)) {
+        if (const Seat& seat = m_seats[size_t(s)]; seat.used) {
+            const Client* c = bySlot(s);
             RosterEntry e;
             e.slot = u8(s);
-            e.name = c->name;
-            e.team = c->team;
-            e.ready = c->ready;
+            e.name = seat.name;
+            e.team = seat.team;
+            if (c) e.ready = c->ready;
+            else e.lostFor = u16(std::clamp(std::ceil(seat.until - m_now - 0.01), 1.0, double(kMaxReconnectSeconds)));
             for (size_t i = 0; i < r.candidates.size(); ++i)
-                if (r.candidates[i].id == c->mapVote) e.mapVote = u8(i);
-            e.modeVote = r.modeVote ? c->modeVote : kNoVote;
-            e.ping = u16(std::min<u32>(c->peer->roundTripTime, 9999));
+                if (c && r.candidates[i].id == c->mapVote) e.mapVote = u8(i);
+            e.modeVote = c && r.modeVote ? c->modeVote : kNoVote;
+            if (c) e.ping = u16(std::min<u32>(c->peer->roundTripTime, 9999));
             if (m_match) {
                 const PlayerStats& st = m_match->stats[size_t(s)];
                 e.kills = i16(st.kills);
@@ -387,7 +470,7 @@ void Server::lobbyTick() {
         if (c.slot >= 0) {
             ++n;
             ready += c.ready;
-            ++team[c.team];
+            ++team[seat(c).team];
         }
     if (n == 0 || ready < n) return;
     if (n > 1 && isTeamMode(nextMode()) && (team[0] == 0 || team[1] == 0)) {
@@ -405,7 +488,7 @@ void Server::startMatch() {
     std::vector<Match::Entrant> players;
     for (Client& c : m_clients)
         if (c.slot >= 0) {
-            players.push_back({u8(c.slot), c.team});
+            players.push_back({u8(c.slot), seat(c).team});
             c.inputs.clear();
             c.newestSeq = c.ackSeq = 0;
             c.budget = 0;
@@ -415,6 +498,7 @@ void Server::startMatch() {
     Mode mode = players.size() == 1 ? Mode::Sandbox : nextMode();
     m_match = std::make_unique<Match>(m_gd, arena, mode, m_cfg.limits, players, m_seed++);
     m_match->world.tick = m_tick;
+    if (mode == Mode::Sandbox && m_cfg.training) m_match->setTraining(*m_cfg.training);
     ++m_matchId;
     m_events.clear();
     m_notice.clear();
@@ -430,6 +514,7 @@ void Server::endMatch() {
     m_match.reset();
     for (Client& c : m_clients) c.ready = false;
     if (!sandbox) {
+        m_matchOver = m_now;
         m_nextMap = (m_mapIndex + 1) % m_maps.size();
         m_lastMap = m_maps[m_mapIndex].arena.id;
         for (Client& c : m_clients) c.mapVote.clear(), c.modeVote = kNoVote;
@@ -471,6 +556,19 @@ void Server::runInputs(Client& c) {
 void Server::tick() {
     ++m_tick;
     for (Client& c : m_clients)
+        if (c.peer && c.peer->lastReceiveTime != c.receiveTime) c.receiveTime = c.peer->lastReceiveTime, c.heardAt = m_now;
+    for (Client& c : m_clients)
+        if (c.peer && c.slot >= 0 && !m_cfg.localOnly && m_now - c.heardAt > kMaxSilence) {
+            enet_peer_disconnect_now(c.peer, 0);
+            onDisconnect(c, false);
+        }
+    for (int i = 0; i < kMaxPlayers; ++i)
+        if (const Seat& s = m_seats[size_t(i)]; s.used && s.until > 0 && m_now >= s.until) {
+            logInfo("{} did not come back (slot {})", s.name, i);
+            m_notice = s.name + " did not come back";
+            freeSeat(i);
+        }
+    for (Client& c : m_clients)
         if (c.peer && c.slot < 0 && m_now - c.connectedAt > 5 && c.peer->state == ENET_PEER_STATE_CONNECTED) enet_peer_disconnect(c.peer, 0);
 
     if (m_match) {
@@ -501,6 +599,25 @@ void Server::sendState() {
         personalize(s, *m_match, u8(c.slot), c.ackSeq);
         send(c, s, kChState, false);
         if (!e.events.empty()) send(c, e, kChEvents, true);
+    }
+}
+
+void Server::run(const std::atomic<bool>& stop) {
+    using Clock = std::chrono::steady_clock;
+    const auto step = std::chrono::nanoseconds(1'000'000'000 / kTickRate);
+    auto next = Clock::now() + step;
+    while (!stop) {
+        auto now = Clock::now();
+        if (now < next) {
+            int ms = int(std::chrono::duration_cast<std::chrono::milliseconds>(next - now).count());
+            if (ms > 0) pump(ms);
+            else std::this_thread::sleep_until(next);
+            continue;
+        }
+        pump(0);
+        tick();
+        next += step;
+        if (now - next > std::chrono::milliseconds(250)) next = now; // the machine was asleep; do not try to catch up
     }
 }
 

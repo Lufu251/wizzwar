@@ -1,6 +1,8 @@
+#include "net/rejoin.hpp"
 #include "net/session.hpp"
 #include "server.hpp"
 #include "test.hpp"
+#include <fstream>
 #include <random>
 #include <thread>
 using namespace wz;
@@ -28,6 +30,11 @@ struct Net {
         s.lag->jitterMs = lagMs > 0 ? 8 : 0;
         s.lag->loss = loss;
         s.connect("127.0.0.1", server.port(), name, pw, lagMs >= 0);
+        return s;
+    }
+    Session& comeBack(const Place& p, const std::string& pw = "", double seconds = 20) { // like a game that was started again
+        auto& s = *clients.emplace_back(std::make_unique<Session>());
+        s.comeBack(p, pw, seconds);
         return s;
     }
     template <class F> bool run(float seconds, F&& perTick) { // stops early when perTick returns true
@@ -99,7 +106,7 @@ static void playTest(int lagMs, float loss, float maxAverageError, const char* m
     cfg.rotation = {map};
     Net n(cfg);
     Session &a = n.add("A", "", lagMs, loss), &b = n.add("B", "", lagMs, loss);
-    REQUIRE(n.until(5, [&] { return a.state == S::Lobby && b.state == S::Lobby; }));
+    REQUIRE(n.until(8, [&] { return a.state == S::Lobby && b.state == S::Lobby; })); // as long as a client tries
     a.setReady(true);
     b.setReady(true);
     REQUIRE(n.until(8, [&] { return a.state == S::Match && b.state == S::Match && a.view(1).phase == Phase::Playing; }));
@@ -182,6 +189,19 @@ TEST(net_garbage_is_survived) {
     auto good = encode(snap);
     for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<SnapshotMsg>(good.data(), cut));
     CHECK(decode<SnapshotMsg>(good.data(), good.size()));
+    w.token.v = {1, 2};
+    w.reconnectSeconds = kMaxReconnectSeconds;
+    auto welcome = encode(w);
+    for (size_t cut = 0; cut < welcome.size(); ++cut) CHECK(!decode<WelcomeMsg>(welcome.data(), cut));
+    CHECK(decode<WelcomeMsg>(welcome.data(), welcome.size())->token == w.token);
+    w.reconnectSeconds = kMaxReconnectSeconds + 1;
+    welcome = encode(w);
+    CHECK(!decode<WelcomeMsg>(welcome.data(), welcome.size()));
+    HelloMsg hello;
+    hello.token.v = {3, 4};
+    auto h = encode(hello);
+    for (size_t cut = 0; cut < h.size(); ++cut) CHECK(!decode<HelloMsg>(h.data(), cut));
+    CHECK(decode<HelloMsg>(h.data(), h.size())->token == hello.token);
     for (int i = 0; i < 20000; ++i) {
         std::vector<u8> d(rng() % 200 + 1);
         for (u8& b : d) b = u8(rng());
@@ -190,6 +210,7 @@ TEST(net_garbage_is_survived) {
         d[0] = u8(Msg::Events); decode<EventsMsg>(d.data(), d.size());
         d[0] = u8(Msg::Hello); decode<HelloMsg>(d.data(), d.size());
         d[0] = u8(Msg::Roster); decode<RosterMsg>(d.data(), d.size());
+        d[0] = u8(Msg::Welcome); decode<WelcomeMsg>(d.data(), d.size());
     }
     // A rude client gets kicked, everyone else plays on
     Net n(config());
@@ -344,4 +365,217 @@ TEST(net_votes_that_make_no_sense_do_no_harm) {
     l.all[1]->vote("pumpkin_hollow", 77); // not a mode: counts as an invalid packet
     REQUIRE(l.until(2, [&] { return l.all[1]->roster.players.size() == 1; }));
     CHECK(l.all[1]->state == S::Lobby && l.all[1]->roster.players[0].modeVote == kNoVote);
+}
+
+// ---------------------------------------------------------------- lost connections
+
+// Two players in a running Team Deathmatch. Both connections go through a relay that can lose everything, like a pulled cable
+struct Lost {
+    Net n;
+    Session &a, &b;
+    static ServerConfig with(float seconds, const char* mode, const std::string& pw) {
+        ServerConfig c = config(mode);
+        c.reconnectSeconds = seconds;
+        c.password = pw;
+        return c;
+    }
+    explicit Lost(float seconds = 60, const char* mode = "tdm", const std::string& pw = "") : n(with(seconds, mode, pw)), a(n.add("A", pw, 0)), b(n.add("B", pw, 0)) {
+        REQUIRE(n.until(8, [&] { return a.state == S::Lobby && b.state == S::Lobby && b.roster.players.size() == 2; }));
+        a.setReady(true);
+        b.setReady(true);
+        REQUIRE(n.until(10, [&] { return a.state == S::Match && b.state == S::Match && b.view(1).phase == Phase::Playing && a.view(1).phase == Phase::Playing; }));
+        for (Actor& x : match().world.actors) x.protect = 0;
+    }
+    Match& match() { return *n.server.match(); }
+    void pull(Session& s) { s.lag->loss = 1; }
+    void plug(Session& s) { s.lag->loss = 0; }
+    bool noticed(u8 slot) { // by the server, and by the other player
+        return n.until(float(kMaxSilence) + 0.7f, [&] { const RosterEntry* e = b.player(slot); return e && e->lostFor > 0; });
+    }
+};
+
+TEST(net_a_lost_player_returns_with_place_team_and_score) {
+    Lost l;
+    const u8 slot = l.a.slot, team = l.a.player(slot)->team;
+    l.match().stats[slot].kills = 3;
+    l.match().stats[slot].deaths = 1;
+    const Token first = l.a.place.token;
+    CHECK(bool(first));
+    l.pull(l.a);
+    REQUIRE(l.noticed(slot));
+    CHECK(l.match().isReserved(slot) && !l.match().world.actors[slot].used && l.n.server.playerCount() == 1);
+    CHECK(l.b.player(slot)->name == "A" && l.b.player(slot)->lostFor <= 60 && l.b.player(slot)->kills == 3);
+    REQUIRE(l.n.until(10, [&] { return l.a.state == S::Lost; }));
+    CHECK(l.a.arena && l.a.secondsLeft() > 45 && l.a.secondsLeft() < 65);
+    l.n.run(2, [] { return false; });
+    CHECK(l.a.state == S::Lost); // keeps trying
+    l.plug(l.a);
+    REQUIRE(l.n.until(8, [&] { return l.a.state == S::Match; }));
+    CHECK(l.a.slot == slot && !(l.a.place.token == first));
+    CHECK(l.match().stats[slot].kills == 3 && l.match().stats[slot].deaths == 1 && l.match().world.actors[slot].team == team);
+    CHECK(!l.match().world.actors[slot].core.alive);
+    REQUIRE(l.n.until(2, [&] { return l.b.player(slot) && l.b.player(slot)->lostFor == 0; }));
+    CHECK(l.b.roster.players.size() == 2 && l.a.player(slot)->name == "A");
+    CHECK(l.n.until(testData().tdm.respawnDelay + 1, [&] { return l.match().world.actors[slot].core.alive; }));
+}
+TEST(net_returning_before_the_server_noticed_replaces_the_old_connection) {
+    Lost l;
+    const u8 slot = l.a.slot;
+    l.match().stats[slot].kills = 2;
+    l.match().world.damage(slot, kNoActor, 40);
+    const float health = l.match().world.actors[slot].health;
+    const vec2 pos = l.match().world.actors[slot].core.pos;
+    const Place place = l.a.place;
+    l.pull(l.a);
+    Session& again = l.n.comeBack(place);
+    REQUIRE(l.n.until(3, [&] { return again.state == S::Match; }));
+    const Actor& w = l.match().world.actors[slot];
+    CHECK(again.slot == slot && w.core.alive && w.health <= health && glm::length(w.core.pos - pos) < 0.5f && l.match().stats[slot].kills == 2);
+    CHECK(l.n.server.playerCount() == 2);
+    // The old connection times out now. That must not touch the new one
+    l.n.run(10, [&] { again.step({}); l.b.step({}); return false; });
+    CHECK(again.state == S::Match && again.slot == slot && l.n.server.playerCount() == 2 && !l.match().isReserved(slot) && l.match().world.actors[slot].used);
+    // The token has been used, and whoever tries it gets nothing
+    Session& thief = l.n.comeBack(place);
+    REQUIRE(l.n.until(4, [&] { return thief.state == S::Offline; }));
+    CHECK(thief.error.find("no longer reserved") != std::string::npos);
+    CHECK(again.state == S::Match && l.n.server.playerCount() == 2);
+}
+TEST(net_a_second_loss_during_the_return_locks_nobody_out) {
+    Lost l;
+    const Place place = l.a.place;
+    l.pull(l.a);
+    Session& first = l.n.comeBack(place); // gets a new token but never answers
+    REQUIRE(l.n.until(3, [&] { return l.n.server.playerCount() == 2 && first.state == S::Match; }));
+    Session& second = l.n.comeBack(place);
+    REQUIRE(l.n.until(3, [&] { return second.state == S::Match; }));
+    CHECK(second.slot == l.a.slot && l.n.server.playerCount() == 2);
+    REQUIRE(l.n.until(3, [&] { return first.state == S::Offline; }));
+}
+TEST(net_wrong_tokens_and_passwords_give_no_access) {
+    Lost l(60, "tdm", "secret");
+    const u8 slot = l.a.slot;
+    Place place = l.a.place;
+    CHECK(place.password);
+    l.pull(l.a);
+    REQUIRE(l.noticed(slot));
+    Session& wrongPassword = l.n.comeBack(place, "guess");
+    Place forged = place;
+    forged.token.v[1] ^= 1;
+    Session& wrongToken = l.n.comeBack(forged, "secret");
+    REQUIRE(l.n.until(4, [&] { return wrongPassword.state == S::Offline && wrongToken.state == S::Offline; }));
+    CHECK(wrongPassword.wrongPassword && !wrongToken.wrongPassword && wrongToken.error.find("no longer reserved") != std::string::npos);
+    CHECK(l.match().isReserved(slot) && l.n.server.playerCount() == 1);
+    Session& sameName = l.n.add("A", "secret"); // a name proves nothing
+    REQUIRE(l.n.until(4, [&] { return sameName.state == S::Match; }));
+    CHECK(sameName.slot != slot && l.match().isReserved(slot));
+    Session& right = l.n.comeBack(place, "secret");
+    REQUIRE(l.n.until(4, [&] { return right.state == S::Match; }));
+    CHECK(right.slot == slot);
+}
+TEST(net_the_match_ends_when_the_time_is_up) {
+    Lost l(3);
+    const u8 slot = l.a.slot;
+    const Place place = l.a.place;
+    l.pull(l.a);
+    REQUIRE(l.noticed(slot));
+    l.n.run(1.5f, [] { return false; });
+    REQUIRE(l.n.server.match() != nullptr);
+    CHECK(l.match().phase == Phase::Playing); // still waiting for them
+    REQUIRE(l.n.until(3, [&] { return !l.b.player(slot); }));
+    CHECK(!l.n.server.match() || l.match().phase == Phase::MatchEnd);
+    Session& late = l.n.comeBack(place);
+    REQUIRE(l.n.until(4, [&] { return late.state == S::Offline; }));
+    CHECK(late.error.find("no longer reserved") != std::string::npos);
+    l.plug(l.a);
+    REQUIRE(l.n.until(10, [&] { return l.a.state == S::Offline; }));
+    CHECK(!l.a.error.empty());
+}
+TEST(net_leaving_on_purpose_frees_the_place_at_once) {
+    Lost l;
+    const u8 slot = l.a.slot;
+    l.a.disconnect();
+    CHECK(!l.a.place.token);
+    REQUIRE(l.n.until(1, [&] { return !l.b.player(slot); }));
+    CHECK(!l.n.server.match() || l.match().phase == Phase::MatchEnd);
+}
+TEST(net_kicked_players_have_no_place_to_return_to) {
+    Lost l;
+    const u8 slot = l.a.slot;
+    for (int i = 0; i < 6; ++i) l.a.training({}, false); // a normal server does not know training
+    REQUIRE(l.n.until(3, [&] { return l.a.state == S::Offline && !l.b.player(slot); }));
+    CHECK(l.a.error.starts_with("Kicked"));
+}
+TEST(net_the_match_ends_first_and_the_place_stays) {
+    Lost l;
+    const u8 slot = l.a.slot, team = l.a.player(slot)->team;
+    l.pull(l.a);
+    l.match().finish(); // before anyone could notice the loss
+    REQUIRE(l.n.until(2, [&] { return l.b.state == S::Lobby; }));
+    REQUIRE(l.noticed(slot));
+    CHECK(!l.n.server.match());
+    REQUIRE(l.n.until(10, [&] { return l.a.state == S::Lost; }));
+    l.plug(l.a);
+    REQUIRE(l.n.until(8, [&] { return l.a.state == S::Lobby; }));
+    CHECK(l.a.slot == slot && l.a.player(slot)->team == team && l.a.player(slot)->lostFor == 0 && l.n.server.playerCount() == 2);
+}
+TEST(net_nobody_waits_for_an_empty_server) {
+    Lost l;
+    l.pull(l.a);
+    l.pull(l.b);
+    REQUIRE(l.n.until(12, [&] { return l.n.server.playerCount() == 0; }));
+    l.n.run(0.2f, [] { return false; });
+    CHECK(!l.n.server.match());
+}
+TEST(net_reserving_can_be_switched_off_and_needs_a_match) {
+    {
+        Lost l(0);
+        CHECK(!l.a.place.token);
+        const u8 slot = l.a.slot;
+        l.pull(l.a);
+        REQUIRE(l.n.until(12, [&] { return !l.b.player(slot) && l.a.state == S::Offline; }));
+        CHECK(l.a.error == "Lost the connection to the server.");
+    }
+    Net n(config()); // in the lobby
+    Session &a = n.add("A", "", 0), &b = n.add("B");
+    REQUIRE(n.until(8, [&] { return a.state == S::Lobby && b.state == S::Lobby && b.roster.players.size() == 2; }));
+    a.lag->loss = 1;
+    REQUIRE(n.until(12, [&] { return b.roster.players.size() == 1 && a.state == S::Offline; }));
+    CHECK(!a.error.empty());
+}
+TEST(net_the_place_is_remembered_in_a_file) {
+    namespace fs = std::filesystem;
+    const fs::path file = fs::temp_directory_path() / ("wizzwar_rejoin_" + std::to_string(std::random_device{}()) + ".json");
+    struct Cleanup { fs::path f; ~Cleanup() { std::error_code ec; fs::remove(f, ec); } } cleanup{file};
+    auto age = [&](int seconds) { fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::seconds(seconds)); };
+    Lost l;
+    RejoinFile mine(file), later(file); // the game that crashes, and the one after it
+    CHECK(!later.find());
+    mine.update(l.a, 0);
+    REQUIRE(fs::exists(file));
+#ifndef _WIN32
+    CHECK((fs::status(file).permissions() & fs::perms(077)) == fs::perms::none);
+#endif
+    CHECK(!later.find()); // still being played
+    age(10);
+    auto found = later.find();
+    REQUIRE(found.has_value());
+    CHECK(found->place.token == l.a.place.token && found->place.port == l.a.place.port && found->place.host == "127.0.0.1" && !found->place.password);
+    CHECK(found->secondsLeft > 51 && found->secondsLeft < 54);
+    mine.update(l.a, 5); // a sign of life
+    CHECK(!later.find());
+    age(100);
+    CHECK(!later.find() && !fs::exists(file)); // too late
+    RejoinFile next(file);
+    for (const char* damaged : {"", "{", "[]", "{\"address\": 5}", "{\"address\": \"x\", \"name\": \"\", \"port\": -1, \"seconds\": 60, \"password\": false, \"token\": [1]}"}) {
+        std::ofstream(file) << damaged;
+        age(10);
+        CHECK(!next.find() && !fs::exists(file));
+    }
+    RejoinFile again(file);
+    again.update(l.a, 0);
+    CHECK(fs::exists(file));
+    l.a.disconnect();
+    again.update(l.a, 1);
+    CHECK(!fs::exists(file)); // a normal goodbye
 }

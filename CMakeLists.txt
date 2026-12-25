@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 1.0.1 LANGUAGES C CXX)
+project(Wizzwar VERSION 1.1.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -41,9 +41,14 @@ if(WIN32)
     target_link_libraries(shared PUBLIC ws2_32 winmm)
 endif()
 
+# ---- hosting: runs matches for others; used by the server program, by the client for training and by the tests
+add_library(hosting STATIC server/server.cpp server/local.cpp)
+target_include_directories(hosting PUBLIC server)
+target_link_libraries(hosting PUBLIC shared)
+
 # ---- server: headless
-add_executable(wizzwar_server server/main.cpp server/server.cpp)
-target_link_libraries(wizzwar_server PRIVATE shared)
+add_executable(wizzwar_server server/main.cpp)
+target_link_libraries(wizzwar_server PRIVATE hosting)
 
 # Game files live next to the programs
 add_custom_target(game_files ALL
@@ -56,10 +61,10 @@ endif()
 
 if(WIZZWAR_TESTS)
     enable_testing()
-    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/net.cpp
-        server/server.cpp client/src/net/session.cpp client/src/camera.cpp client/src/dressing.cpp client/src/ground.cpp)
-    target_include_directories(wizzwar_tests PRIVATE server client/src)
+    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/net.cpp tests/training.cpp
+        client/src/net/session.cpp client/src/net/training.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/dressing.cpp client/src/ground.cpp)
+    target_include_directories(wizzwar_tests PRIVATE client/src)
     target_compile_definitions(wizzwar_tests PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
-    target_link_libraries(wizzwar_tests PRIVATE shared)
+    target_link_libraries(wizzwar_tests PRIVATE hosting)
     add_test(NAME wizzwar_tests COMMAND wizzwar_tests)
 endif()
