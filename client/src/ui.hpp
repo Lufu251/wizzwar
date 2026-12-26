@@ -6,6 +6,8 @@
 #include "net/training.hpp"
 #include "scene.hpp"
 #include "settings.hpp"
+#include "spectator.hpp"
+#include "tutorial.hpp"
 #include <imgui.h>
 
 struct SDL_Window;
@@ -35,6 +37,9 @@ public:
     void onMatchStart();
     void onElements(const InputCmd& in); // elements just pressed, before the simulation gets them
     void onCast(const CastEvent& c); // our own casts and failures
+    Spectator spectator;
+    Tutorial tutorial;
+    bool offerTutorial = false;      // to somebody who starts the game for the first time. Reset when they have decided
     float finale = 0;                // slow motion after the deciding kill: the results wait for it
 
     bool wantsMouse() const;
@@ -68,14 +73,20 @@ private:
     void mainMenu();
     void trainingMenu();
     void trainingPanel();
+    void startTutorial();
+    void tutorialMenu();                         // while paused
+    void lesson(ImDrawList* d); // what to do now
+    float keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s); // with the player's keys for {names}. Returns the height; d may be null
     bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine); // true: clicked
     const Arena* mapFile(const std::string& id);
     void mapPreview(const std::string& id, glm::vec2 size);
-    ImTextureData* mapPicture(const std::string& id, float width);
+    ImTextureData* picture(const std::filesystem::path& file, float width); // null = there is none
+    ImTextureData* mapPicture(const std::string& id, float width) { return picture(m_pictureDir / "maps" / (id + ".jpg"), width); } // made by scripts/map_pictures.sh. Maps made by players have none
     void connectMenu();
     void settingsMenu();
     void spellbook();
     void lobby();
+    void runningMatch(); // the lobby, while others play
     void voting();
     void connecting();
     // ui_hud.cpp
@@ -110,8 +121,12 @@ private:
     float m_scale = 1, m_time = 0, m_fps = 60;
     std::vector<KillEntry> m_kills;
     Phase m_lastPhase = Phase::Lobby;
-    int m_lastBeep = 0;
+    int m_lastBeep = 0, m_lobbyBeep = 0;
     int m_lastMatch = 0;
+    std::map<std::string, float> m_panelNeed; // height of what is in a panel, at scale 1
+    std::string m_panel;                      // the open one
+    float m_wantedScale = 1;
+    float m_scoreHeight = 0; // of the table of results, in the last frame
     float m_hurt = 0, m_lastHealth = 0, m_goTime = 10;
     // Element queue: how fresh each slot is, a merge or cancel that is still visible, a refused cast
     float m_pop[kQueueSize]{};
@@ -133,6 +148,7 @@ private:
     bool m_textInput = false, m_connectAttempted = false;
     int m_settingsTab = 0;
     std::string m_chosenMap; // for training
+    int m_lessonStep = 0, m_lessonTask = 0; // in the last frame
     std::optional<RejoinFile::Found> m_return; // a match to go back to
     float m_returnAge = 100; // since we looked for it
 };

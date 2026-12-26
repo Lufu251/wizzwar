@@ -30,10 +30,10 @@ get_property(spvs GLOBAL PROPERTY WZ_SHADERS)
 add_custom_target(shaders DEPENDS ${spvs})
 
 add_executable(wizzwar
-    src/main.cpp src/app.cpp src/settings.cpp src/input.cpp src/audio.cpp src/fx.cpp src/fx_spells.cpp src/fx_elements.cpp src/scene.cpp src/dressing.cpp src/ground.cpp src/maplook.cpp src/character.cpp
-    src/wizard.cpp src/tuning.cpp src/camera.cpp src/gallery.cpp
+    src/main.cpp src/app.cpp src/settings.cpp src/input.cpp src/audio.cpp src/music.cpp src/conductor.cpp src/fx.cpp src/fx_spells.cpp src/fx_elements.cpp src/scene.cpp src/dressing.cpp src/ground.cpp src/maplook.cpp src/character.cpp
+    src/wizard.cpp src/tuning.cpp src/camera.cpp src/spectator.cpp src/tutorial.cpp src/gallery.cpp
     src/ui_hud.cpp src/ui_menu.cpp src/ui_common.cpp src/net/session.cpp src/net/training.cpp src/net/rejoin.cpp
-    src/gfx/device.cpp src/gfx/renderer.cpp src/gfx/model.cpp src/third_party.cpp)
+    src/gfx/device.cpp src/gfx/renderer.cpp src/gfx/model.cpp src/third_party.cpp ${WIZZWAR_ICON})
 target_include_directories(wizzwar PRIVATE src)
 target_include_directories(wizzwar SYSTEM PRIVATE ${CGLTF_INCLUDE_DIR} ${STB_INCLUDE_DIR} ${MINIAUDIO_INCLUDE_DIR})
 target_compile_definitions(wizzwar PRIVATE VK_NO_PROTOTYPES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)

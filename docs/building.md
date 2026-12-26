@@ -61,11 +61,17 @@ Tick "Simulate a bad connection" when joining, or start with `--sim-latency 100 
 | Folder | Content |
 | --- | --- |
 | `shared` | the simulation, spell rules, data loading and network messages; used by both sides |
-| `server` | lobby, matches, reserved places, checks everything clients send. A library for the dedicated server and for training inside the client (`local.cpp`) |
+| `server` | lobby, matches, reserved places, match files, checks everything clients send. A library for the dedicated server and for training inside the client (`local.cpp`) |
 | `client` | Vulkan 1.3 renderer, input, sound, interface, prediction, reconnecting |
 | `tests` | rules, spells, matches, training, and real client/server connections with latency, loss and broken connections |
 
 The server runs the only true simulation at 60 ticks per second and sends 30 snapshots per second. Clients send inputs, never results. A client applies its own inputs immediately through the same code as the server (`shared/src/core.cpp`), and replays the unconfirmed ones on top of every snapshot. Other players are shown 100 ms in the past, and the server takes that into account when a beam or lightning is aimed at them.
+
+### Dummies and the tutorial
+
+A dummy is a wizard whose inputs come from a `Brain` (`shared/src/brain.cpp`) instead of the network: it looks at the world and returns the same `InputCmd` a player sends, so it follows the same rules and cooldowns. Real bots can start from there. What is missing for them is finding a way across a map, and different strengths.
+
+The lessons are in `client/src/tutorial.cpp`: texts, dummies, and what counts as done. Only what the server confirms counts, except cancelling elements, which happens before anything is sent. The tutorial runs on the training server; the interface only draws it.
 
 ### Libraries
 
@@ -78,7 +84,13 @@ Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because thei
 
 ### Scripted runs
 
-`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed. Use a current version: 1.3.275 wrongly reports that `pMultisampleState` is NULL (VUID 09026).
+`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` or `tutorial start` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed. Use a current version: 1.3.275 wrongly reports that `pMultisampleState` is NULL (VUID 09026).
+
+### Music and icon
+
+`client/src/music.cpp` makes the notes of a few instruments when the game starts and plays a small score with them live. `client/src/conductor.cpp` decides what fits the moment: calm in the menu and lobby, three levels in a match, an ending when it is decided. Nothing in there needs a sound device, so the tests cover both.
+
+The icon is drawn in `icon/wizzwar.svg`, with a simpler drawing for the small sizes in `icon/wizzwar_small.svg`. After changing one of them, `scripts/icons.sh` makes all other files again (needs `rsvg-convert` and ImageMagick).
 
 ### Find errors and measure
 
@@ -89,7 +101,9 @@ Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because thei
 | preset `release` | fully optimised, for measuring |
 | `scripts/benchmark.sh NAME` | measures start, loading and drawing. `--compare A B` shows two results side by side |
 | `scripts/pictures.sh NAME` | takes the same pictures of all maps and the main spells every time. `--compare A B` counts the pixels that differ |
-| `wizzwar_bots HOST:PORT COUNT [SECONDS] [churn]` | fills a server with players who fight on their own. With `churn` they also leave, vanish and come back |
+| `wizzwar_music OUT.wav SECONDS MOOD...` | writes the music into a file, to listen to it without playing: `calm`, `match0`, `match1`, `match2`, `won`, `lost` |
+| `wizzwar_stats FOLDER` | adds up the matches a server has recorded, see [hosting](hosting.md#match-statistics) |
+| `wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]` | fills a server with players who fight on their own. With `churn` they also leave, vanish and come back. With `lazy` they are often not ready, vote, mix the teams and join later |
 
 [Performance](performance.md) lists what has been measured so far, including what did not help.
 

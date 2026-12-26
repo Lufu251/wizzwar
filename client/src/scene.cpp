@@ -479,16 +479,13 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     VkExtent2D e = m_renderer.extent();
     float aspect = e.height ? float(e.width) / float(e.height) : 1.6f;
 
-    // Follow ourselves, or the nearest living wizard while waiting for the next round
+    // Follow ourselves, or whom we watch while waiting for the next round
     vec2 focus = m_focus - vec2(0, m_rig.tune.south);
-    const ActorState *me = nullptr, *other = nullptr;
-    for (const ActorState& a : v.actors) {
+    const ActorState* me = nullptr;
+    for (const ActorState& a : v.actors)
         if (a.id == s.slot) me = &a;
-        else if ((a.status & StAlive) && (!other || glm::length(a.pos - m_focus) < glm::length(other->pos - m_focus))) other = &a;
-    }
-    bool spectating = me && !(me->status & StAlive) && s.mode == Mode::LastWizardStanding && v.phase == Phase::Playing;
-    if (me && !spectating) focus = me->pos;
-    else if (other) focus = other->pos;
+    if (s.watch) focus = *s.watch;
+    else if (me) focus = me->pos;
     bool ending = finale.on || v.phase == Phase::MatchEnd;
     if (finale.on) focus = finale.pos;
     else if (v.phase == Phase::MatchEnd) { // a winner stands next to the table of results: ourselves if we won

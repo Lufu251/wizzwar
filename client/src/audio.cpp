@@ -2,16 +2,19 @@
 #include "voices.hpp"
 #include "log.hpp"
 #include "parallel.hpp"
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <miniaudio.h>
 #include <mutex>
 #include <random>
+#include <thread>
 #include <vector>
 
 namespace wz {
 
 static constexpr int kRate = 48000;
+static constexpr float kMusicLevel = 1.5f; // so that a slider at 60 % leaves it well below a fight, and at 100 % next to it
 using Samples = std::vector<float>;
 
 // ---------------------------------------------------------------- synthesis
@@ -566,6 +569,7 @@ bool isUi(Sound s) { return s == Sound::Click || s == Sound::Beep || s == Sound:
 // ---------------------------------------------------------------- mixing
 
 struct Audio::Impl {
+    static constexpr uint32_t kBlock = 512;
     std::array<Samples, size_t(Sound::Count)> bank;
     std::vector<Voice> voices;
     std::mutex mutex;
@@ -575,6 +579,12 @@ struct Audio::Impl {
     float master = 1, effects = 1, ui = 1;
     vec2 listener{0};
     float duck = 0, duckRate = 1; // 0 = normal, 1 = loops silent
+    Music music{std::random_device{}()};
+    std::thread preparing;
+    std::atomic<float> musicVolume{0}; // with the master volume
+    std::array<float, kBlock * 2> score{};
+    float musicGain = 0; // what was heard last
+    MakeRoom room;
 
     void gains(vec2 pos, float vol, float& l, float& r) const {
         vec2 d = pos - listener;
@@ -585,6 +595,14 @@ struct Audio::Impl {
         r = g * std::sqrt(0.5f * (1 + pan));
     }
     void mix(float* out, uint32_t frames) {
+        for (uint32_t done = 0; done < frames; done += kBlock) mixBlock(out + done * 2, std::min(kBlock, frames - done));
+    }
+    void mixBlock(float* out, uint32_t frames) {
+        const bool playing = musicVolume > 0 || musicGain > 0;
+        if (playing) { // it has voices of its own, so it never takes the place of an effect
+            score.fill(0);
+            music.render(score.data(), frames, 1);
+        }
         std::lock_guard lock(mutex);
         duck = std::max(0.f, duck - duckRate * float(frames) / kRate);
         float open = 1 - duck * (2 - duck) * 0.9f;
@@ -617,7 +635,19 @@ struct Audio::Impl {
             if (v.key >= 0 && v.left == 0 && v.right == 0) v.alive = false; // faded out
         }
         std::erase_if(voices, [](const Voice& v) { return !v.alive; });
-        for (uint32_t i = 0; i < frames * 2; ++i) out[i] = std::tanh(out[i] * master * 0.6f); // soft limit for busy fights
+        float peak = 0;
+        for (uint32_t i = 0; i < frames * 2; ++i) peak = std::max(peak, std::abs(out[i] *= master));
+        const float space = room.run(peak, float(frames) / kRate);
+        if (playing) {
+            const float target = musicVolume * space * (1 - 0.6f * duck), step = (target - musicGain) / float(frames);
+            for (uint32_t i = 0; i < frames; ++i) {
+                musicGain += step;
+                out[i * 2] += score[i * 2] * musicGain;
+                out[i * 2 + 1] += score[i * 2 + 1] * musicGain;
+            }
+            musicGain = target;
+        }
+        for (uint32_t i = 0; i < frames * 2; ++i) out[i] = std::tanh(out[i] * 0.6f); // soft limit for busy fights
     }
     void add(Voice v) {
         std::lock_guard lock(mutex);
@@ -645,8 +675,10 @@ Audio::Audio() : m(std::make_unique<Impl>()) {
 }
 Audio::~Audio() {
     if (m->running) ma_device_uninit(&m->device);
+    if (m->preparing.joinable()) m->preparing.join();
 }
-void Audio::setVolumes(float master, float effects, float ui) {
+void Audio::setVolumes(float master, float effects, float ui, float music) {
+    m->musicVolume = master * music * kMusicLevel;
     std::lock_guard lock(m->mutex);
     m->master = master;
     m->effects = effects;
@@ -696,6 +728,11 @@ void Audio::duck(float amount, float seconds) {
     m->duck = std::max(m->duck, std::min(amount, 1.f));
     m->duckRate = 1 / std::max(seconds, 0.05f);
 }
+void Audio::music(Tune mood, int level) {
+    m->music.play(mood, level);
+    if (m->running && m->musicVolume > 0 && !m->preparing.joinable()) m->preparing = std::thread([this] { m->music.prepare(); });
+}
+bool Audio::hasMusic() const { return m->running && m->musicVolume > 0 && m->music.ready(); }
 int Audio::dropped() const { return m->dropped; }
 void Audio::endFrame() {
     std::lock_guard lock(m->mutex);

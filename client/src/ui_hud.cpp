@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "conductor.hpp"
 #include <format>
 
 namespace wz {
@@ -27,6 +28,7 @@ void Ui::onMatchStart() {
     m_killer.clear();
     m_lived = false;
     m_lost.clear();
+    spectator.reset();
     m_lastHealth = m_healthTrail = 0;
 }
 
@@ -60,6 +62,7 @@ void Ui::onElement(Element e, ElementSet& queue) {
     const ElementSet before = queue;
     bool ok = pushElement(queue, e);
     const ElementSet& after = queue;
+    tutorial.onElements(before, after);
     if (!ok) { // no room
         m_deny = 1;
         m_denyAge = 0;
@@ -96,6 +99,7 @@ void Ui::onCast(const CastEvent& c) {
 
 void Ui::onEvent(const GameEvent& e, const Session& s) {
     const u8 me = s.slot;
+    tutorial.onEvent(e, s);
     if (e.type == EventType::Respawn && e.actor == me) m_spawnGlow = 1, m_killer.clear();
     if (e.type == EventType::PointTaken || e.type == EventType::PointLost) {
         const RosterEntry* p = s.known(me);
@@ -153,7 +157,7 @@ void Ui::connectionNews() {
         if (m_kills.size() > 6) m_kills.erase(m_kills.begin());
     };
     for (const RosterEntry& p : m_session.roster.players)
-        if (p.lostFor && m_lost.emplace(p.slot, p.name).second) tell(p.name + " lost the connection");
+        if (p.lostFor && p.playing && m_lost.emplace(p.slot, p.name).second) tell(p.name + " lost the connection");
     std::erase_if(m_lost, [&](const auto& l) {
         const RosterEntry* p = m_session.player(l.first);
         bool same = p && p->name == l.second;
@@ -185,6 +189,8 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         float s = px(me ? 15 : 12);
         if (q.n > 0)
             for (int i = 0; i < q.n; ++i) slot(d, q.e[size_t(i)], {p.x + (float(i) - float(q.n - 1) / 2) * s * 2.25f, (me ? p.y : y) - s - px(6)}, s, a.cast != CastState::None ? 0.6f : 1.f);
+        if (dummy && q.n > 0 && a.cast == CastState::None) // here it comes
+            text(d, m_title, px(38) * (1 + 0.12f * std::sin(m_time * 14)), {p.x, y - px(76)}, IM_COL32(255, 170, 60, 255), "!", 0.5f);
         // Statuses to the right of the bar, as symbols
         float x = p.x + w / 2 + px(13);
         auto st = [&](u8 bit, Element e) {
@@ -239,8 +245,10 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         text(d, m_title, px(32), {cx, y + px(11)}, IM_COL32_WHITE, std::format("Round {}", v.round), 0.5f);
         if (v.phase == Phase::Playing)
             text(d, m_body, px(18), {cx, y + px(60)}, v.timer > 0 ? IM_COL32(220, 215, 240, 230) : IM_COL32(255, 130, 240, 255), v.timer > 0 ? "Circle shrinks in " + clock(v.timer) : "The circle is shrinking!", 0.5f);
-        float x = cx - float(m_session.roster.players.size() - 1) * px(46) / 2; // round wins
-        for (const RosterEntry& p : m_session.roster.players) {
+        const auto& all = m_session.roster.players;
+        float x = cx - float(std::count_if(all.begin(), all.end(), [](const RosterEntry& p) { return p.playing; }) - 1) * px(46) / 2; // round wins
+        for (const RosterEntry& p : all) {
+            if (!p.playing) continue; // in the lobby
             bool alive = std::any_of(v.actors.begin(), v.actors.end(), [&](const ActorState& a) { return a.id == p.slot && (a.status & StAlive); });
             d->AddCircleFilled({x, y + px(104)}, px(18), nameColor(p.slot, alive ? 1.f : 0.3f), 24);
             text(d, m_title, px(20), {x, y + px(94)}, IM_COL32_WHITE, std::to_string(p.score), 0.5f);
@@ -248,8 +256,8 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         }
     } else {
         box(cx - px(130), cx + px(130), IM_COL32(24, 18, 44, 235));
-        text(d, m_title, px(32), {cx, y + px(11)}, IM_COL32_WHITE, m_training.active() ? "Training" : "Sandbox", 0.5f);
-        text(d, m_body, px(18), {cx, y + px(60)}, IM_COL32(220, 215, 240, 230), m_training.active() ? "Esc: dummies, cooldowns and other maps" : "Practise on the dummies. A match starts once friends join.", 0.5f);
+        text(d, m_title, px(32), {cx, y + px(11)}, IM_COL32_WHITE, tutorial.on() ? "Tutorial" : m_training.active() ? "Training" : "Sandbox", 0.5f);
+        text(d, m_body, px(18), {cx, y + px(60)}, IM_COL32(220, 215, 240, 230), tutorial.on() ? "Esc: repeat, skip or leave" : m_training.active() ? "Esc: dummies, cooldowns and other maps" : "Practise on the dummies. A match starts once friends join.", 0.5f);
     }
 }
 
@@ -292,6 +300,15 @@ void Ui::playerPanel(ImDrawList* d, const WorldView& v) {
     for (const ActorState& a : v.actors)
         if (a.id == m_session.slot) me = &a;
     if (!me || !m_session.gd) return;
+    if (spectator.on() && finale <= 0) { // nothing to do but watch
+        const u8 id = spectator.watching();
+        const RosterEntry* p = m_session.known(id);
+        if (id != kNoActor) text(d, m_title, px(34), {m_size.x / 2, m_size.y - px(92)}, nameColor(id), "Watching " + (p ? p->name : std::string("somebody")), 0.5f);
+        auto key = [&](Action a) { return bindingName(m_settings.keys[size_t(a)]); };
+        if (v.phase == Phase::Playing && std::count_if(v.actors.begin(), v.actors.end(), [](const ActorState& a) { return a.status & StAlive; }) > 1)
+            text(d, m_body, px(18), {m_size.x / 2, m_size.y - px(48)}, IM_COL32(220, 215, 240, 230), std::format("{}: next wizard   {}: previous wizard", key(Action::Cast), key(Action::Move)), 0.5f);
+        return;
+    }
     const GameData& gd = *m_session.gd;
     float cx = m_size.x / 2, bottom = m_size.y - px(22);
 
@@ -408,7 +425,7 @@ void Ui::messages(ImDrawList* d, const WorldView& v) {
         small = mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back" : mode == Mode::LastWizardStanding ? "Be the last wizard alive" : mode == Mode::Capture ? "Stand in the circles to hold them. Friendly fire is on" : "Friendly fire is on";
         break;
     case Phase::Playing:
-        if (m_goTime < 1) {
+        if (m_goTime < 1 && !tutorial.on()) {
             big = "Fight!";
             col = IM_COL32(255, 215, 100, int(255 * std::min(1.f, (1 - m_goTime) * 3)));
         }
@@ -450,10 +467,14 @@ void Ui::messages(ImDrawList* d, const WorldView& v) {
 }
 
 void Ui::scoreboard(const WorldView& v) {
-    if (!beginPanel("##score", 760, 0, 0.45f)) return endPanel();
+    // At the end it stands below the line that says who won, if there is room
+    const float middle = v.phase != Phase::MatchEnd ? 0.45f : std::max(0.45f, (std::min(m_size.y * 0.2f + px(104), m_size.y - m_scoreHeight - px(12)) + m_scoreHeight / 2) / m_size.y);
+    if (!beginPanel("##score", 760, 0, middle)) return endPanel();
+    m_scoreHeight = ImGui::GetWindowHeight();
     Mode mode = m_session.matchInfo.mode;
     title(m_session.roster.mapTitle.c_str(), 38);
     std::vector<RosterEntry> list = m_session.roster.players;
+    std::erase_if(list, [](const RosterEntry& p) { return !p.playing; }); // in the lobby
     std::sort(list.begin(), list.end(), [&](const RosterEntry& a, const RosterEntry& b) {
         if (isTeamMode(mode) && a.team != b.team) return a.team < b.team;
         if (a.score != b.score) return a.score > b.score;
@@ -486,6 +507,24 @@ void Ui::scoreboard(const WorldView& v) {
             ImGui::TableNextColumn(); p.lostFor ? ImGui::TextUnformatted("-") : ImGui::Text("%d ms", p.ping);
         }
         ImGui::EndTable();
+    }
+    if (v.phase == Phase::MatchEnd && !m_session.awards.empty()) {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        for (const Award& a : m_session.awards) {
+            const RosterEntry* p = m_session.known(a.slot);
+            if (!p) continue;
+            ImGui::PushFont(m_title, px(21));
+            ImGui::TextColored({1, 0.84f, 0.42f, 1}, "%s", awardTitle(a.kind));
+            ImGui::PopFont();
+            ImGui::SameLine(px(270));
+            ImGui::PushStyleColor(ImGuiCol_Text, nameColor(a.slot));
+            ImGui::TextUnformatted(p->name.c_str());
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            ImGui::TextUnformatted(awardText(a).c_str());
+        }
     }
     endPanel();
 }
@@ -626,6 +665,138 @@ void Ui::feedback(ImDrawList* d, const WorldView& v, float dt) {
     }
 }
 
+float Ui::keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s) {
+    static constexpr std::pair<const char*, Action> names[] = {{"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast}, {"magick", Action::Magick}, {"clear", Action::Clear}};
+    struct Part { std::string text; bool key = false; Element element = Element::None; float width = 0; };
+    const float space = size * 0.28f, line = size * 1.62f, pad = size * 0.36f, sign = size * 0.62f;
+    auto wide = [&](const std::string& t) { return m_body->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
+    glm::vec2 at{0, 0};
+    for (size_t i = 0; i < s.size();) { // one word after the other. A key and the comma behind it are one word
+        std::vector<Part> word;
+        float w = 0;
+        for (; i < s.size() && s[i] != ' ';) {
+            Part p;
+            const size_t end = s[i] == '{' ? s.find('}', i) : std::min(s.find_first_of(" {", i), s.size());
+            if (s[i] == '{' && end != std::string::npos) {
+                const std::string name = s.substr(i + 1, end - i - 1);
+                Action a = Action::Water;
+                p.element = elementFromName(name);
+                if (p.element != Element::None) a = Action(int(p.element));
+                else
+                    for (auto [n, x] : names)
+                        if (name == n) a = x;
+                p.key = true;
+                p.text = bindingName(m_settings.keys[size_t(a)]);
+                p.width = wide(p.text) + 2 * pad + (p.element != Element::None ? 2 * sign + pad * 0.7f : 0);
+                i = end + 1;
+            } else {
+                const size_t stop = end == std::string::npos ? s.size() : end;
+                p.text = s.substr(i, stop - i);
+                p.width = wide(p.text);
+                i = stop;
+            }
+            w += p.width;
+            word.push_back(p);
+        }
+        while (i < s.size() && s[i] == ' ') ++i;
+        if (at.x > 0 && at.x + w > width) at = {0, at.y + line};
+        for (const Part& p : word) {
+            const glm::vec2 q = pos + at;
+            if (d && p.key) {
+                const ImU32 edge = p.element != Element::None ? toU32(elementColor(p.element)) : IM_COL32(150, 140, 190, 255);
+                d->AddRectFilled({q.x, q.y - size * 0.10f}, {q.x + p.width, q.y + size * 1.28f}, IM_COL32(52, 42, 88, 255), size * 0.3f);
+                d->AddRect({q.x, q.y - size * 0.10f}, {q.x + p.width, q.y + size * 1.28f}, edge, size * 0.3f, std::max(1.f, px(1.5f)));
+                float x = q.x + pad;
+                if (p.element != Element::None) {
+                    icon(d, p.element, {x + sign, q.y + size * 0.59f}, sign);
+                    x += 2 * sign + pad * 0.7f;
+                }
+                d->AddText(m_body, size, {x, q.y}, IM_COL32_WHITE, p.text.c_str());
+            } else if (d) d->AddText(m_body, size, {q.x, q.y}, col, p.text.c_str());
+            at.x += p.width;
+        }
+        at.x += space;
+    }
+    return at.y + line;
+}
+
+void Ui::lesson(ImDrawList* d) {
+    // What has changed since the last frame
+    if (tutorial.step() != m_lessonStep || tutorial.task() != m_lessonTask) {
+        const bool further = tutorial.step() == m_lessonStep && tutorial.task() > m_lessonTask;
+        if (further && tutorial.praise()) {
+            static constexpr const char* praise[] = {"Well done!", "Great!", "That is it!", "Perfect!"};
+            m_moment = praise[m_lessonStep % 4];
+            m_momentSmall = "";
+            m_momentColor = IM_COL32(120, 255, 150, 255);
+            m_momentAge = 0;
+        }
+        if (further) m_audio.play(Sound::PointTaken, tutorial.praise() ? 0.8f : 0.5f, tutorial.praise() ? 1.f : 1.2f);
+        if (tutorial.finished() && m_lessonStep != tutorial.step()) paused = true; // shows the end
+        m_lessonStep = tutorial.step();
+        m_lessonTask = tutorial.task();
+    }
+    if (tutorial.finished()) return;
+
+    if (const auto m = tutorial.marker(); m && m_scene.ready()) { // where to go
+        for (float grow : {0.f, std::fmod(m_time * 0.8f, 1.f)}) {
+            constexpr int n = 40;
+            ImVec2 p[n];
+            bool all = true;
+            for (int i = 0; i < n; ++i) {
+                bool visible;
+                p[i] = im(m_scene.project(at(*m + dirFromAngle(2 * kPi * float(i) / n) * (1.1f + 0.6f * grow), 0.05f), m_size, &visible));
+                all &= visible;
+            }
+            if (!all) continue;
+            if (grow == 0) d->AddConvexPolyFilled(p, n, IM_COL32(255, 212, 92, 60));
+            d->AddPolyline(p, n, IM_COL32(255, 222, 120, int(255 * (1 - grow))), ImDrawFlags_Closed, px(4));
+        }
+        bool visible;
+        const glm::vec2 tip = m_scene.project(at(*m, 1.0f + 0.25f * std::sin(m_time * 5)), m_size, &visible);
+        if (visible) d->AddTriangleFilled({tip.x - px(17), tip.y - px(26)}, {tip.x + px(17), tip.y - px(26)}, im(tip), IM_COL32(255, 212, 92, 255));
+    }
+
+    // The panel at the upper left
+    const std::vector<Tutorial::Task> tasks = tutorial.tasks();
+    const float x = px(22), y = px(22), w = std::min(px(470), m_size.x / 2 - px(164)), pad = px(20), size = px(19), indent = px(34), inner = w - 2 * pad;
+    const char* hint = tutorial.hint();
+    auto content = [&](ImDrawList* o) { // null: only measures
+        float at = y + pad * 0.7f;
+        if (o) {
+            text(o, m_body, px(16), {x + pad, at}, IM_COL32(190, 184, 215, 255), std::format("Step {} of {}", tutorial.step() + 1, Tutorial::kSteps), 0, false);
+            for (int i = 0; i < Tutorial::kSteps; ++i) o->AddCircleFilled({x + w - pad - px(16) * float(Tutorial::kSteps - 1 - i), at + px(11)}, px(5), i < tutorial.step() ? IM_COL32(110, 230, 130, 255) : i == tutorial.step() ? IM_COL32(255, 212, 92, 255) : IM_COL32(80, 70, 115, 255), 16);
+        }
+        at += px(24);
+        if (o) text(o, m_title, px(30), {x + pad, at}, IM_COL32(255, 212, 92, 255), tutorial.title(), 0, false);
+        at += px(46);
+        for (int i = 0; i < int(tasks.size()); ++i) {
+            if (i > tutorial.task()) break; // one thing at a time
+            const bool done = i < tutorial.task();
+            const glm::vec2 c{x + pad + px(11), at + size * 0.62f};
+            if (o) {
+                o->AddCircle(im(c), px(10), done ? IM_COL32(110, 230, 130, 255) : IM_COL32(150, 140, 190, 255), 24, px(2.5f));
+                if (done) {
+                    const ImVec2 tick[] = {{c.x - px(5), c.y}, {c.x - px(1), c.y + px(4)}, {c.x + px(6), c.y - px(5)}};
+                    o->AddPolyline(tick, 3, IM_COL32(110, 230, 130, 255), 0, px(3));
+                }
+            }
+            at += keyText(o, {x + pad + indent, at}, size, inner - indent, done ? IM_COL32(150, 145, 175, 255) : IM_COL32(240, 235, 250, 255), tasks[size_t(i)].text);
+            if (tasks[size_t(i)].count > 1 && !done) {
+                if (o) text(o, m_title, px(22), {x + pad + indent, at}, IM_COL32(255, 212, 92, 255), std::format("{} of {}", tutorial.count(), tasks[size_t(i)].count), 0, false);
+                at += px(32);
+            }
+            at += px(8);
+        }
+        if (hint) at += keyText(o, {x + pad + indent, at}, px(17), inner - indent, IM_COL32(255, 205, 110, 255), hint) + px(6);
+        return at + pad * 0.4f;
+    };
+    const float bottom = content(nullptr);
+    d->AddRectFilled({x, y}, {x + w, bottom}, IM_COL32(24, 18, 44, 238), px(14));
+    d->AddRect({x, y}, {x + w, bottom}, IM_COL32(107, 87, 184, 230), px(14), px(2));
+    content(d);
+}
+
 void Ui::hud(const WorldView& v, const Input& in, float dt) {
     ImDrawList* d = ImGui::GetBackgroundDrawList();
     sideMasks(d);
@@ -643,7 +814,7 @@ void Ui::hud(const WorldView& v, const Input& in, float dt) {
         if ((v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && !(v.phase == Phase::MatchEnd && m_lastPhase == Phase::RoundEnd)) {
             const RosterEntry* me = m_session.player(m_session.slot);
             bool won = v.winner != kNoActor && v.winner == (isTeamMode(m_session.matchInfo.mode) ? (me ? me->team : kNoActor) : m_session.slot);
-            m_audio.play(won || v.winner == kNoActor ? Sound::Win : Sound::Lose);
+            if (!m_audio.hasMusic() || !Conductor::decided(v, Conductor::stage(m_session))) m_audio.play(won || v.winner == kNoActor ? Sound::Win : Sound::Lose); // the music has an ending of its own
         }
         m_lastPhase = v.phase;
         m_lastBeep = 0;
@@ -666,6 +837,7 @@ void Ui::hud(const WorldView& v, const Input& in, float dt) {
     d->PopClipRect();
     playerPanel(d, v);
     scoreHeader(d, v);
+    if (tutorial.on()) lesson(d);
     messages(d, v);
 
     connectionNews();

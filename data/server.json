@@ -11,6 +11,10 @@
   "reconnectSeconds": 60,     // whoever loses the connection during a match keeps their place, team and score this long. 0 = off, at most 600
   "fitMapsToPlayers": true,   // skip maps that are too small or too large for the number of players
 
+  "lobbyCountdownSeconds": 30, // once more than half of the players are ready, the match starts after this time without the others. 0 = it waits for everyone, at most 60
+
+  "matchLog": "matches",      // folder for one small file per match, for wizzwar_stats. Without names and addresses. "" = off
+
   // 0 = use the value from data/balance/match.json
   "killsToWin": 0,
   "scoreToWin": 0,            // Capture

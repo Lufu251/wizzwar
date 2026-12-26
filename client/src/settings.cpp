@@ -61,6 +61,7 @@ template <class S, class F> static void fields(S& s, F&& f) {
     f("masterVolume", s.masterVolume);
     f("effectsVolume", s.effectsVolume);
     f("uiVolume", s.uiVolume);
+    f("musicVolume", s.musicVolume);
     f("simulateLag", s.simulateLag);
     f("simLatency", s.simLatency);
     f("simJitter", s.simJitter);
@@ -121,7 +122,7 @@ void Settings::load(const std::filesystem::path& file) {
     flash = glm::clamp(flash, 0.f, 1.f);
     fpsLimit = glm::clamp(fpsLimit, 0, 1000);
     uiScale = glm::clamp(uiScale, 0.6f, 1.6f);
-    for (float* v : {&cameraShake, &cameraShift, &masterVolume, &effectsVolume, &uiVolume}) *v = glm::clamp(*v, 0.f, 1.f);
+    for (float* v : {&cameraShake, &cameraShift, &masterVolume, &effectsVolume, &uiVolume, &musicVolume}) *v = glm::clamp(*v, 0.f, 1.f);
     simLatency = glm::clamp(simLatency, 0, 1000);
     simJitter = glm::clamp(simJitter, 0, 200);
     simLoss = glm::clamp(simLoss, 0.f, 0.5f);

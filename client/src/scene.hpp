@@ -17,6 +17,7 @@ struct SceneContext { // who is who
     u8 slot = 0;
     Mode mode = Mode::Sandbox;
     const std::vector<RosterEntry>* roster = nullptr;
+    std::optional<vec2> watch; // look here instead of at our wizard: we are out of the round
     const RosterEntry* player(u8 id) const {
         if (roster)
             for (const RosterEntry& p : *roster)

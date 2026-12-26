@@ -41,7 +41,8 @@ constexpr bool isTeamMode(Mode m) { return m == Mode::TeamDeathmatch || m == Mod
 constexpr const char* modeTitle(Mode m) {
     return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : "Sandbox";
 }
-enum class DummyMode : u8 { Stand, Walk, Barrier, Count }; // what training dummies do
+enum class DummyMode : u8 { Stand, Walk, Barrier, Cast, Fight, Count }; // what training dummies do. Fight: only in the tutorial
+enum class DummySpell : u8 { Beam, Rock, Spray, Lightning, Mixed, Count }; // what they cast
 constexpr int kMaxPoints = 3; // places to hold in Capture
 enum class Phase : u8 { Lobby, Countdown, Playing, RoundEnd, MatchEnd };
 

@@ -30,7 +30,7 @@ struct Settings {
     bool fullscreen = false;
     int fpsLimit = 0; // 0 = none
     float flash = 1; // brightness of short flashes
-    float uiScale = 1, cameraShake = 1, cameraShift = 1, masterVolume = 0.7f, effectsVolume = 1, uiVolume = 0.8f;
+    float uiScale = 1, cameraShake = 1, cameraShift = 1, masterVolume = 0.7f, effectsVolume = 1, uiVolume = 0.8f, musicVolume = 0.6f;
     Bindings keys = defaultBindings();
     bool simulateLag = false;
     int simLatency = 100, simJitter = 5;

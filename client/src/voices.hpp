@@ -1,5 +1,7 @@
-// Which sound makes room when all places in the mix are taken. Apart from the sound device, so that it can be tested.
+// Which sound makes room for another one. Apart from the sound device, so that it can be tested.
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace wz {
@@ -34,5 +36,16 @@ inline bool addVoice(std::vector<Voice>& voices, const Voice& v) {
     *least = v;
     return true;
 }
+
+// The music steps back while something else is to be heard, and returns slowly
+struct MakeRoom {
+    static constexpr float kFrom = 0.12f, kTo = 0.9f, kMost = 0.55f; // loudness where it begins and where it ends; the most that is taken away
+    float loud = 0;
+    float run(float peak, float seconds) { // peak: of everything but the music, in the next "seconds". Returns the volume for the music, 0..1
+        loud += (peak - loud) * (1 - std::exp(-seconds / (peak > loud ? 0.03f : 0.5f)));
+        const float x = std::clamp((loud - kFrom) / (kTo - kFrom), 0.f, 1.f);
+        return 1 - kMost * x * (2 - x);
+    }
+};
 
 } // namespace wz

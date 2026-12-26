@@ -70,9 +70,11 @@ public:
 
     void setTeam(int team);
     void setReady(bool ready);
-    void vote(const std::string& map, u8 mode); // map: id or empty, mode: Mode or kNoVote
+    void joinMatch(); // from the lobby into the running match
+    void shuffleTeams();
+    void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
     void leaveSandbox();
-    void training(const TrainingOptions& o, bool reset);
+    void training(const TrainingOptions& o, int reset = 0); // 1: health, cooldowns and dummies, 2: also the spells
 
     WorldView view(float alpha) const;     // alpha = progress towards the next input step, 0..1
     std::vector<GameEvent> takeEvents();   // events whose time has come
@@ -86,6 +88,8 @@ public:
     u8 slot = 0;
     std::string serverName;
     RosterMsg roster;
+    std::optional<double> startsIn() const { return m_startsAt < 0 ? std::nullopt : std::optional(std::max(0.0, m_startsAt - m_now)); } // seconds, while the lobby counts down
+    std::vector<Award> awards;    // at the end of a match
     std::unique_ptr<GameData> gd;
     std::unique_ptr<Arena> arena; // set while in a match
     MatchStartMsg matchInfo;      // the JSON fields are cleared after use
@@ -102,7 +106,7 @@ public:
     const RosterEntry* player(u8 slot) const;
     const RosterEntry* known(u8 slot) const; // also those who have just left: their last moments are still on the screen
     std::vector<RosterEntry> everyone;       // the same as a list
-    int connected() const { return int(std::count_if(roster.players.begin(), roster.players.end(), [](const RosterEntry& p) { return p.lostFor == 0; })); }
+    int connected() const { return int(std::count_if(roster.players.begin(), roster.players.end(), [&](const RosterEntry& p) { return p.lostFor == 0 && (!roster.inMatch || p.playing); })); } // while a match runs: only those in it
 
 private:
     void startConnection();
@@ -138,7 +142,7 @@ private:
     ENetAddress m_resolved{}; // port 0 = not looked up yet
     double m_heardAt = 0, m_deadline = 0, m_tryAt = 0;
     bool m_welcome = false; // while Lost: the server has taken us back, the match follows
-    double m_now = 0, m_connectStart = 0;
+    double m_now = 0, m_connectStart = 0, m_startsAt = -1;
     double m_clockOffset = 0; // server tick = now * 60 + offset
     bool m_haveClock = false;
     u32 m_seq = 0;

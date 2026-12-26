@@ -136,6 +136,8 @@ void Session::close() {
     presentationLag = 0;
     lastDeath = {};
     roster = {};
+    awards.clear();
+    m_startsAt = -1;
 }
 
 void Session::fail(const std::string& why) {
@@ -247,7 +249,10 @@ void Session::onPacket(const u8* data, size_t n) {
                 std::erase_if(everyone, [&](const RosterEntry& o) { return o.slot == p.slot; });
                 everyone.push_back(p);
             }
-            if (!roster.inMatch && (state == State::Match || (state == State::Lost && m_welcome))) {
+            const RosterEntry* me = player(slot);
+            const bool playing = roster.inMatch && me && me->playing;
+            m_startsAt = roster.startsIn == kNoCountdown || roster.inMatch ? -1 : m_now + roster.startsIn / 1000.0;
+            if (!playing && (state == State::Match || (state == State::Lost && m_welcome))) {
                 state = State::Lobby;
                 arena.reset();
                 m_snaps.clear();
@@ -269,6 +274,9 @@ void Session::onPacket(const u8* data, size_t n) {
                 if (e.type == EventType::Death) lastDeath = e;
         }
         break;
+    case Msg::Awards:
+        if (auto m = decode<AwardsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) awards = std::move(m->awards);
+        break;
     default: break;
     }
 }
@@ -285,6 +293,8 @@ void Session::onMatchStart(MatchStartMsg&& m) {
     m.balance.clear();
     matchInfo = std::move(m);
     ++matchCounter;
+    awards.clear();
+    m_startsAt = -1;
     state = State::Match;
     m_snaps.clear();
     m_events.clear();
@@ -598,10 +608,11 @@ void Session::setTeam(int team) {
     m.team = u8(team);
     send(m, kChControl, true);
 }
-void Session::vote(const std::string& map, u8 mode) {
+void Session::vote(const std::string& map, u8 mode, bool rematch) {
     VoteMsg m;
     m.map = map;
     m.mode = mode;
+    m.rematch = rematch;
     send(m, kChControl, true);
 }
 void Session::setReady(bool ready) {
@@ -609,13 +620,21 @@ void Session::setReady(bool ready) {
     m.ready = ready;
     send(m, kChControl, true);
 }
+void Session::joinMatch() {
+    SetReadyMsg m;
+    m.ready = kJoinMatch;
+    send(m, kChControl, true);
+}
+void Session::shuffleTeams() { send(ShuffleMsg{}, kChControl, true); }
 void Session::leaveSandbox() { send(LeaveSandboxMsg{}, kChControl, true); }
-void Session::training(const TrainingOptions& o, bool reset) {
+void Session::training(const TrainingOptions& o, int reset) {
     TrainingMsg m;
     m.dummies = u8(glm::clamp(o.dummies, 0, kMaxDummies));
     m.mode = o.mode;
     m.cooldowns = o.cooldowns;
-    m.reset = reset;
+    m.spell = o.spell;
+    m.comeBack = o.comeBack;
+    m.reset = u8(reset);
     send(m, kChControl, true);
 }
 

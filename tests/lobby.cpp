@@ -1,0 +1,388 @@
+// The lobby between two matches: countdown, joining a running match, mixing teams, rematch. And the awards.
+#include "net.hpp"
+#include "conductor.hpp"
+#include <random>
+#include <set>
+
+static ServerConfig counting(float seconds, const char* mode = "tdm") {
+    ServerConfig c = votes({"sunken_courtyard", "pumpkin_hollow", "frostmere"}, mode);
+    c.lobbyCountdown = seconds;
+    return c;
+}
+static void wait(Net& n, float seconds) { n.run(seconds, [] { return false; }); }
+static const RosterEntry& entry(Lobby& l, size_t i) { return *l.all[i]->player(l.all[i]->slot); }
+static bool counts(Lobby& l, bool on) {
+    return l.until(1, [&] { return (l.first().startsIn != kNoCountdown) == on; });
+}
+
+TEST(net_countdown_starts_with_more_than_half_and_leaves_the_others_in_the_lobby) {
+    Lobby l(counting(1.5f), 4);
+    l.all[0]->setReady(true);
+    l.all[1]->setReady(true);
+    wait(l, 0.4f);
+    CHECK(l.first().startsIn == kNoCountdown); // exactly half
+    l.all[2]->setReady(true);
+    REQUIRE(counts(l, true));
+    CHECK(l.all[3]->startsIn().has_value() && *l.all[3]->startsIn() > 0.8 && *l.all[3]->startsIn() <= 1.5);
+    REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Match && l.all[1]->state == S::Match && l.all[2]->state == S::Match; }));
+    REQUIRE(l.until(1, [&] { return l.all[3]->roster.inMatch; }));
+    CHECK(l.all[3]->state == S::Lobby && !entry(l, 3).playing && entry(l, 0).playing && !l.all[3]->startsIn());
+    CHECK(!l.server.match()->world.actors[l.all[3]->slot].used);
+    // The score can be seen from the lobby
+    REQUIRE(l.until(5, [&] { return l.server.match()->phase == Phase::Playing; }));
+    l.server.match()->teamScore[1] = 7;
+    REQUIRE(l.until(2, [&] { return l.all[3]->roster.teamScore[1] == 7 && l.all[3]->roster.timeLeft > 500; }));
+    // The way in: to the smaller team, and only once
+    int n[2] = {0, 0};
+    for (size_t i = 0; i < 3; ++i) ++n[entry(l, i).team];
+    l.all[3]->joinMatch();
+    l.all[3]->joinMatch();
+    REQUIRE(l.until(2, [&] { return l.all[3]->state == S::Match; }));
+    CHECK(l.server.match()->world.actors[l.all[3]->slot].team == (n[1] < n[0] ? 1 : 0));
+    CHECK(l.until(testData().tdm.respawnDelay + 1, [&] { return l.all[3]->self.alive; }));
+    // Afterwards everyone is back together, and nobody is ready
+    l.server.match()->finish();
+    REQUIRE(l.until(3, [&] { return std::all_of(l.all.begin(), l.all.end(), [](Session* s) { return s->state == S::Lobby; }); }));
+    for (const RosterEntry& p : l.first().players) CHECK(!p.ready && !p.playing);
+}
+TEST(net_countdown_stops_only_when_ready_players_change_their_mind) {
+    Lobby l(counting(20), 3);
+    l.all[0]->setReady(true);
+    l.all[1]->setReady(true);
+    REQUIRE(counts(l, true));
+    wait(l, 1);
+    l.join(8); // five newcomers who are not ready
+    wait(l, 0.2f);
+    REQUIRE(l.all[0]->startsIn().has_value());
+    const double left = *l.all[0]->startsIn();
+    CHECK(left < 19);
+    l.all[7]->disconnect();
+    l.all[2]->disconnect(); // was there from the start, but not ready
+    wait(l, 0.3f);
+    CHECK(l.first().startsIn != kNoCountdown);
+    l.all[1]->setReady(false);
+    REQUIRE(counts(l, false));
+    l.all[1]->setReady(true); // 2 of 6 now: the newcomers count
+    wait(l, 0.4f);
+    CHECK(l.first().startsIn == kNoCountdown);
+    l.all[3]->setReady(true);
+    l.all[4]->setReady(true);
+    REQUIRE(counts(l, true));
+    CHECK(l.first().startsIn > 19000); // from the full time
+    l.all[3]->disconnect();
+    l.all[4]->disconnect();
+    REQUIRE(l.until(2, [&] { return l.first().players.size() == 4; }));
+    CHECK(counts(l, false)); // 2 of 4
+}
+TEST(net_countdown_survives_a_lost_connection_and_can_be_switched_off) {
+    {
+        Lobby l(counting(0), 3);
+        l.all[0]->setReady(true);
+        l.all[1]->setReady(true);
+        wait(l, 1);
+        CHECK(l.first().startsIn == kNoCountdown && !l.server.match()); // waits for everyone
+        l.all[2]->setReady(true);
+        CHECK(l.until(1, [&] { return l.server.match() != nullptr; })); // and then at once
+    }
+    Net n(counting(60));
+    std::vector<Session*> s;
+    for (int i = 0; i < 3; ++i) s.push_back(&n.add("P" + std::to_string(i), "", 0));
+    REQUIRE(n.until(8, [&] { return s[0]->roster.players.size() == 3; }));
+    s[0]->setReady(true);
+    s[1]->setReady(true);
+    REQUIRE(n.until(2, [&] { return s[0]->startsIn().has_value(); }));
+    s[1]->lag->loss = 1; // a cable is pulled in the lobby: no place is kept there
+    REQUIRE(n.until(12, [&] { return s[0]->roster.players.size() == 2; }));
+    REQUIRE(n.until(1, [&] { return !s[0]->startsIn(); }));
+    CHECK(!n.server.match());
+}
+TEST(net_countdown_waits_for_a_team_without_a_ready_wizard) {
+    Lobby l(counting(0.5f), 3);
+    for (Session* s : l.all) s->setTeam(0);
+    REQUIRE(l.until(2, [&] { return std::all_of(l.first().players.begin(), l.first().players.end(), [](auto& p) { return p.team == 0; }); }));
+    l.all[0]->setReady(true);
+    l.all[1]->setReady(true);
+    REQUIRE(l.until(2, [&] { return l.first().startsIn == 0; }));
+    CHECK(l.first().waitFor == 1 && !l.server.match());
+    wait(l, 0.5f);
+    CHECK(!l.server.match());
+    l.all[1]->setTeam(1); // stays ready
+    CHECK(l.until(1, [&] { return l.all[1]->state == S::Match && l.all[0]->state == S::Match; }));
+    CHECK(l.all[2]->state == S::Lobby);
+}
+TEST(net_everyone_ready_needs_no_countdown) {
+    Lobby l(counting(60, "lws"), 2);
+    l.all[0]->setReady(true);
+    wait(l, 0.3f);
+    CHECK(l.first().startsIn == kNoCountdown);
+    l.all[1]->setReady(true);
+    CHECK(l.until(1, [&] { return l.all[0]->state == S::Match; }));
+}
+TEST(net_waiting_players_neither_hold_a_match_nor_a_place) {
+    Lobby l(counting(0.3f), 4);
+    for (int i = 0; i < 3; ++i) l.all[size_t(i)]->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.server.match()->phase == Phase::Playing && l.all[3]->roster.inMatch; }));
+    l.all[3]->disconnect();
+    REQUIRE(l.until(1, [&] { return l.first().players.size() == 3; }));
+    Session& late = l.add("Late");
+    CHECK(l.until(2, [&] { return late.state == S::Match; })); // a new connection goes straight in, as before
+}
+TEST(net_the_match_ends_when_only_waiting_players_are_left) {
+    Lobby l(counting(0.3f), 3);
+    l.all[1]->setReady(true);
+    l.all[2]->setReady(true);
+    REQUIRE(l.until(3, [&] { return l.all[1]->state == S::Match && l.first().inMatch; }));
+    l.all[1]->disconnect();
+    l.all[2]->disconnect();
+    REQUIRE(l.until(2, [&] { return !l.server.match() && !l.first().inMatch; }));
+    CHECK(l.all[0]->state == S::Lobby && l.first().candidates.size() == 3); // the map that was left, too: alone everything can be practised
+}
+
+// ---------------------------------------------------------------- teams
+
+static std::vector<int> teamsOf(const RosterMsg& r) {
+    std::vector<int> t;
+    for (const RosterEntry& p : r.players) t.push_back(p.team);
+    return t;
+}
+TEST(net_shuffle_makes_even_teams_and_keeps_everyone_ready) {
+    Lobby l(counting(0), 7);
+    l.all[0]->setReady(true);
+    l.all[2]->setReady(true);
+    l.all[4]->setReady(true); // these three are together in one team
+    REQUIRE(l.until(2, [&] { return l.first().shuffleIn == 0 && l.first().players[4].ready; }));
+    auto before = teamsOf(l.first());
+    l.all[1]->shuffleTeams();
+    REQUIRE(l.until(2, [&] { return l.first().notice == "P1 mixed the teams"; }));
+    auto after = teamsOf(l.first());
+    int all = 0, ready = 0;
+    for (const RosterEntry& p : l.first().players) all += p.team ? 1 : -1, ready += p.ready ? (p.team ? 1 : -1) : 0;
+    CHECK(std::abs(all) == 1 && std::abs(ready) == 1);
+    CHECK(l.first().players[0].ready && l.first().players[2].ready && l.first().players[4].ready);
+    int same = 0;
+    for (size_t i = 0; i < 7; ++i) same += before[i] == after[i];
+    CHECK(same > 0 && same < 7);
+    // Not again at once, whoever asks
+    CHECK(l.first().shuffleIn >= 4 && l.first().shuffleIn <= 5);
+    for (int i = 0; i < 6; ++i) l.all[size_t(i)]->shuffleTeams();
+    wait(l, 1);
+    CHECK(teamsOf(l.first()) == after);
+    REQUIRE(l.until(6, [&] { return l.first().shuffleIn == 0; }));
+    l.all[3]->shuffleTeams();
+    CHECK(l.until(2, [&] { return l.first().notice == "P3 mixed the teams"; }));
+}
+TEST(net_shuffle_is_locked_when_it_makes_no_sense) {
+    {
+        Lobby l(counting(4), 3); // the whole countdown is within the last five seconds
+        l.all[0]->setReady(true);
+        l.all[1]->setReady(true);
+        REQUIRE(counts(l, true));
+        CHECK(l.first().shuffleIn > 0 && l.first().shuffleIn != kNoShuffle);
+        auto before = teamsOf(l.first());
+        l.all[2]->shuffleTeams();
+        wait(l, 0.5f);
+        CHECK(teamsOf(l.first()) == before && l.first().notice != "P2 mixed the teams");
+    }
+    Lobby lws(counting(0, "lws"), 3);
+    CHECK(lws.first().shuffleIn == kNoShuffle);
+    lws.all[0]->shuffleTeams();
+    wait(lws, 0.3f);
+    CHECK(lws.first().notice != "P0 mixed the teams" && lws.all[0]->state == S::Lobby);
+    for (int i = 0; i < 400; ++i) lws.all[0]->shuffleTeams(); // a flood: only that player is thrown out
+    REQUIRE(lws.until(4, [&] { return lws.all[0]->state == S::Offline; }));
+    CHECK(lws.all[1]->state == S::Lobby);
+}
+
+// ---------------------------------------------------------------- rematch
+
+static void playOnce(Lobby& l) {
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(4, [&] { return std::all_of(l.all.begin(), l.all.end(), [](Session* s) { return s->state == S::Match; }); }));
+    l.server.match()->finish();
+    REQUIRE(l.until(3, [&] { return !l.first().inMatch && l.all[0]->state == S::Lobby; }));
+}
+TEST(net_rematch_is_the_first_card_and_wins_only_with_the_most_votes) {
+    Lobby l(counting(0, "map"), 3);
+    CHECK(!l.first().candidates[0].rematch);
+    for (Session* s : l.all) s->vote("pumpkin_hollow", kCap);
+    REQUIRE(l.shows("pumpkin_hollow", Mode::Capture));
+    playOnce(l);
+    REQUIRE(l.first().candidates.size() == 3);
+    CHECK(l.first().candidates[0].rematch && l.first().candidates[0].id == "pumpkin_hollow" && l.first().candidates[0].mode == Mode::Capture);
+    CHECK(l.first().mapId != "pumpkin_hollow"); // nobody voted: the rotation
+    l.all[0]->vote("pumpkin_hollow", kNoVote, true);
+    REQUIRE(l.shows("pumpkin_hollow", Mode::Capture));
+    CHECK(l.first().players[0].mapVote == 0);
+    l.all[1]->vote("frostmere", kLws);
+    CHECK(l.shows("frostmere", Mode::LastWizardStanding)); // a tie goes to something new
+    l.all[2]->vote("pumpkin_hollow", kTdm, true); // with the mode of last time, whatever else was chosen
+    CHECK(l.shows("pumpkin_hollow", Mode::Capture));
+    playOnce(l);
+    CHECK(l.first().candidates[0].rematch && l.first().candidates[0].id == "pumpkin_hollow"); // and once more
+    for (const RosterEntry& p : l.first().players) CHECK(p.mapVote == kNoVote);
+    l.all[0]->vote("pumpkin_hollow", kNoVote); // the map alone is not offered
+    wait(l, 0.3f);
+    CHECK(l.first().players[0].mapVote == kNoVote && l.first().mapId != "pumpkin_hollow");
+}
+TEST(net_rematch_works_with_a_single_map_and_is_forgotten_with_the_players) {
+    ServerConfig c = votes({"pumpkin_hollow"});
+    c.lobbyCountdown = 0;
+    Lobby l(c, 2);
+    l.all[0]->vote("", kTdm);
+    REQUIRE(l.shows("pumpkin_hollow", Mode::TeamDeathmatch));
+    playOnce(l);
+    REQUIRE(l.first().candidates.size() == 2);
+    CHECK(l.first().candidates[0].rematch && !l.first().candidates[1].rematch);
+    l.all[1]->vote("pumpkin_hollow", kLws);
+    CHECK(l.until(1, [&] { return l.first().players[1].mapVote == 1 && l.first().mode == Mode::LastWizardStanding; }));
+    l.all[0]->disconnect();
+    l.all[1]->disconnect();
+    REQUIRE(l.until(2, [&] { return l.server.playerCount() == 0; }));
+    l.all.clear();
+    l.join(2);
+    CHECK(l.first().candidates.size() == 1 && !l.first().candidates[0].rematch);
+}
+TEST(net_random_lobbies_never_get_stuck) { // everyone does whatever they like for a while
+    ServerConfig c = counting(0.4f);
+    c.limits.timeLimit = 2;
+    Lobby l(c, 6);
+    std::mt19937 rng(4);
+    int matches = 0, waited = 0, joined = 0;
+    bool before = false;
+    l.run(20, [&] {
+        const bool now = l.server.match() != nullptr;
+        matches += now && !before;
+        before = now;
+        for (Session* s : l.all) {
+            if (rng() % 40) continue;
+            if (s->state == S::Offline) s->connect("127.0.0.1", l.server.port(), "Again", "", false);
+            else if (s->state == S::Match && rng() % 12 == 0) s->disconnect();
+            else if (s->state == S::Lobby)
+                switch (rng() % 7) {
+                case 0: s->shuffleTeams(); break;
+                case 1: s->setTeam(int(rng() % 2)); break;
+                case 2: if (rng() % 2) s->setReady(false); break;
+                case 3: s->vote("pumpkin_hollow", u8(rng() % 2 ? kLws : kNoVote), rng() % 2); break;
+                default:
+                    if (s->roster.inMatch) s->joinMatch(), ++joined;
+                    else if (s != l.all[5]) s->setReady(true); // that one is always late
+                }
+            waited += s->state == S::Lobby && s->roster.inMatch;
+        }
+        if (l.server.match() && l.server.match()->phase == Phase::MatchEnd && rng() % 20 == 0) l.server.match()->finish();
+        return false;
+    });
+    std::printf("    %d matches, %d joined later\n", matches, joined);
+    CHECK(matches >= 2 && joined > 0 && waited > 0);
+    for (Session* s : l.all)
+        if (s->state == S::Offline) s->connect("127.0.0.1", l.server.port(), "Again", "", false);
+    if (l.server.match()) l.server.match()->finish();
+    REQUIRE(l.until(5, [&] { return std::all_of(l.all.begin(), l.all.end(), [](Session* s) { return s->state == S::Lobby && !s->roster.inMatch && s->roster.players.size() == 6; }); }));
+    for (Session* s : l.all) s->setReady(true);
+    l.all[0]->setTeam(0);
+    l.all[1]->setTeam(1);
+    l.all[0]->setReady(true);
+    l.all[1]->setReady(true);
+    CHECK(l.until(4, [&] { return l.server.match() != nullptr; }));
+}
+
+// ---------------------------------------------------------------- awards
+
+static MatchStats played(int players) {
+    MatchStats s;
+    for (int i = 0; i < players; ++i) s.join(u8(i), u8(i % 2));
+    return s;
+}
+TEST(awards_need_to_be_earned) {
+    MatchStats s = played(8);
+    CHECK(awardsFor(s).empty());
+    s.player(3)->longestLife = 59;
+    s.player(2)->selfKills = 1;
+    CHECK(awardsFor(s).empty());
+    s.player(3)->longestLife = 61;
+    auto a = awardsFor(s);
+    REQUIRE(a.size() == 1);
+    CHECK(a[0].slot == 3 && a[0].kind == AwardKind::HardToKill && a[0].value == 61);
+    CHECK(awardText(a[0]) == "stayed alive for 61 seconds");
+}
+TEST(awards_are_at_most_one_per_player_and_four_in_all) {
+    MatchStats s = played(8);
+    for (u8 i = 0; i < 8; ++i) { // everyone did everything, the last one most of it
+        PlayerRecord& p = *s.player(i);
+        p.reflectedDamage = p.healedFriends = p.friendDamage = p.onPoint = p.longestLife = p.damage = 500.f + i;
+        p.pushed = p.falls = p.selfKills = p.freezes = p.shields = 20 + i;
+    }
+    CHECK(awardsFor(s).size() == 1 && awardsFor(s)[0].slot == 7 && awardsFor(s)[0].kind == AwardKind::ReturnToSender); // the rarest
+    s.player(0)->pushed = 100;
+    s.player(1)->freezes = 100;
+    s.player(2)->damage = 9999;
+    s.player(3)->shields = 99;
+    s.player(4)->longestLife = 999;
+    auto a = awardsFor(s);
+    CHECK(a.size() == kMaxAwards);
+    std::set<int> who;
+    for (const Award& w : a) who.insert(w.slot);
+    CHECK(who.size() == a.size());
+    s.leave(7); // gone: no award, and nobody inherits what they did
+    for (const Award& w : awardsFor(s)) CHECK(w.slot != 7 && !awardText(w).empty() && *awardTitle(w.kind));
+    s.join(7, 1);
+    CHECK(s.player(7)->damage == 0);
+}
+TEST(net_awards_arrive_at_the_end_of_a_match) {
+    Lobby l(counting(0.3f), 4);
+    for (int i = 0; i < 3; ++i) l.all[size_t(i)]->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.server.match()->phase == Phase::Playing; }));
+    l.server.match()->record.player(l.all[1]->slot)->pushed = 3;
+    l.server.match()->timer = 0.01f;
+    REQUIRE(l.until(2, [&] { return !l.all[0]->awards.empty(); }));
+    CHECK(l.all[2]->awards.size() == 1 && l.all[2]->awards[0].slot == l.all[1]->slot && l.all[2]->awards[0].kind == AwardKind::Pushy && l.all[2]->awards[0].value == 3);
+    CHECK(l.all[3]->awards.empty()); // was not there
+    l.all[3]->joinMatch();
+    CHECK(l.until(2, [&] { return l.all[3]->awards.size() == 1; })); // sees the last screen now
+    l.server.match()->finish();
+    REQUIRE(l.until(2, [&] { return l.all[0]->state == S::Lobby; }));
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Match; }));
+    CHECK(l.all[0]->awards.empty());
+}
+TEST(damaged_lobby_messages_are_refused) {
+    std::mt19937 rng(11);
+    AwardsMsg a;
+    a.awards = {{1, AwardKind::Pushy, 2}, {2, AwardKind::IceAge, 9}};
+    auto good = encode(a);
+    REQUIRE(decode<AwardsMsg>(good.data(), good.size()));
+    for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<AwardsMsg>(good.data(), cut));
+    a.awards[0].slot = kMaxPlayers;
+    good = encode(a);
+    CHECK(!decode<AwardsMsg>(good.data(), good.size()));
+    a.awards[0] = {0, AwardKind::Count, 0};
+    good = encode(a);
+    CHECK(!decode<AwardsMsg>(good.data(), good.size()));
+    for (int i = 0; i < 20000; ++i) {
+        std::vector<u8> d(rng() % 60 + 1);
+        for (u8& b : d) b = u8(rng());
+        d[0] = u8(Msg::Awards); decode<AwardsMsg>(d.data(), d.size());
+        d[0] = u8(Msg::Shuffle); CHECK(bool(decode<ShuffleMsg>(d.data(), d.size())) == (d.size() == 1));
+        d[0] = u8(Msg::SetReady);
+        if (auto m = decode<SetReadyMsg>(d.data(), d.size())) CHECK(m->ready <= kJoinMatch);
+        d[0] = u8(Msg::Vote); decode<VoteMsg>(d.data(), d.size());
+    }
+}
+
+// ---------------------------------------------------------------- the music follows the real messages
+
+TEST(net_music_ends_as_the_match_did_for_each_team) {
+    Lobby l(votes({"sunken_courtyard"}, "tdm"), 2);
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(8, [&] { return l.all[0]->state == S::Match && l.all[1]->state == S::Match && l.server.match()->phase == Phase::Playing; }));
+    Conductor c[2];
+    auto now = [&](size_t i) { return c[i].match(l.all[i]->view(1), Conductor::stage(*l.all[i])); };
+    REQUIRE(l.until(2, [&] { return now(0) == Conductor::Choice{Tune::Match, 0} && l.all[0]->view(1).phase == Phase::Playing; }));
+    const int goal = l.server.match()->killsToWin;
+    CHECK(goal > 0 && Conductor::stage(*l.all[0]).goal == goal);
+    l.server.match()->teamScore[1] = goal - 1;
+    CHECK(l.until(2, [&] { return now(0).level == 2 && now(1).level == 2; }));
+    l.server.match()->teamScore[1] = goal;
+    REQUIRE(l.until(2, [&] { return now(0).mood != Tune::Match && now(1).mood != Tune::Match; }));
+    for (size_t i = 0; i < 2; ++i) CHECK(now(i).mood == (entry(l, i).team == 1 ? Tune::Won : Tune::Lost));
+}

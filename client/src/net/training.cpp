@@ -38,7 +38,7 @@ void Training::update() {
     }
 }
 
-void Training::apply(bool reset) {
+void Training::apply(int reset) {
     options.dummies = glm::clamp(options.dummies, 0, kMaxDummies);
     if (m_server && m_session.state == Session::State::Match) m_session.training(options, reset);
 }

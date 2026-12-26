@@ -1,6 +1,7 @@
 /.vcpkg/
 /build/
 /my-server.json
+/matches/
 /CMakeUserPresets.json
 /compile_commands.json
 /.cache/

@@ -1,10 +1,12 @@
 #include "app.hpp"
 #include "advice.hpp"
+#include "conductor.hpp"
 #include "gallery.hpp"
 #include "pacer.hpp"
 #include "log.hpp"
 #include "json_util.hpp"
 #include <SDL3/SDL.h>
+#include <stb_image.h>
 #include <deque>
 #include <fstream>
 #include <thread>
@@ -12,8 +14,8 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier COOLDOWNS [reset] | players N | vote MAP|- MODE|- | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
-//   preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
+//   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
@@ -45,10 +47,33 @@ static size_t programMemory() { // bytes in use, 0 where it is not known
     return pages * 4096;
 }
 
+// For the title bar and the taskbar. On Wayland not every desktop takes it from the window; those use the menu entry instead
+static void setWindowIcon(SDL_Window* window, const std::filesystem::path& dir) {
+    SDL_Surface* icon = nullptr;
+    for (int size : {64, 16, 32, 48, 128, 256}) { // the first one counts where only one can be used
+        int w = 0, h = 0, n = 0;
+        stbi_uc* px = stbi_load((dir / (std::to_string(size) + ".png")).string().c_str(), &w, &h, &n, 4);
+        SDL_Surface* own = px ? SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, px, w * 4) : nullptr;
+        SDL_Surface* s = own ? SDL_DuplicateSurface(own) : nullptr; // with pixels of its own
+        SDL_DestroySurface(own);
+        stbi_image_free(px);
+        if (!s) continue;
+        if (!icon) icon = s;
+        else {
+            SDL_AddSurfaceAlternateImage(icon, s);
+            SDL_DestroySurface(s);
+        }
+    }
+    if (!icon) return;
+    if (!SDL_SetWindowIcon(window, icon)) logInfo("no window icon: {}", SDL_GetError());
+    SDL_DestroySurface(icon);
+}
+
 int runApp(const AppOptions& opt) {
     using Clock = std::chrono::steady_clock;
     auto ms = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
     const auto programStart = Clock::now();
+    SDL_SetAppMetadata("Wizzwar", nullptr, "wizzwar"); // the same name as wizzwar.desktop, so that desktops put the two together
     if (!SDL_Init(opt.headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO)) throw std::runtime_error(std::string("cannot start SDL: ") + SDL_GetError());
     struct SdlQuit { ~SdlQuit() { SDL_Quit(); } } sdlQuit;
 
@@ -74,6 +99,7 @@ int runApp(const AppOptions& opt) {
         window = SDL_CreateWindow("Wizzwar", opt.width, opt.height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (!window) throw std::runtime_error(std::string("cannot open a window: ") + SDL_GetError());
         SDL_SetWindowMinimumSize(window, 800, 500);
+        setWindowIcon(window, opt.base / "assets/icon");
         SDL_SetWindowFullscreen(window, settings.fullscreen);
     }
     struct WindowGuard { SDL_Window* w; ~WindowGuard() { if (w) SDL_DestroyWindow(w); } } windowGuard{window};
@@ -86,7 +112,7 @@ int runApp(const AppOptions& opt) {
     const auto afterRenderer = Clock::now();
     Audio audio;
     const auto afterAudio = Clock::now();
-    audio.setVolumes(opt.headless ? 0 : settings.masterVolume, settings.effectsVolume, settings.uiVolume);
+    audio.setVolumes(opt.headless ? 0 : settings.masterVolume, settings.effectsVolume, settings.uiVolume, settings.musicVolume);
     Tuning tune(opt.effects.empty() ? opt.base / "data/effects" : opt.effects);
     Scene scene(renderer, audio, tune, opt.base / "assets");
     const auto afterModels = Clock::now();
@@ -95,6 +121,9 @@ int runApp(const AppOptions& opt) {
     RejoinFile rejoin(settingsFile.empty() ? settingsFile : settingsFile.parent_path() / "rejoin.json");
     Ui ui(settings, session, training, rejoin, scene, audio, opt.base / "assets");
     Input input;
+    Conductor conductor;
+    bool offered = false; // the tutorial, on the first start
+    float offerWait = 0;
 
     // An empty map behind the menus
     std::unique_ptr<Arena> menuArena;
@@ -306,21 +335,43 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "training") { l >> a; training.start(a, settings.name); if (!training.active()) throw std::runtime_error("script: " + training.error); }
                 else if (cmd == "dummies") { // dummies N stand|walk|barrier COOLDOWNS [reset]: like the panel in the pause menu
                     l >> training.options.dummies >> a >> training.options.cooldowns;
+                    static constexpr const char* spells[] = {"beam", "rock", "spray", "lightning", "mixed"};
                     training.options.mode = a == "walk" ? DummyMode::Walk : a == "barrier" ? DummyMode::Barrier : DummyMode::Stand;
+                    for (int i = 0; i < 5; ++i)
+                        if (a == spells[i]) training.options.mode = DummyMode::Cast, training.options.spell = DummySpell(i);
                     a.clear();
                     l >> a;
                     training.apply(a == "reset");
                 }
+                else if (cmd == "tutorial") {
+                    l >> a;
+                    if (a == "repeat") ui.tutorial.repeat();
+                    else if (a == "skip") ui.tutorial.skip();
+                    else if (a == "leave") ui.tutorial.leave(training), training.stop();
+                    else ui.tutorial.start(training, settings.name);
+                }
+                else if (cmd == "offer") ui.offerTutorial = true;
                 else if (cmd == "players") { // waits until this many players are on the server
                     size_t n = 0;
                     l >> n;
                     advance = session.roster.players.size() >= n;
                     if (!advance && ((hangGuard += dt) > 40 || session.state == Session::State::Offline)) throw std::runtime_error("script: not enough players: " + session.error);
                 }
-                else if (cmd == "vote") { // MODE: tdm, lws or capture
-                    std::string m;
-                    l >> a >> m;
-                    session.vote(a == "-" ? "" : a, m == "tdm" ? u8(Mode::TeamDeathmatch) : m == "lws" ? u8(Mode::LastWizardStanding) : m == "capture" ? u8(Mode::Capture) : kNoVote);
+                else if (cmd == "vote") { // MODE: tdm, lws or capture. "rematch" at the end: the card of that name
+                    std::string m, r;
+                    l >> a >> m >> r;
+                    session.vote(a == "-" ? "" : a, m == "tdm" ? u8(Mode::TeamDeathmatch) : m == "lws" ? u8(Mode::LastWizardStanding) : m == "capture" ? u8(Mode::Capture) : kNoVote, r == "rematch");
+                }
+                else if (cmd == "lobby") { // like the buttons there, without waiting for anything
+                    l >> a;
+                    if (a == "ready" || a == "unready") session.setReady(a == "ready");
+                    else if (a == "mix") session.shuffleTeams();
+                    else if (a == "join") session.joinMatch();
+                    else if (a == "blue" || a == "red") session.setTeam(a == "red");
+                    else if (a == "wait") { // until we are in the lobby
+                        advance = session.state == Session::State::Lobby;
+                        if (!advance && ((hangGuard += dt) > 60 || session.state == Session::State::Offline)) throw std::runtime_error("script: not in the lobby: " + session.error);
+                    } else throw std::runtime_error("script: lobby " + a + "?");
                 }
                 else if (cmd == "press" || cmd == "hold" || cmd == "release") {
                     while (l >> a) {
@@ -332,6 +383,7 @@ int runApp(const AppOptions& opt) {
                 } else if (cmd == "aim") { vec2 p; l >> p.x >> p.y; script->aim = p; }
                 else if (cmd == "aimrel") { vec2 p; l >> p.x >> p.y; script->aim = session.self.pos + p; }
                 else if (cmd == "shot") { l >> a; renderer.screenshot(a); script->wait = 0.05f; }
+                else if (cmd == "ui") { l >> settings.uiScale; }
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
@@ -450,9 +502,11 @@ int runApp(const AppOptions& opt) {
         scene.fx.amount = settings.gfx.particles;
         scene.fx.flashScale = settings.flash;
         ui.begin(window, {float(w), float(h)}, dt);
+        Conductor::Choice music;
         if (gallery) {
             session.takeEvents();
             gallery->update(dt);
+            music = {}; // here one listens to the spells
             gallery->draw(dt, settings.cameraShake);
             if (!scene.ready()) ui.mapLoading(true);
             ui.mapOverlay();
@@ -484,20 +538,29 @@ int runApp(const AppOptions& opt) {
                 ui.onEvent(e, session);
             }
             for (u32 seq : session.takeRejectedCasts()) scene.fx.cancel(seq);
-            scene.build(view, {session.slot, session.matchInfo.mode, &session.everyone}, dt * pace, settings.cameraShake);
+            ui.tutorial.update(training, session, view, playing && !ui.paused ? dt : 0);
+            ui.spectator.update(view, session.slot, session.matchInfo.mode, input.down(Action::Cast), input.down(Action::Move), playing ? dt : 0);
+            scene.build(view, {session.slot, session.matchInfo.mode, &session.everyone, ui.spectator.on() ? std::optional(ui.spectator.place()) : std::nullopt}, dt * pace, settings.cameraShake);
             if (!scene.ready()) ui.mapLoading(true);
             if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
             ui.hud(view, input, dt);
+            music = conductor.match(view, Conductor::stage(session));
+            if (ui.tutorial.on()) music = ui.tutorial.finished() ? Conductor::Choice{Tune::Won, 0} : Conductor::Choice{Tune::Match, Tutorial::Step(ui.tutorial.step()) == Tutorial::Step::Fight ? 2 : 0};
             if (!playing) ui.lostConnection();
             else if (ui.paused) ui.pauseMenu();
         } else {
             scene.buildMenu(dt);
+            music = conductor.menu();
             if (!scene.ready()) ui.mapLoading(false);
-            else if (firstStart && settings.preset() == Settings::High)
-                if (auto a = advice.frame(renderer.times().gpuTotal); a && *a != PresetAdvice::High) ui.advice = Settings::Preset(*a);
+            else if (firstStart) {
+                if (settings.preset() == Settings::High)
+                    if (auto a = advice.frame(renderer.times().gpuTotal); a && *a != PresetAdvice::High) ui.advice = Settings::Preset(*a);
+                if (!offered && (offerWait += dt) > 0 && (advice.done() || offerWait > 4 || settings.preset() != Settings::High)) offered = ui.offerTutorial = true; // after the advice, so that the menu does not jump twice
+            }
             ui.menus();
         }
         audio.endFrame();
+        if (!firstPicture) audio.music(music.mood, music.level); // the notes are made after the first picture, so that the start is as quick as ever
         ImDrawData* draw = ui.end();
         ui.cpuScene = ms(sceneStart, Clock::now());
         if (measuring) {

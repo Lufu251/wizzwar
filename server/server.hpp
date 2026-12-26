@@ -1,4 +1,5 @@
 #pragma once
+#include "matchlog.hpp"
 #include "protocol.hpp"
 #include <atomic>
 #include <chrono>
@@ -20,6 +21,8 @@ struct ServerConfig {
     bool fitPlayers = true; // skip maps that are too small or too large for the number of players
     MatchLimits limits;
     float reconnectSeconds = 60; // how long the place of a player with a lost connection is reserved, 0 = not at all
+    float lobbyCountdown = 30;   // seconds, once more than half of the players are ready. 0 = the match waits for everyone
+    std::filesystem::path matchLog; // folder for one file per match, empty = none
     // Not in the settings file, only for the training that a client starts for its own player:
     bool localOnly = false;                  // cannot be reached from other computers
     std::optional<TrainingOptions> training; // the player may change the sandbox
@@ -64,6 +67,8 @@ private:
         bool ready = false;
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
+        bool rematch = false;   // mapVote means the card for the rematch
+        bool late = false;      // came while the countdown was running: cannot stop it
         std::deque<InputCmd> inputs;
         u32 newestSeq = 0, ackSeq = 0;
         float budget = 0; // inputs this client may still run; grows by one per tick
@@ -79,6 +84,7 @@ private:
         u8 team = 0;
         Token token;
         Token before;      // the one used to come back. Works until the new connection has proved itself, in case that one is lost right away
+        bool playing = false; // has a wizard in the match that is running or was the last one
         double until = 0;  // > 0: nobody is connected, and at this time the place is free again
     };
 
@@ -94,17 +100,24 @@ private:
     void strike(Client& c, int amount, const char* why);
     Client* bySlot(int slot);
     u8 smallerTeam() const;
+    void joinMatch(Client& c);
+    void clearInputs(Client& c);
+    void shuffleTeams(Client& by);
+    int shuffleIn() const; // seconds, kNoShuffle = not now
+    bool votedFor(const Client& c, size_t map, bool rematch) const { return c.slot >= 0 && c.mapVote == m_maps[map].arena.id && c.rematch == rematch; }
     template <class M> void send(Client& c, const M& m, u8 channel, bool reliable);
     template <class M> void broadcast(const M& m);
     void sendRoster();
     void sendMatchStart(Client& c);
     void lobbyTick();
+    void sendAwards(Client* only = nullptr);
     bool fits(const Arena& a, int players) const { return players >= a.minPlayers && players <= a.maxPlayers; }
     void pickMap(); // the map with the most votes, or the next one in the rotation that fits the number of players
     void findCandidates();
     Mode nextMode() const; // by votes, the server settings or the map; for two or more players
     void startMatch();
     void endMatch();
+    void recordMatch(bool shutdown);
     void loadData();
     void runInputs(Client& c);
     void sendState();
@@ -122,11 +135,22 @@ private:
     size_t m_mapIndex = 0, m_nextMap = 0; // shown in the lobby or played; where the rotation goes on
     std::vector<size_t> m_candidates;     // maps to vote on, in the order of the rotation
     int m_candidatesFor = -1;             // number of players they were chosen for
-    std::string m_lastMap;                // just played, not offered again
+    std::string m_lastMap;                // just played, only offered again as a rematch
+    Mode m_lastMode{};
+    bool m_canRematch = false;            // there was a match, and somebody who knows it is still here
+    size_t m_rematchMap = 0;
+    bool m_offersRematch = false, m_rematch = false; // it is among the candidates; it is what the votes say
+    double m_startsAt = 0;                // end of the countdown in the lobby, 0 = none is running
+    u8 m_waitFor = kNoTeam;
+    double m_shuffledAt = -1000;
+    std::vector<Award> m_awards;
     std::unique_ptr<Match> m_match;
     u8 m_matchId = 0;
     u32 m_tick = 0;
     double m_now = 0;
+    std::unique_ptr<MatchLog> m_log;
+    std::time_t m_matchStarted = 0;
+    bool m_recorded = false; // this match is already in the log
     std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
     std::vector<GameEvent> m_events;
     std::string m_notice;

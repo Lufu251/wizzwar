@@ -1,5 +1,6 @@
 // Everything that goes over the wire.
 #pragma once
+#include "awards.hpp"
 #include "bytes.hpp"
 #include "core.hpp"
 #include "match.hpp"
@@ -7,7 +8,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 9; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 10; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -32,7 +33,7 @@ struct Token {
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -48,17 +49,23 @@ struct SetTeamMsg {
     u8 team = 0;
     template <class A> void serialize(A& a) { a.en(team, 2); }
 };
+constexpr u8 kJoinMatch = 2;
 struct SetReadyMsg {
     static constexpr Msg kId = Msg::SetReady;
-    u8 ready = 0;
-    template <class A> void serialize(A& a) { a.en(ready, 2); }
+    u8 ready = 0; // kJoinMatch: into the running match, and nothing if it is over by now
+    template <class A> void serialize(A& a) { a.en(ready, 3); }
+};
+struct ShuffleMsg { // mixes the teams in the lobby
+    static constexpr Msg kId = Msg::Shuffle;
+    template <class A> void serialize(A&) {}
 };
 constexpr u8 kNoVote = 0xff;
 struct VoteMsg { // for the next match, replaces the previous vote of this player
     static constexpr Msg kId = Msg::Vote;
     std::string map;   // empty = no vote
     u8 mode = kNoVote; // Mode
-    template <class A> void serialize(A& a) { a.str(map, 64); a.raw(mode); }
+    u8 rematch = 0;    // the card for the last map and mode, not the map alone
+    template <class A> void serialize(A& a) { a.str(map, 64); a.raw(mode); a.en(rematch, 2); }
 };
 struct LeaveSandboxMsg {
     static constexpr Msg kId = Msg::LeaveSandbox;
@@ -68,12 +75,16 @@ struct TrainingMsg { // only for the training that a player started themselves
     static constexpr Msg kId = Msg::Training;
     u8 dummies = 0;
     DummyMode mode{};
-    u8 cooldowns = 1, reset = 0;
+    u8 cooldowns = 1, reset = 0; // reset 2: also the spells
+    DummySpell spell{};
+    u8 comeBack = 1;
     template <class A> void serialize(A& a) {
         a.en(dummies, kMaxDummies + 1);
         a.en(mode, int(DummyMode::Count));
         a.en(cooldowns, 2);
-        a.en(reset, 2);
+        a.en(reset, 3);
+        a.en(spell, int(DummySpell::Count));
+        a.en(comeBack, 2);
     }
 };
 struct InputsMsg { // the newest inputs, oldest first; repeats unacknowledged ones so a lost packet costs nothing
@@ -132,21 +143,34 @@ struct RosterEntry {
     i16 kills = 0, deaths = 0, score = 0;
     u8 mapVote = kNoVote, modeVote = kNoVote; // index into candidates, Mode
     u16 lostFor = 0; // the connection is lost: seconds until the place is free again
+    u8 playing = 0;  // in the running match. The others wait in the lobby
 };
 struct MapChoice { // a map that can be voted for
     std::string id, title;
     u8 least = 1, most = 8;
     MapSize size = MapSize::Duel;
+    u8 rematch = 0; // the last match once more, with its mode
+    Mode mode = Mode::TeamDeathmatch; // of the rematch
 };
+constexpr u16 kNoCountdown = 0xffff;
+constexpr u8 kNoTeam = 0xff, kNoShuffle = 0xff;
 struct RosterMsg { // lobby and scoreboard
     static constexpr Msg kId = Msg::Roster;
-    u8 inMatch = 0;
+    u8 inMatch = 0; // a match is running, with or without us
     Mode mode = Mode::TeamDeathmatch;
     std::string mapTitle, notice, mapId;
     u8 maxPlayers = 8, mapMin = 1, mapMax = 8;
     MapSize mapSize = MapSize::Duel;
     std::vector<MapChoice> candidates; // empty = no vote on the map
     u8 modeVote = 0;                   // the mode can be voted on
+    u16 startsIn = kNoCountdown;       // lobby: milliseconds until the match starts. 0 = only waits for a team
+    u8 countdown = 0;                  // how many seconds that takes once more than half are ready. 0 = only when everyone is
+    u8 rematch = 0;                    // the next match is the rematch, not only the same map
+    u8 waitFor = kNoTeam;              // team without a ready wizard
+    u8 shuffleIn = kNoShuffle;         // seconds until the teams can be mixed (again), kNoShuffle = not at all
+    i16 teamScore[2]{};                // of the running match, for those in the lobby
+    u16 timeLeft = 0;                  // same, in seconds
+    u8 round = 0;                      // same
     std::vector<RosterEntry> players;
     template <class A> void serialize(A& a) {
         a.en(inMatch, 2);
@@ -165,8 +189,19 @@ struct RosterMsg { // lobby and scoreboard
             a.raw(m.least);
             a.raw(m.most);
             a.en(m.size, 3);
+            a.en(m.rematch, 2);
+            a.en(m.mode, kModeCount);
         }
         a.en(modeVote, 2);
+        a.raw(startsIn);
+        a.raw(countdown);
+        a.en(rematch, 2);
+        a.raw(waitFor);
+        a.raw(shuffleIn);
+        a.raw(teamScore[0]);
+        a.raw(teamScore[1]);
+        a.raw(timeLeft);
+        a.raw(round);
         a.size(players, kMaxPlayers);
         for (RosterEntry& p : players) {
             a.en(p.slot, kMaxPlayers);
@@ -175,6 +210,7 @@ struct RosterMsg { // lobby and scoreboard
             a.en(p.ready, 2);
             a.raw(p.ping); a.raw(p.kills); a.raw(p.deaths); a.raw(p.score);
             a.raw(p.mapVote); a.raw(p.modeVote); a.raw(p.lostFor);
+            a.en(p.playing, 2);
         }
     }
 };
@@ -369,6 +405,21 @@ struct EventsMsg {
             a.raw(e.value);
             a.raw(e.castSeq);
             a.raw(e.flags);
+        }
+    }
+};
+
+struct AwardsMsg { // at the end of a match
+    static constexpr Msg kId = Msg::Awards;
+    u8 matchId = 0;
+    std::vector<Award> awards;
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.size(awards, kMaxAwards);
+        for (Award& w : awards) {
+            a.en(w.slot, kMaxPlayers);
+            a.en(w.kind, int(AwardKind::Count));
+            a.raw(w.value);
         }
     }
 };

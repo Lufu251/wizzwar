@@ -16,7 +16,10 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     if (mode == Mode::Capture) points.resize(arena.points.size());
     roundsToWin = lim.roundsToWin > 0 ? lim.roundsToWin : gd.lws.roundsToWin;
     world.teams = isTeamMode(mode);
-    for (auto [slot, team] : players) world.addActor(team, false, slot);
+    if (mode != Mode::Sandbox) world.stats = &record;
+    record.points.resize(points.size());
+    for (auto [slot, team] : players)
+        if (world.addActor(team, false, slot) != kNoActor) record.join(slot, team);
     if (mode == Mode::Sandbox) {
         findDummyPlaces();
         TrainingOptions o;
@@ -48,11 +51,13 @@ void Match::setTraining(const TrainingOptions& o) {
         if (want && !world.actors[id].used && world.addActor(1, true, id) != kNoActor) respawn(id);
         else if (!want && world.actors[id].used) world.removeActor(id);
     }
-    world.dummyMode = o.mode;
+    world.habits = {o.mode, o.spell};
+    m_comeBack = o.comeBack;
     world.setCooldowns(o.cooldowns);
 }
 
-void Match::resetTraining() {
+void Match::resetTraining(bool spells) {
+    if (spells) world.clearSpells();
     for (u8 i = 0; i < kMaxActors; ++i) {
         if (!world.actors[i].used) continue;
         if (world.actors[i].dummy || !world.actors[i].core.alive) respawn(i);
@@ -86,6 +91,7 @@ void Match::startRound() {
     for (u8 i = 0; i < kMaxPlayers; ++i) {
         const Actor& a = world.actors[i];
         if (!a.used) continue;
+        if (PlayerRecord* p = record.player(i)) p->life = 0;
         if (mode == Mode::LastWizardStanding) world.spawn(i, ffa[nextFfa++ % ffa.size()]);
         else {
             const auto& list = mode == Mode::Sandbox ? arena.sandboxSpawns : arena.teamSpawns[a.team & 1];
@@ -96,6 +102,7 @@ void Match::startRound() {
 
 void Match::addPlayer(u8 slot, u8 team) {
     stats[slot] = {};
+    record.join(slot, team);
     enter(slot, team);
 }
 
@@ -129,6 +136,7 @@ void Match::removePlayer(u8 slot) {
     if (!world.actors[slot].left) takeOff(slot);
     m_reserved[slot] = {};
     stats[slot] = {};
+    record.leave(slot);
 }
 
 void Match::applyInput(u8 slot, InputCmd in) {
@@ -164,9 +172,13 @@ void Match::respawn(u8 id) {
 }
 
 void Match::scoreDeaths() {
-    for (auto [victim, killer, reflected] : world.deaths) {
+    for (const auto& [victim, killer, reflected, fell, cause] : world.deaths) {
         Actor& v = world.actors[victim];
         ++stats[victim].deaths;
+        if (world.stats) {
+            auto friends = [&](u8 id) { return id == victim || (id < kMaxActors && isTeamMode(mode) && world.actors[id].team == v.team); };
+            record.kill(cause, {killer, victim, friends(killer), friends(cause.mirror)}, fell);
+        }
         if (killer == kNoActor || killer == victim || !world.actors[killer].used) continue;
         bool teamKill = isTeamMode(mode) && world.actors[killer].team == v.team;
         if (teamKill && reflected) continue; // nobody aims around that many corners
@@ -186,9 +198,13 @@ void Match::stepPoints() {
         int in[2] = {0, 0};
         for (u8 k = 0; k < kMaxPlayers; ++k) {
             const Actor& a = world.actors[k];
-            if (a.used && a.core.alive && a.core.freeze <= 0 && a.protect <= 0 && glm::length(a.core.pos - arena.points[i]) < c.radius) ++in[a.team & 1];
+            if (a.used && a.core.alive && a.core.freeze <= 0 && a.protect <= 0 && glm::length(a.core.pos - arena.points[i]) < c.radius) {
+                ++in[a.team & 1];
+                if (PlayerRecord* r = record.player(k)) r->onPoint += kDt;
+            }
         }
         p.contested = in[0] && in[1];
+        if (p.contested) record.points[i].contested += kDt;
         auto event = [&](EventType t, u8 team) {
             GameEvent e;
             e.type = t;
@@ -212,7 +228,10 @@ void Match::stepPoints() {
                 p.hold += side * step;
                 if (p.hold * side >= 1) {
                     p.hold = side;
-                    if (p.owner != team) event(EventType::PointTaken, team);
+                    if (p.owner != team) {
+                        event(EventType::PointTaken, team);
+                        ++record.points[i].taken[team];
+                    }
                     p.owner = team;
                 }
             }
@@ -220,15 +239,28 @@ void Match::stepPoints() {
             float home = p.owner == kNoActor ? 0.f : p.owner ? 1.f : -1.f, step = kDt / c.decayTime;
             p.hold += glm::clamp(home - p.hold, -step, step);
         }
-        if (p.owner != kNoActor) m_held[p.owner] += kDt;
+        if (p.owner != kNoActor) m_held[p.owner] += kDt, record.points[i].held[p.owner] += kDt;
     }
     for (int t = 0; t < 2; ++t) teamScore[t] = int(m_held[t] + 0.001f);
 }
 
 float Match::respawnDelay() const { return mode == Mode::Sandbox ? gd.sandbox.respawnDelay : mode == Mode::Capture ? gd.capture.respawnDelay : gd.tdm.respawnDelay; }
 
-void Match::endMatch() {
+void Match::countTime() {
+    record.seconds += kDt;
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        PlayerRecord* p = record.player(i);
+        const Actor& a = world.actors[i];
+        if (!p || !a.used || a.left) continue;
+        p->seconds += kDt;
+        p->life = a.core.alive ? p->life + kDt : 0;
+        p->longestLife = std::max(p->longestLife, p->life);
+    }
+}
+
+void Match::endMatch(MatchEnd why) {
     phase = Phase::MatchEnd;
+    record.end = why;
     timer = gd.matchEndDelay;
     world.friendlyPhase = true;
     winner = kNoActor;
@@ -254,12 +286,13 @@ void Match::tick() {
 
     if (playerCount() == 0) {
         m_finished = true;
+        if (record.end == MatchEnd::None) record.end = MatchEnd::PlayersLeft;
         return;
     }
     bool emptySide = isTeamMode(mode) && (playersOnTeam(0) == 0 || playersOnTeam(1) == 0);
     bool tooFew = mode == Mode::LastWizardStanding && playerCount() + reservedCount() < 2;
     bool waiting = mode == Mode::LastWizardStanding && playerCount() < 2; // nobody wins rounds alone while the others may still come back
-    if ((emptySide || tooFew) && phase != Phase::MatchEnd) endMatch();
+    if ((emptySide || tooFew) && phase != Phase::MatchEnd) endMatch(MatchEnd::PlayersLeft);
 
     switch (phase) {
     case Phase::Countdown:
@@ -276,18 +309,19 @@ void Match::tick() {
 
     case Phase::Playing: {
         roundTime += kDt;
+        if (world.stats) countTime();
         timer = std::max(0.f, timer - kDt);
         if (mode != Mode::LastWizardStanding) {
             for (u8 i = 0; i < kMaxActors; ++i) {
                 const Actor& a = world.actors[i];
-                if (!a.used || a.left || a.core.alive) continue;
+                if (!a.used || a.left || a.core.alive || (a.dummy && !m_comeBack)) continue;
                 float delay = a.dummy ? gd.sandbox.dummyRespawnDelay : respawnDelay();
                 if (a.deadTime >= delay) respawn(i);
             }
-            if (mode == Mode::TeamDeathmatch && (timer <= 0 || teamScore[0] >= killsToWin || teamScore[1] >= killsToWin)) endMatch();
+            if (mode == Mode::TeamDeathmatch && (timer <= 0 || teamScore[0] >= killsToWin || teamScore[1] >= killsToWin)) endMatch(teamScore[0] >= killsToWin || teamScore[1] >= killsToWin ? MatchEnd::Score : MatchEnd::Time);
             if (mode == Mode::Capture) {
                 stepPoints();
-                if (timer <= 0 || teamScore[0] >= scoreToWin || teamScore[1] >= scoreToWin) endMatch();
+                if (timer <= 0 || teamScore[0] >= scoreToWin || teamScore[1] >= scoreToWin) endMatch(teamScore[0] >= scoreToWin || teamScore[1] >= scoreToWin ? MatchEnd::Score : MatchEnd::Time);
             }
             break;
         }
@@ -318,7 +352,7 @@ void Match::tick() {
 
     case Phase::RoundEnd:
         if ((timer = std::max(0.f, timer - kDt)) <= 0) {
-            if (winner != kNoActor && stats[winner].score >= roundsToWin) endMatch();
+            if (winner != kNoActor && stats[winner].score >= roundsToWin) endMatch(MatchEnd::Score);
             else if (!waiting) {
                 ++round;
                 startRound();

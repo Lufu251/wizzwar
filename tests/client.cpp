@@ -1,9 +1,11 @@
 // Parts of the client that work without a window, a graphics card or a sound device
 #include "test.hpp"
 #include "advice.hpp"
+#include "conductor.hpp"
 #include "json_util.hpp"
 #include "maplook.hpp"
 #include "pacer.hpp"
+#include "spectator.hpp"
 #include "voices.hpp"
 #include <chrono>
 
@@ -206,3 +208,226 @@ TEST(advice_ignores_a_slow_beginning_and_single_slow_frames) {
     CHECK(advise([](int i) { return i < 25 || i % 3 == 0 ? 40.f : 2.f; }) == PresetAdvice::High);
 }
 TEST(advice_needs_a_card_that_can_measure) { CHECK(!advise([](int) { return 0.f; })); }
+
+// ---------------------------------------------------------------- watching others
+
+struct Watch {
+    Spectator s;
+    WorldView v;
+    explicit Watch(int n) {
+        v.phase = Phase::Playing;
+        for (int i = 0; i < n; ++i) {
+            ActorState a;
+            a.id = u8(i);
+            a.status = StAlive;
+            a.pos = {float(i) * 5, 0};
+            v.actors.push_back(a);
+        }
+    }
+    void fall(u8 id) { v.actors[id].status = 0; }
+    void run(float seconds, bool next = false, bool previous = false, Mode m = Mode::LastWizardStanding) {
+        for (float t = 0; t < seconds; t += 0.05f) s.update(v, 2, m, next, previous, 0.05f);
+    }
+    void click(bool next) {
+        run(0.05f, next, !next);
+        run(0.05f);
+    }
+};
+TEST(spectator_only_works_for_those_who_are_out_of_the_round) {
+    Watch w(4);
+    w.run(2, true);
+    CHECK(!w.s.on() && w.s.watching() == kNoActor);
+    w.fall(2);
+    w.run(2, false, false, Mode::TeamDeathmatch);
+    CHECK(!w.s.on()); // back in a few seconds anyway
+    w.run(0.1f);
+    CHECK(w.s.on() && w.s.watching() == kNoActor && w.s.place() == vec2(10, 0)); // first where we fell
+    w.run(Spectator::kPause);
+    CHECK(w.s.watching() == 1 || w.s.watching() == 3);
+    w.v.phase = Phase::RoundEnd;
+    w.run(0.1f);
+    CHECK(w.s.on());
+    w.v.phase = Phase::Countdown;
+    w.v.actors[2].status = StAlive;
+    w.run(0.1f);
+    CHECK(!w.s.on());
+}
+TEST(spectator_buttons_go_through_the_living) {
+    Watch w(6);
+    w.fall(2);
+    w.fall(4);
+    w.run(0.1f);
+    std::vector<int> seen;
+    for (int i = 0; i < 5; ++i) w.click(true), seen.push_back(w.s.watching());
+    CHECK((seen == std::vector<int>{0, 1, 3, 5, 0}));
+    seen.clear();
+    for (int i = 0; i < 5; ++i) w.click(false), seen.push_back(w.s.watching());
+    CHECK((seen == std::vector<int>{5, 3, 1, 0, 5}));
+    w.run(1, true); // held: only one step
+    CHECK(w.s.watching() == 0);
+}
+TEST(spectator_moves_on_when_somebody_falls_or_leaves) {
+    Watch w(5);
+    w.fall(2);
+    w.run(0.1f);
+    w.click(true);
+    REQUIRE(w.s.watching() == 0);
+    w.fall(0);
+    w.run(0.5f);
+    CHECK(w.s.watching() == 0 && w.s.place() == vec2(0, 0));
+    w.run(1);
+    CHECK(w.s.watching() == 1); // the nearest
+    w.v.actors.erase(w.v.actors.begin() + 1); // left the game
+    w.run(0.5f);
+    CHECK(w.s.place() == vec2(5, 0));
+    w.run(1);
+    CHECK(w.s.watching() == 3);
+    w.v.actors.pop_back();
+    w.v.actors.pop_back(); // nobody is left
+    w.run(3, true);
+    CHECK(w.s.on());
+}
+
+// ---------------------------------------------------------------- which music plays
+
+namespace {
+struct Fight {
+    Conductor c;
+    Conductor::Stage s;
+    WorldView v;
+    Fight(Mode mode, int goal, int wizards) {
+        s = {.mode = mode, .goal = goal, .safeRadius = 20, .match = 1, .slot = 2, .team = 1};
+        v.phase = Phase::Playing;
+        v.round = 1;
+        v.timer = 600;
+        v.safeRadius = mode == Mode::LastWizardStanding ? 20.f : 0.f;
+        for (int i = 0; i < wizards; ++i) {
+            ActorState a;
+            a.id = u8(i);
+            a.status = StAlive;
+            v.actors.push_back(a);
+        }
+    }
+    int level() {
+        const Conductor::Choice x = c.match(v, s);
+        return x.mood == Tune::Match ? x.level : -1;
+    }
+    Tune mood() { return c.match(v, s).mood; }
+};
+} // namespace
+TEST(conductor_a_team_match_gets_more_intense_towards_its_end) {
+    Fight f(Mode::TeamDeathmatch, 25, 8);
+    f.v.phase = Phase::Countdown;
+    f.v.timer = 3;
+    CHECK(f.level() == 0); // these are not the last seconds
+    f.v.phase = Phase::Playing;
+    f.v.timer = 600;
+    CHECK(f.level() == 0);
+    f.v.teamScore[0] = 5;
+    CHECK(f.level() == 1);
+    f.v.teamScore[0] = 22;
+    CHECK(f.level() == 2);
+    f.v.teamScore[0] = 21; // a team kill
+    CHECK(f.level() == 2);
+    f.s.match = 2; // the next match
+    f.v.teamScore[0] = 0;
+    CHECK(f.level() == 0);
+    f.v.timer = 440;
+    CHECK(f.level() == 1);
+    f.v.timer = 30;
+    CHECK(f.level() == 2);
+}
+TEST(conductor_last_wizard_standing_starts_again_with_every_round) {
+    Fight f(Mode::LastWizardStanding, 5, 6);
+    CHECK(f.level() == 0);
+    f.v.actors[0].status = f.v.actors[1].status = 0;
+    CHECK(f.level() == 1);
+    f.v.actors[3].status = f.v.actors[4].status = 0;
+    CHECK(f.level() == 2); // a duel
+    f.v.phase = Phase::RoundEnd;
+    f.v.winner = 2;
+    f.s.best = 1;
+    CHECK(f.mood() == Tune::Match); // only the round is over
+    f.v.phase = Phase::Countdown;
+    f.v.round = 2;
+    for (ActorState& a : f.v.actors) a.status = StAlive;
+    CHECK(f.level() == 0);
+    f.v.phase = Phase::Playing;
+    CHECK(f.level() == 0);
+    f.v.safeRadius = 19;
+    CHECK(f.level() == 2); // the circle closes
+    Fight two(Mode::LastWizardStanding, 5, 2); // otherwise it would be the highest level all the time
+    CHECK(two.level() == 1);
+}
+TEST(conductor_plays_an_ending_when_the_match_is_decided) {
+    Fight f(Mode::LastWizardStanding, 5, 4);
+    f.v.phase = Phase::RoundEnd;
+    f.v.winner = 2;
+    f.s.best = 5;
+    CHECK(f.mood() == Tune::Won);
+    f.v.phase = Phase::MatchEnd;
+    CHECK(f.mood() == Tune::Won);
+    f.v.winner = 1;
+    CHECK(f.mood() == Tune::Lost);
+    Fight t(Mode::Capture, 150, 4);
+    t.v.phase = Phase::MatchEnd;
+    t.v.winner = 1; // our team, not our number
+    CHECK(t.mood() == Tune::Won);
+    t.v.winner = 0;
+    CHECK(t.mood() == Tune::Lost);
+    t.v.winner = kNoActor;
+    CHECK(t.mood() == Tune::Won); // a draw is no defeat
+    CHECK(t.c.menu().mood == Tune::Calm);
+    Fight training(Mode::Sandbox, 0, 8);
+    training.v.timer = 0;
+    CHECK(training.level() == 0);
+}
+
+// ---------------------------------------------------------------- the music itself
+
+TEST(music_makes_room_for_loud_sounds_and_comes_back) {
+    MakeRoom r;
+    for (int i = 0; i < 100; ++i) CHECK(r.run(0.05f, 0.01f) == 1); // wind and water do not count
+    float v = 1;
+    for (int i = 0; i < 15; ++i) v = r.run(1, 0.01f);
+    CHECK(v < 0.5f && v > 0.4f);
+    CHECK(r.run(0, 0.01f) < 0.55f); // no pumping between two hits
+    for (int i = 0; i < 200; ++i) v = r.run(0, 0.01f);
+    CHECK(v == 1);
+}
+TEST(music_goes_through_all_moods_without_clicks_or_overload) {
+    Music m(3);
+    std::vector<float> out(960);
+    m.play(Tune::Calm);
+    m.render(out.data(), 480, 1);
+    CHECK(std::all_of(out.begin(), out.end(), [](float x) { return x == 0; })); // no notes yet
+    m.prepare();
+    CHECK(m.ready() && m.memory() < 40'000'000);
+    float last = 0, loudest = 0, step = 0;
+    auto run = [&](Tune mood, int level, float seconds) { // returns the loudness
+        m.play(mood, level);
+        double sum = 0;
+        const int blocks = int(seconds * 100);
+        for (int i = 0; i < blocks; ++i) {
+            std::fill(out.begin(), out.end(), 0.f);
+            m.render(out.data(), 480, 1);
+            for (size_t k = 0; k < out.size(); k += 2) {
+                CHECK(std::isfinite(out[k]) && std::isfinite(out[k + 1]));
+                step = std::max(step, std::abs(out[k] - last));
+                last = out[k];
+                loudest = std::max({loudest, std::abs(out[k]), std::abs(out[k + 1])});
+                sum += double(out[k] * out[k]);
+            }
+        }
+        return std::sqrt(sum / (blocks * 480));
+    };
+    const double calm = run(Tune::Calm, 0, 12), quiet = run(Tune::Match, 0, 12), fight = run(Tune::Match, 2, 12);
+    CHECK(calm > 0.005 && quiet > 0.005 && fight > quiet);
+    run(Tune::Won, 0, 10);
+    CHECK(run(Tune::Won, 0, 3) < calm * 0.5); // the ending does not start again
+    CHECK(run(Tune::Calm, 0, 6) > 0.004);     // back in the lobby
+    run(Tune::Lost, 0, 3);
+    run(Tune::Silent, 0, 5);
+    CHECK(run(Tune::Silent, 0, 1) < 1e-4);
+    CHECK(loudest < 1.5f && step < 0.4f);
+}

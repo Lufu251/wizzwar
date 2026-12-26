@@ -1,6 +1,8 @@
 // Training: the server inside the client, its rules, and the dummies.
 #include "net/training.hpp"
 #include "test.hpp"
+#include "tutorial.hpp"
+#include <set>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -60,16 +62,26 @@ static long sockets() {
     });
 }
 TEST(net_training_leaves_nothing_behind) {
+    // The system lists a thread for a moment after it has ended
+    auto settle = [] {
+        long n = threads();
+        for (int same = 0; same < 10; ++same) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (const long now = threads(); now != n) n = now, same = 0;
+        }
+        return n;
+    };
     std::thread([] {}).join(); // the thread checker starts one of its own with the first thread
     Practice p;
-    const long before = threads(), open = sockets();
+    const long before = settle(), open = sockets();
     for (int i = 0; i < 20; ++i) {
         p.training.start("sunken_courtyard", "Ada");
         if (i % 4) REQUIRE(p.until(3, [&] { return p.plays(); })); // every fourth time it is stopped while it still connects
         if (i % 2) p.training.stop(); // otherwise the next start replaces it
     }
     p.training.stop();
-    CHECK(threads() == before && sockets() == open);
+    CHECK(sockets() == open);
+    CHECK(settle() == before);
 }
 #endif
 TEST(net_training_can_only_be_reached_from_this_computer) {
@@ -354,9 +366,12 @@ TEST(training_messages_are_checked) {
     TrainingMsg t;
     t.dummies = 8;
     t.mode = DummyMode::Barrier;
+    t.spell = DummySpell::Lightning;
+    t.comeBack = 0;
     auto good = encode(t);
     REQUIRE(decode<TrainingMsg>(good.data(), good.size()));
     CHECK(decode<TrainingMsg>(good.data(), good.size())->mode == DummyMode::Barrier);
+    CHECK(decode<TrainingMsg>(good.data(), good.size())->spell == DummySpell::Lightning && !decode<TrainingMsg>(good.data(), good.size())->comeBack);
     for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<TrainingMsg>(good.data(), cut));
     for (size_t i = 1; i < good.size(); ++i) { // every value has a limit
         auto bad = good;
@@ -366,4 +381,363 @@ TEST(training_messages_are_checked) {
     good.push_back(0);
     CHECK(!decode<TrainingMsg>(good.data(), good.size()));
     CHECK(u8(Msg::Hello) == 0 && u8(Msg::Reject) == 6); // other versions rely on these two
+}
+
+// ---------------------------------------------------------------- dummies that fight
+
+namespace {
+struct Duel { // a player and dummies on the ground of the tutorial
+    Match m{testData(), loadMap("pumpkin_hollow"), Mode::Sandbox, {}, {{0, 0}}, 1};
+    Actor& me = m.world.actors[0];
+    Actor& d = m.world.actors[kMaxPlayers];
+    std::array<float, kMaxActors> shown{}; // how long the elements have been above the head
+    int casts = 0, together = 0;           // by dummies; ticks in which more than one was at it
+    float shortest = 100;                  // warning
+    float hurt = 0;                        // the player, by dummies
+    u32 seq = 0;
+    Duel(int n, DummyMode mode, DummySpell spell = DummySpell::Mixed) { m.setTraining({n, mode, true, spell}); }
+    void tick(InputCmd in = {}) {
+        in.seq = ++seq;
+        in.viewTick = m.world.tick;
+        if (!(in.buttons & BtnMove) && in.aim == vec2(0)) in.aim = me.core.pos;
+        m.applyInput(0, in);
+        m.tick();
+        for (const GameEvent& e : m.world.events) {
+            const bool starts = e.type == EventType::Cast && CastKind(e.value) != CastKind::SustainEnd;
+            if (starts && e.actor >= kMaxPlayers && e.actor < kMaxActors) ++casts, shortest = std::min(shortest, shown[e.actor]);
+            if (e.type == EventType::Damage && e.actor == 0 && e.other >= kMaxPlayers) hurt += float(e.value) / 10;
+        }
+        int busy = 0;
+        for (u8 i = kMaxPlayers; i < kMaxActors; ++i) {
+            const Actor& a = m.world.actors[i];
+            const bool on = a.used && a.core.alive && (a.core.queue.n > 0 || a.core.cast != CastState::None);
+            shown[i] = a.used && a.core.alive && a.core.queue.n > 0 ? shown[i] + kDt : a.core.cast == CastState::Charging ? shown[i] : 0;
+            busy += on;
+        }
+        together += busy > 1;
+        m.world.events.clear();
+    }
+};
+} // namespace
+
+TEST(dummies_cast_what_they_are_told_and_show_it_beforehand) {
+    for (DummySpell spell : {DummySpell::Beam, DummySpell::Rock, DummySpell::Spray, DummySpell::Lightning, DummySpell::Mixed}) {
+        Duel f(1, DummyMode::Cast, spell);
+        f.me.core.pos = f.d.core.pos + vec2(-5, 0);
+        for (int t = 0; t < 60 * 40; ++t) {
+            f.me.health = 100;
+            f.tick();
+        }
+        std::printf("    spell %d: %d casts, shortest warning %.2f s, %.0f damage each\n", int(spell), f.casts, f.shortest, f.hurt / float(f.casts));
+        CHECK(f.casts >= 7 && f.casts <= 14);
+        CHECK(f.shortest > 0.95f && f.shortest < 2);
+        CHECK(f.hurt / float(f.casts) > 5 && f.hurt / float(f.casts) < 45);
+    }
+}
+TEST(dummies_wait_until_the_player_is_in_sight_and_reach) {
+    Duel f(1, DummyMode::Cast, DummySpell::Spray);
+    f.me.core.pos = f.d.core.pos + vec2(-12, 0);
+    for (int t = 0; t < 60 * 8; ++t) f.tick();
+    CHECK(f.casts == 0);
+    f.me.core.pos = f.d.core.pos + vec2(-5, 0);
+    for (int t = 0; t < 60 * 4; ++t) f.tick();
+    CHECK(f.casts >= 1);
+    Duel g(1, DummyMode::Cast, DummySpell::Rock);
+    g.me.core.pos = vec2(20, 0); // behind the graves
+    REQUIRE(!pathClear(g.d.core.pos, g.me.core.pos, g.m.arena, {}) || glm::length(g.d.core.pos - g.me.core.pos) > 14);
+    for (int t = 0; t < 60 * 6; ++t) g.tick();
+    CHECK(g.casts == 0);
+}
+TEST(dummies_miss_a_player_who_keeps_moving) {
+    float hurt[2];
+    for (bool moving : {false, true}) {
+        Duel f(1, DummyMode::Cast, DummySpell::Rock);
+        f.me.core.pos = f.d.core.pos + vec2(-7, 0);
+        const vec2 mid = f.me.core.pos;
+        for (int t = 0; t < 60 * 60; ++t) {
+            f.me.health = 100;
+            InputCmd in;
+            if (moving) in.buttons = BtnMove, in.aim = mid + vec2(0, t / 90 % 2 ? 5 : -5);
+            f.tick(in);
+        }
+        hurt[moving] = f.hurt / float(f.casts);
+    }
+    std::printf("    standing %.1f, moving %.1f per rock\n", hurt[0], hurt[1]);
+    CHECK(hurt[1] < hurt[0] * 0.35f);
+}
+TEST(dummies_can_be_hit_with_their_own_beam) {
+    Duel f(1, DummyMode::Cast, DummySpell::Beam);
+    f.me.core.pos = f.d.core.pos + vec2(-6, 0);
+    float own = 0;
+    for (int t = 0; t < 60 * 20; ++t) {
+        InputCmd in;
+        in.aim = f.d.core.pos;
+        if (f.d.core.queue.n > 0 && f.shown[kMaxPlayers] > 0.5f && f.m.world.structures.empty()) { // sees it coming
+            if (f.me.core.queue.n == 0) in.presses[in.pressCount++] = Element::Shield;
+            else in.buttons = BtnCast;
+        }
+        const float before = f.d.health;
+        f.tick(in);
+        own += std::max(0.f, before - f.d.health);
+    }
+    std::printf("    %.0f damage to itself, %.0f to the player\n", own, f.hurt);
+    CHECK(own > 30 && f.hurt < own / 2);
+}
+TEST(dummies_stay_down_if_they_should) {
+    Duel f(2, DummyMode::Stand);
+    TrainingOptions o{2, DummyMode::Fight, true};
+    o.comeBack = false;
+    f.m.setTraining(o);
+    f.tick();
+    f.m.world.damage(kMaxPlayers, 0, 9999);
+    for (int t = 0; t < 60 * 10; ++t) f.tick();
+    CHECK(!f.d.core.alive && f.d.used && f.m.world.actors[kMaxPlayers + 1].core.alive);
+    f.m.world.actors[kMaxPlayers + 1].health = 40;
+    f.m.world.actors[kMaxPlayers + 1].sinceHit = 100;
+    f.tick();
+    CHECK(f.m.world.actors[kMaxPlayers + 1].health <= 40); // in a fight nobody heals by themselves
+    f.m.world.meteors.push_back({0, {0, 0}, 5, {}});
+    f.m.resetTraining(true);
+    CHECK(f.d.core.alive && f.m.world.meteors.empty());
+}
+TEST(maps_fighters_move_around_and_stay_on_the_ground) {
+    for (const std::string& map : allMaps()) {
+        Match m(testData(), loadMap(map), Mode::Sandbox, {}, {{0, 0}}, 1);
+        m.setTraining({3, DummyMode::Fight, true});
+        std::array<float, 3> walked{};
+        int casts = 0;
+        for (int t = 0; t < 60 * 120; ++t) {
+            for (Actor& a : m.world.actors) a.health = 100;
+            std::array<vec2, 3> before;
+            for (size_t i = 0; i < 3; ++i) before[i] = m.world.actors[kMaxPlayers + i].core.pos;
+            m.tick();
+            for (size_t i = 0; i < 3; ++i) {
+                const PlayerCore& c = m.world.actors[kMaxPlayers + i].core;
+                if (c.alive) walked[i] += std::min(1.f, glm::length(c.pos - before[i]));
+                CHECK(!m.arena.overGap(c.pos) || glm::length(c.push) > 1 || !c.alive);
+            }
+            for (const GameEvent& e : m.world.events) casts += e.type == EventType::Cast && CastKind(e.value) != CastKind::SustainEnd;
+            m.world.events.clear();
+        }
+        std::printf("    %s: %.0f %.0f %.0f m, %d casts\n", map.c_str(), walked[0], walked[1], walked[2], casts);
+        for (float x : walked) CHECK(x > 60);
+        CHECK(casts > 20);
+    }
+}
+// Throws a rock at the nearest dummy every three seconds, aims badly and never dodges
+TEST(dummies_a_clumsy_beginner_wins_the_last_fight) {
+    int deaths = 0, longest = 0;
+    float sum = 0;
+    for (u32 seed = 1; seed <= 12; ++seed) {
+        Duel f(3, DummyMode::Fight);
+        TrainingOptions o{3, DummyMode::Fight, true};
+        o.comeBack = false;
+        f.m.setTraining(o);
+        f.m.world.tick = seed * 1000; // other decisions every time
+        f.m.resetTraining(true);
+        std::mt19937 rng(seed);
+        int t = 0, died = 0;
+        vec2 off{0};
+        auto left = [&] { return std::count_if(f.m.world.actors.begin() + kMaxPlayers, f.m.world.actors.end(), [](const Actor& a) { return a.used && a.core.alive; }); };
+        bool alive = true;
+        for (; t < 60 * 240 && left(); ++t) {
+            const Actor* aim = nullptr;
+            for (u8 i = kMaxPlayers; i < kMaxActors; ++i)
+                if (const Actor& a = f.m.world.actors[i]; a.used && a.core.alive && (!aim || glm::length(a.core.pos - f.me.core.pos) < glm::length(aim->core.pos - f.me.core.pos))) aim = &a;
+            InputCmd in;
+            const int beat = t % 180;
+            if (beat == 0) off = dirFromAngle(float(rng() % 628) / 100) * 0.9f;
+            in.aim = aim->history[(f.m.world.tick - std::min(f.m.world.tick, 15u)) % aim->history.size()] + off;
+            if (beat == 20) in.presses[in.pressCount++] = Element::Earth;
+            if (beat >= 60 && beat < 90) in.buttons = BtnCast;
+            if (beat > 100) in.buttons = BtnMove;
+            f.tick(in);
+            if (alive && !f.me.core.alive) ++died;
+            alive = f.me.core.alive;
+        }
+        CHECK(!left());
+        deaths += died;
+        longest = std::max(longest, t / 60);
+        sum += float(t) / 60;
+        CHECK(f.together < 30); // they take turns
+    }
+    std::printf("    %.0f s on average, at most %d s, %.1f deaths per fight\n", sum / 12, longest, float(deaths) / 12);
+    CHECK(longest < 150 && deaths <= 18); // and that without ever stepping aside
+}
+
+// ---------------------------------------------------------------- the tutorial, played over a real connection
+
+namespace {
+struct Pupil : Practice {
+    Tutorial tut;
+    int input = 0, deaths = 0;
+    double sent = 0;
+    bool alive = true;
+    const ActorState* dummy(const WorldView& v) const {
+        const ActorState* best = nullptr;
+        for (const ActorState& a : v.actors)
+            if (a.status & StDummy && a.status & StAlive && (!best || glm::length(a.pos - session.self.pos) < glm::length(best->pos - session.self.pos))) best = &a;
+        return best;
+    }
+    // One picture: like the game, but the inputs come from "f"
+    void play(const std::function<void(InputCmd&, const WorldView&)>& f) {
+        frame();
+        WorldView v = session.view(1);
+        for (const GameEvent& e : session.takeEvents()) {
+            tut.onEvent(e, session);
+            deaths += e.type == EventType::Death && e.actor == session.slot;
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(), dt = std::min(0.1, now - last);
+        last = now;
+        tut.update(training, session, v, float(dt));
+        if (session.state != S::Match) return;
+        for (acc += dt; acc >= double(kDt); acc -= double(kDt)) {
+            InputCmd in;
+            in.aim = session.self.pos + vec2(1, 0);
+            f(in, v);
+            ElementSet q = session.self.queue;
+            for (int i = 0; i < in.pressCount; ++i) {
+                const ElementSet before = q;
+                pushElement(q, in.presses[i]);
+                tut.onElements(before, q);
+            }
+            session.step(in);
+            ++input;
+        }
+    }
+    double last = 0, acc = 0;
+    bool untilStep(int step, float seconds, const std::function<void(InputCmd&, const WorldView&)>& f) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (tut.on() && tut.step() < step && std::chrono::steady_clock::now() < end) play(f);
+        return tut.step() == step;
+    }
+};
+void press(InputCmd& in, std::initializer_list<Element> e) {
+    for (Element x : e) in.presses[in.pressCount++] = x;
+}
+} // namespace
+
+TEST(net_tutorial_can_be_played_from_the_first_to_the_last_step) {
+    using enum Element;
+    Pupil p;
+    p.training.options = {7, DummyMode::Walk, false};
+    p.tut.start(p.training, "Ada");
+    REQUIRE(p.tut.on() && p.training.active() && p.tut.step() == 0);
+    int t = 0;
+    auto at = [&](const WorldView& v) { const ActorState* d = p.dummy(v); return d ? d->pos : p.session.self.pos + vec2(1, 0); };
+    CHECK(p.untilStep(1, 20, [&](InputCmd& in, const WorldView&) { // walk
+        if (p.tut.marker()) in.aim = *p.tut.marker(), in.buttons = BtnMove;
+    }));
+    CHECK(p.untilStep(2, 20, [&](InputCmd& in, const WorldView& v) { // a rock, then a mix
+        in.aim = at(v);
+        const int beat = ++t % 120;
+        if (beat == 1 && p.tut.task() == 0) press(in, {Earth});
+        if (beat == 1 && p.tut.task() == 1) press(in, {Fire, Arcane});
+        if (beat > 10 && beat < 50) in.buttons = BtnCast;
+    }));
+    CHECK(p.untilStep(3, 20, [&](InputCmd& in, const WorldView&) {
+        const int beat = ++t % 100;
+        if (beat == 1) in.buttons = BtnClear, press(in, {p.tut.task() ? Life : Fire});
+        if (beat == 10) in.buttons = p.tut.task() ? BtnSelf : BtnArea;
+    }));
+    CHECK(p.untilStep(4, 20, [&](InputCmd& in, const WorldView& v) {
+        in.aim = at(v);
+        const int beat = ++t % 100;
+        if (beat == 1) in.buttons = BtnClear;
+        if (beat == 5) press(in, {p.tut.task() ? Fire : Water});
+        if (beat == 15) press(in, {Cold});
+        if (beat > 25 && beat < 40) in.buttons = BtnCast;
+    }));
+    CHECK(p.untilStep(5, 25, [&](InputCmd& in, const WorldView& v) {
+        in.aim = at(v);
+        const int beat = ++t % 100;
+        if (glm::length(in.aim - p.session.self.pos) > 5) in.buttons = BtnMove;
+        if (beat == 1) press(in, {p.tut.task() ? Lightning : Water});
+        if (beat > 10 && beat < 60) in.buttons |= BtnCast;
+    }));
+    CHECK(p.untilStep(6, 40, [&](InputCmd& in, const WorldView& v) { // raises a barrier whenever the elements are to be seen
+        in.aim = at(v);
+        const ActorState* d = p.dummy(v);
+        ++t;
+        if (p.tut.task() == 0 || (d && d->queue.n > 0)) {
+            if (p.session.self.queue.empty() && t % 30 == 0) press(in, {Shield});
+            if (t % 30 == 10) in.buttons = BtnCast;
+        }
+    }));
+    CHECK(p.untilStep(7, 20, [&](InputCmd& in, const WorldView&) {
+        const int beat = ++t % 100;
+        if (beat == 1) in.buttons = BtnClear, press(in, {Fire, Fire, Earth});
+        if (beat == 10) in.buttons = BtnMagick;
+    }));
+    CHECK(p.tut.step() == 7 && !p.tut.finished());
+    CHECK(p.untilStep(8, 100, [&](InputCmd& in, const WorldView& v) { // the fight. The first rocks miss on purpose, so that the player falls too
+        const ActorState* d = p.dummy(v);
+        if (!d) return;
+        in.aim = d->pos;
+        const int beat = ++t % 75;
+        if (beat == 1) press(in, {Earth, Fire, Fire});
+        if (beat > 5 && beat < 35) in.buttons = BtnCast;
+    }));
+    CHECK(p.tut.finished() && p.session.state == S::Match);
+    std::printf("    %.0f s, %d falls\n", double(p.input) / 60, p.deaths);
+    for (int i = 0; i < 100; ++i) p.play([](InputCmd&, const WorldView&) {});
+    CHECK(!p.dummy(p.session.view(1))); // nobody disturbs the end
+    p.tut.leave(p.training);
+    CHECK(p.training.options.dummies == 7 && p.training.options.mode == DummyMode::Walk && !p.training.options.cooldowns); // what was chosen for the training
+}
+TEST(net_tutorial_dying_skipping_and_repeating) {
+    Pupil p;
+    p.tut.start(p.training, "Ada");
+    auto idle = [](InputCmd&, const WorldView&) {};
+    auto run = [&](float s) { for (auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(s); std::chrono::steady_clock::now() < end;) p.play(idle); };
+    REQUIRE(p.until(5, [&] { return p.plays(); }));
+    run(0.3f);
+    CHECK(p.tut.hint() == nullptr);
+    while (p.tut.step() < int(Tutorial::Step::Reflect)) p.tut.skip();
+    run(1);
+    CHECK(p.tut.step() == int(Tutorial::Step::Reflect) && p.training.options.mode == DummyMode::Cast && p.training.options.spell == DummySpell::Beam);
+    // Somebody who does nothing at all falls, comes back, and is still in the same step. By then there is a hint
+    p.until(45, [&] { p.play(idle); return p.deaths > 0 && p.tut.hint(); });
+    CHECK(p.deaths > 0 && p.tut.step() == int(Tutorial::Step::Reflect) && p.tut.task() == 0 && p.tut.hint());
+    CHECK(p.until(4, [&] { p.play(idle); return p.session.self.alive; }));
+    p.tut.repeat();
+    run(1);
+    CHECK(p.tut.step() == int(Tutorial::Step::Reflect) && !p.tut.hint() && p.session.self.alive);
+    p.tut.skip();
+    p.tut.skip();
+    run(1.5f);
+    CHECK(p.tut.step() == int(Tutorial::Step::Fight) && p.tut.count() == 0); // the ones from the step before do not count
+    p.tut.skip();
+    CHECK(p.tut.finished() && !p.tut.praise() && !p.tut.marker() && p.tut.tasks().empty());
+    p.tut.skip();
+    CHECK(p.tut.finished());
+    // The server is gone: the tutorial too
+    p.training.stop();
+    p.tut.update(p.training, p.session, {}, 0.01f);
+    CHECK(!p.tut.on());
+}
+TEST(tutorial_every_text_names_real_keys_and_every_place_can_be_reached) {
+    Session session;
+    Training training{session, WZ_DATA_DIR};
+    Arena a = loadMap(Tutorial::kMap);
+    CHECK(a.dummySpawns.size() >= 3);
+    Tutorial t;
+    t.start(training, "Ada");
+    REQUIRE(t.on());
+    CHECK(t.marker() && !a.blocked(*t.marker(), 1.2f) && a.lineOfSight(a.sandboxSpawns[0].pos, *t.marker()));
+    const std::set<std::string> keys = {"move", "cast", "area", "self", "magick", "clear"};
+    for (int i = 0; i < Tutorial::kSteps; ++i, t.skip()) {
+        CHECK(!t.tasks().empty() && t.title()[0]);
+        for (const Tutorial::Task& x : t.tasks())
+            for (std::string s : {std::string(x.text), std::string(x.hint)}) {
+                CHECK(s.size() > 20 && s.size() < 170);
+                for (size_t b = 0; (b = s.find('{', b)) != std::string::npos; ++b) {
+                    const size_t e = s.find('}', b);
+                    REQUIRE(e != std::string::npos);
+                    const std::string name = s.substr(b + 1, e - b - 1);
+                    CHECK(keys.count(name) || int(elementFromName(name)) < kBasicElementCount);
+                }
+            }
+    }
+    CHECK(t.finished());
 }

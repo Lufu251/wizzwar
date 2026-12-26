@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
   "name": "wizzwar",
-  "version-string": "1.1.1",
+  "version-string": "1.2.0",
   "builtin-baseline": "0cd8f102740ded67d1f23db399054666f3b95c90",
   "dependencies": [
     "enet",

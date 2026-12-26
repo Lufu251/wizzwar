@@ -1,6 +1,8 @@
 // The authoritative simulation. Only the server (and tests) run this.
 #pragma once
+#include "brain.hpp"
 #include "core.hpp"
+#include "stats.hpp"
 #include <random>
 
 namespace wz {
@@ -66,12 +68,12 @@ struct Actor {
     float lastHitAge = 1000;
     u8 lastEnemy = kNoActor; // the same, but not wiped out by a teammate: who gets the kill if this wizard leaves the field
     float lastEnemyAge = 1000;
+    Cause holding, burnCause, lastHitCause, lastEnemyCause; // the beam or spray that is being held, and the spells behind the values above
     bool left = false;       // the body of someone who has left the field: not a player any more, gone in a moment
     float deadTime = 0;
     float shownDamage = 0, shownHeal = 0; // collected until the next damage number
     struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; bool warded = true; } sustained; // same, for the Hit event
     std::array<vec2, 32> history{};
-    struct { vec2 from{0}, to{0}; bool found = false; float stuck = 0, wait = 0; } path; // dummies: the stretch they walk, seconds without getting on, pause
 };
 
 struct Projectile {
@@ -83,6 +85,7 @@ struct Projectile {
     float radius, life, damageScale, charge;
     u32 castSeq;
     u8 index;
+    Cause cause;
 };
 
 struct Structure {
@@ -94,14 +97,15 @@ struct Structure {
     float health, life, age = 0;
     u32 castSeq = 0; // together with index: which piece of which cast
     u8 index = 0;
+    Cause cause{};
     bool solid() const { return kind == StructureKind::SolidWall; } // for wizards, projectiles, lightning, sprays and bursts
     bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // all that a barrier does
 };
 
-struct Storm { u8 owner; vec2 pos; float left, next; };
-struct Meteor { u8 owner; vec2 pos; float fall; };
+struct Storm { u8 owner; vec2 pos; float left, next; Cause cause; };
+struct Meteor { u8 owner; vec2 pos; float fall; Cause cause; };
 
-struct DeathInfo { u8 victim, killer; bool reflected; }; // reflected: never punished as a team kill
+struct DeathInfo { u8 victim, killer; bool reflected, fell = false; Cause cause = {}; }; // reflected: never punished as a team kill
 
 class World {
 public:
@@ -135,14 +139,16 @@ public:
     bool teams = false;         // players with the same team number are allies
     bool capture = false;       // the points of the map are in play
     bool friendlyPhase = false; // true while nobody may take damage (countdown)
-    DummyMode dummyMode = DummyMode::Stand;
     std::array<Actor, kMaxActors> actors;
+    std::array<Brain, kMaxDummies> brains; // of the dummies
+    Habits habits;                         // what they do
     std::vector<Projectile> projectiles;
     std::vector<Structure> structures;
     std::vector<Storm> storms;
     std::vector<Meteor> meteors;
     std::vector<GameEvent> events; // taken and cleared by the caller after each step
     std::vector<DeathInfo> deaths; // same
+    MatchStats* stats = nullptr;   // counts along if set
 
 private:
     GameEvent& emit(EventType t, u8 actor, vec2 pos);
@@ -158,7 +164,6 @@ private:
     void stepStorms();
     void stepActor(u8 id);
     void stepDummy(u8 id);
-    void findPath(Actor& a) const;
     void blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner);
     void emitHit(u8 victim, u8 attacker, float amount, vec2 dir, float push, const ElementSet& elems, u8 flags);
     void flushDamage(u8 id);
@@ -168,6 +173,7 @@ private:
     void removeDeadStructures();
     void explodeMine(const Structure& s);
     void freeze(u8 id, float duration);
+    void countHit(u8 victim, u8 attacker);
     bool friends(u8 a, u8 b) const { return a == b || (teams && a < kMaxActors && actors[a].team == actors[b].team); }
     void kill(u8 victim, u8 killer, u8 flags = 0);
     float payloadDamage(const Payload& p) const;
@@ -181,6 +187,8 @@ private:
     u16 m_nextId = 1;
     bool m_noCooldowns = false;
     bool m_reflected = false; // the damage being dealt comes from a reflected beam
+    Cause m_cause;            // and from this cast
+    u32 m_casts = 0;
 };
 
 } // namespace wz

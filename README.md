@@ -88,7 +88,15 @@ Everyone votes in the lobby for the next map and mode.
 | 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
 | 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. [More about it](docs/capture-mode.md) |
 
-Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies that stand, walk or raise barriers, and no cooldowns if you like. It needs no server and no network.
+Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, and no cooldowns if you like. It needs no server and no network.
+
+## Made for game nights
+
+- **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match with **Join match**.
+- **Rematch** is one of the cards in the vote, and **Mix teams** deals out new ones.
+- **Fallen?** Watch the others until you are back. The mouse buttons for casting and walking choose whom.
+- **Awards** after the match for the most memorable deeds, not only the good ones.
+- **Music** that gets more intense when it matters. It has its own volume, down to silent.
 
 ## Start playing
 
@@ -96,7 +104,7 @@ Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies th
 2. **One of you hosts:** start `wizzwar_server` and open UDP port 27500. [How to host](docs/hosting.md)
 3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address.
 
-**To play alone**, start `wizzwar` and choose **Training**. No server needed.
+**New here?** Choose **Tutorial** in the main menu: eight short lessons, about five minutes. **To play alone**, choose **Training**. Neither needs a server.
 
 Everybody needs the same version of the game. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
 
@@ -142,6 +150,6 @@ Wizzwar is written in C++20 with its own Vulkan 1.3 renderer. A dedicated server
 | --- | --- |
 | [Building and developing](docs/building.md) | compile it, test it, find your way around the code |
 | [Performance](docs/performance.md) | what makes the game fast, and how to measure it |
-| [Hosting a server](docs/hosting.md) | settings, voting, Docker |
+| [Hosting a server](docs/hosting.md) | settings, voting, match statistics, Docker |
 | [Changing the game](docs/modding.md) | balance, your own maps, how spells look and sound |
 | [Assets](ASSETS.md) | where models and fonts come from, with their licences |

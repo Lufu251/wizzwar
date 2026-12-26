@@ -78,7 +78,7 @@ pack() {
     mkdir -p "$d/licenses"
     files data assets ASSETS.md docs/hosting.md docs/modding.md docs/capture-mode.md | tar c --null -T - | tar x -C "$d"
     cp -r "$2/shaders" "$d/"
-    for x in wizzwar wizzwar_server; do
+    for x in wizzwar wizzwar_server wizzwar_stats; do
         "$4" -s -o "$d/$x$3" "$2/$x$3"
         ! grep -qaF "$HOME" "$d/$x$3" || fail "$x$3 contains the path of your home folder"
     done
@@ -98,6 +98,7 @@ linux=; kill -- -$ticker; wait $ticker 2>/dev/null || true; ticker=
 echo "Linux: built, $(tail -1 build/release-linux.log)"
 
 pack linux-x64 "$root/src/build/linux/bin" "" strip "$root/src/build/linux/vcpkg_installed/x64-linux/share"
+cp scripts/release/install-menu-entry.sh "$tmp/wizzwar-$v-linux-x64/"
 pack windows-x64 build/windows-cross/bin .exe x86_64-w64-mingw32-strip build/windows-cross/vcpkg_installed/x64-mingw-static/share
 cp /usr/share/licenses/mingw-w64-crt/COPYING.MinGW-w64-runtime.txt "$tmp/wizzwar-$v-windows-x64/licenses/mingw-w64-runtime.txt"
 sed -i 's/$/\r/' "$tmp/wizzwar-$v-windows-x64/README.txt"

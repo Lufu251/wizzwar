@@ -1,6 +1,7 @@
 // Fills a server with players who fight on their own, for measurements and long test runs.
-//   wizzwar_bots HOST:PORT COUNT [SECONDS] [churn]
+//   wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]
 // churn: they also leave, vanish without a goodbye and come back at random moments.
+// lazy: they are often not ready, vote, mix the teams and join the running match later.
 #include "bot.hpp"
 #include "log.hpp"
 #include "net/session.hpp"
@@ -16,17 +17,18 @@ struct Player {
 };
 
 int main(int argc, char** argv) {
-    if (argc < 3) return std::puts("wizzwar_bots HOST:PORT COUNT [SECONDS] [churn]"), 2;
+    if (argc < 3) return std::puts("wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]"), 2;
     std::string host = argv[1];
     int port = kDefaultPort, count = std::clamp(std::atoi(argv[2]), 1, kMaxPlayers);
     if (size_t c = host.rfind(':'); c != std::string::npos) port = std::atoi(host.c_str() + c + 1), host.resize(c);
     double seconds = argc > 3 ? std::atof(argv[3]) : 1e9;
-    bool churn = argc > 4 && !std::strcmp(argv[4], "churn");
+    bool churn = false, lazy = false;
+    for (int i = 4; i < argc; ++i) churn |= !std::strcmp(argv[i], "churn"), lazy |= !std::strcmp(argv[i], "lazy");
     enet_initialize();
     {
         std::vector<Player> players(static_cast<size_t>(count));
         std::mt19937 rng(9);
-        int joined = 0, matches = 0, lost = 0, came = 0;
+        int joined = 0, later = 0, matches = 0, lost = 0, came = 0;
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();
         for (long tick = 0;; ++tick) {
@@ -47,6 +49,15 @@ int main(int argc, char** argv) {
                     s.lag->loss = 0;
                     ++joined;
                     p.back = now + 3;
+                } else if (s.state == Session::State::Lobby && lazy) {
+                    if (rng() % 120) continue;
+                    if (s.roster.inMatch) {
+                        if (rng() % 3 == 0) s.joinMatch(), ++later;
+                    } else if (const auto& c = s.roster.candidates; rng() % 4 == 0) s.shuffleTeams();
+                    else if (rng() % 3 == 0 && !c.empty()) {
+                        const MapChoice& m = c[rng() % c.size()];
+                        s.vote(m.id, rng() % 2 ? kNoVote : u8(1 + rng() % (kModeCount - 1)), m.rematch);
+                    } else s.setReady(rng() % 5 != 0);
                 } else if (s.state == Session::State::Lobby) {
                     if (const RosterEntry* me = s.player(s.slot); me && !me->ready && tick % 30 == 0) s.setReady(true);
                 } else if (s.state == Session::State::Match && s.arena) {
@@ -71,9 +82,9 @@ int main(int argc, char** argv) {
                 }
                 if (churn && s.lag->loss > 0 && now > p.back) s.lag->loss = 0;
             }
-            if (tick % (60 * kTickRate) == 0 && tick) logInfo("bots: {} matches, {} joins, {} lost, {} came back", matches, joined, lost, came);
+            if (tick % (60 * kTickRate) == 0 && tick) logInfo("bots: {} matches, {} joins, {} lost, {} came back, {} joined later", matches, joined, lost, came, later);
         }
-        logInfo("bots: {} matches, {} joins, {} lost, {} came back", matches, joined, lost, came);
+        logInfo("bots: {} matches, {} joins, {} lost, {} came back, {} joined later", matches, joined, lost, came, later);
     }
     enet_deinitialize();
 }

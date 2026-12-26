@@ -23,6 +23,8 @@ public:
         return fight <= kGoal ? High : fight * 0.85f <= kGoal ? Medium : Low;
     }
 
+    bool done() const { return m_done; }
+
 private:
     static constexpr int kSkip = 30, kFrames = 90;
     static constexpr float kGoal = 1000.f / 60;

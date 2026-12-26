@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include <utility>
 
 namespace wz {
 
@@ -52,7 +53,9 @@ bool World::leave(u8 id) {
         removeActor(id);
         return false;
     }
+    m_cause = a.lastEnemyCause;
     kill(id, a.lastEnemy);
+    m_cause = {};
     a.left = true;
     forget(id);
     return true;
@@ -76,8 +79,7 @@ void World::spawn(u8 id, const Spawn& at) {
     a.protect = a.dummy ? 0 : gd.wizard.spawnProtection;
     a.deadTime = a.shownDamage = a.shownHeal = 0;
     a.sustained = {};
-    a.path = {};
-    a.path.wait = 0.5f; // a moment to arrive
+    if (a.dummy) brains[size_t(id - kMaxPlayers)] = Brain(id + tick);
     a.history.fill(at.pos);
     emit(EventType::Respawn, id, at.pos);
 }
@@ -136,8 +138,9 @@ float World::payloadDamage(const Payload& p) const {
 void World::kill(u8 victim, u8 killer, u8 flags) {
     Actor& a = actors[victim];
     bool reflected = m_reflected;
+    Cause cause = m_cause;
     // A wizard who dies to their own spell (or the storm) still gives credit to whoever hurt them last.
-    if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, reflected = a.lastHitReflected;
+    if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, reflected = a.lastHitReflected, cause = a.lastHitCause;
     a.health = 0;
     a.core.alive = false;
     a.core.cast = CastState::None;
@@ -153,7 +156,7 @@ void World::kill(u8 victim, u8 killer, u8 flags) {
     GameEvent& e = emit(EventType::Death, victim, a.core.pos);
     e.other = killer;
     e.flags = u8(flags | (reflected ? DeathReflected : 0));
-    deaths.push_back({victim, killer, reflected});
+    deaths.push_back({victim, killer, reflected, (flags & DeathFell) != 0, cause});
 }
 
 // Tells the clients how a hit felt. Never changes the outcome.
@@ -183,9 +186,11 @@ void World::rememberHit(u8 id, u8 attacker) {
     Actor& a = actors[id];
     a.lastHitBy = attacker;
     a.lastHitReflected = m_reflected;
+    a.lastHitCause = m_cause;
     a.lastHitAge = 0;
     if (friends(id, attacker)) return;
     a.lastEnemy = attacker;
+    a.lastEnemyCause = m_cause;
     a.lastEnemyAge = 0;
 }
 
@@ -194,6 +199,7 @@ void World::damage(u8 id, u8 attacker, float amount) {
     if (!a.used || !a.core.alive || amount <= 0 || a.protect > 0 || friendlyPhase) return;
     rememberHit(id, attacker);
     a.sinceHit = 0;
+    if (stats && attacker != kNoActor) stats->damage(m_cause, {attacker, id, friends(id, attacker), friends(m_cause.mirror, id)}, std::min(amount, a.ward + a.health));
     float soaked = std::min(a.ward, amount);
     a.ward -= soaked;
     a.health -= amount - soaked;
@@ -236,6 +242,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
             a.burn = gd.burning.duration;
             a.burnSource = attacker;
             a.burnReflected = m_reflected;
+            a.burnCause = m_cause;
         }
         wasWet = false;
     }
@@ -246,6 +253,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
             a.freezeImmune = gd.frozen.duration + gd.frozen.immunity;
             a.wet = 0;
             emit(EventType::Freeze, id, a.core.pos);
+            if (PlayerRecord* p = stats && !friends(id, attacker) ? stats->player(attacker) : nullptr) ++p->freezes;
         } else {
             a.core.chill = std::max(a.core.chill, affects(Cold) ? gd.chilled.duration : gd.chilled.duration * 0.4f);
         }
@@ -276,8 +284,13 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
         total += d;
         healing += gd.elements[i].heal * p.mag[i];
     }
-    heal(id, healing * scale * time);
+    if (healing > 0) {
+        const float before = a.health;
+        heal(id, healing * scale * time);
+        if (PlayerRecord* p = stats && id != attacker && friends(id, attacker) ? stats->player(attacker) : nullptr) p->healedFriends += a.health - before;
+    }
     float amount = total * scale * time;
+    if (amount > 0 || pushed > 0) countHit(id, attacker);
     if (amount > 0) {
         ElementSet elems;
         for (int i = 0; i < kElementCount; ++i)
@@ -299,6 +312,10 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     if (dt <= 0 && a.core.alive) flushDamage(id); // the number appears together with the impact
 }
 
+void World::countHit(u8 id, u8 attacker) {
+    if (stats && attacker != kNoActor) stats->hit(m_cause, {attacker, id, friends(id, attacker), friends(m_cause.mirror, id)});
+}
+
 // Freezes someone who is not Wet: Frost Nova and Cold mines.
 void World::freeze(u8 id, float duration) {
     Actor& a = actors[id];
@@ -306,6 +323,8 @@ void World::freeze(u8 id, float duration) {
     a.core.freeze = duration;
     a.freezeImmune = duration + gd.frozen.immunity;
     emit(EventType::Freeze, id, a.core.pos);
+    countHit(id, m_cause.by);
+    if (PlayerRecord* p = stats && !friends(id, m_cause.by) ? stats->player(m_cause.by) : nullptr) ++p->freezes;
 }
 
 void World::blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner) {
@@ -376,13 +395,18 @@ void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
     e.a = c.facing;
     e.pos2 = {c.charge, 0};
     e.castSeq = c.seq;
+    if (c.kind == CastKind::SustainEnd) return;
+    const Way way = c.kind == CastKind::Area ? Way::Around : c.kind == CastKind::Self ? Way::Self : c.kind == CastKind::Magick ? Way::Magick : Way::Forward;
+    m_cause = {++m_casts, id, way, c.magick, c.spell};
+    if (stats && !friendlyPhase) stats->cast(m_cause);
 
     switch (c.kind) {
+    case CastKind::SustainStart: a.holding = m_cause; break;
     case CastKind::Projectile: {
         auto shots = projectileShots(c, gd);
         for (size_t i = 0; i < shots.size(); ++i) {
             const Shot& s = shots[i];
-            projectiles.push_back({m_nextId++, id, s.kind, c.spell, s.pos, s.vel, s.radius, s.life, s.damageScale, c.charge, c.seq, u8(i)});
+            projectiles.push_back({m_nextId++, id, s.kind, c.spell, s.pos, s.vel, s.radius, s.life, s.damageScale, c.charge, c.seq, u8(i), m_cause});
         }
         break;
     }
@@ -395,7 +419,7 @@ void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
         m.pos2 = c.target;
         m.value = u16(c.magick);
         if (c.magick == Magick::MeteorStorm) {
-            storms.push_back({id, c.target, gd.meteor.duration, 0});
+            storms.push_back({id, c.target, gd.meteor.duration, 0, m_cause});
         } else if (c.magick == Magick::FrostNova) {
             blast(c.pos, gd.nova.radius, id, payload(c.spell), gd.nova.damageScale, 0, false);
             for (u8 i = 0; i < kMaxActors; ++i) {
@@ -408,6 +432,7 @@ void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
     }
     default: break;
     }
+    m_cause = {};
 }
 
 void World::castLightning(u8 id, const CastEvent& c, u32 viewTick) {
@@ -436,7 +461,7 @@ void World::castStructure(u8 id, const CastEvent& c, bool ring) {
     StructurePlan plan = planStructure(c.spell, c.pos, c.facing, ring, gd, arena, capture);
     const auto& d = gd.structure(plan.kind);
     if (isShield(plan.kind) && !plan.boxes.empty()) std::erase_if(structures, [&](const Structure& s) { return s.owner == id && isShield(s.kind); }); // one at a time
-    for (size_t i = 0; i < plan.boxes.size(); ++i) structures.push_back({m_nextId++, id, plan.kind, plan.spell, plan.boxes[i], d.health, d.duration, 0, c.seq, u8(i)});
+    for (size_t i = 0; i < plan.boxes.size(); ++i) structures.push_back({m_nextId++, id, plan.kind, plan.spell, plan.boxes[i], d.health, d.duration, 0, c.seq, u8(i), m_cause});
     int own = int(std::count_if(structures.begin(), structures.end(), [&](auto& s) { return s.owner == id; }));
     for (auto it = structures.begin(); it != structures.end() && own > gd.maxStructures;) {
         if (it->owner == id) {
@@ -510,6 +535,7 @@ void World::sustain(u8 id) {
     Payload p = payload(a.core.spell);
     vec2 from = a.core.pos, dir = dirFromAngle(a.core.facing);
     u32 view = m_viewTick[id];
+    m_cause = a.holding;
 
     if (a.core.cast == CastState::Beam) {
         Payload onWizards = p; // healing has a scale of its own
@@ -527,6 +553,7 @@ void World::sustain(u8 id) {
             vec2 d = leg.to - leg.from;
             float len = glm::length(d);
             m_reflected = leg.mirrorOwner != kNoActor;
+            m_cause.mirror = leg.mirrorOwner;
             hit(leg.target, beamCredit(id, leg.mirrorOwner, leg.target), onWizards, gd.beam.damageScale, len > 0.01f ? d / len : dir, 0.4f, kDt);
             m_reflected = false;
         }
@@ -546,6 +573,7 @@ void World::sustain(u8 id) {
         blockDistance(from, dir, range, &wall);
         if (wall >= 0) damageStructure(structures[wall], payloadDamage(p) * gd.spray.damageScale * kDt);
     }
+    m_cause = {};
 }
 
 // ---------------------------------------------------------------- stepping
@@ -577,6 +605,7 @@ void World::removeDeadStructures() {
 void World::explodeMine(const Structure& s) {
     const auto& type = gd.mineType(s.spell);
     const vec2 pos = s.box.pos;
+    const Cause outer = std::exchange(m_cause, s.cause); // whatever set it off goes on afterwards
     const bool life = s.spell.has(Element::Life);
     Payload harm = payload(s.spell), healing;
     std::swap(harm.mag[int(Element::Life)], healing.mag[int(Element::Life)]);
@@ -613,7 +642,8 @@ void World::explodeMine(const Structure& s) {
         for (Structure& o : structures)
             if (distanceTo(o.box, pos) < type.blastRadius && !(o.kind == StructureKind::Mine && o.owner == s.owner)) // do not chain through a whole own minefield
                 damageStructure(o, payloadDamage(harm) * type.damageScale);
-    if (type.fieldDuration > 0) structures.push_back({m_nextId++, s.owner, StructureKind::Field, s.spell, {pos, 0, vec2(type.fieldRadius)}, 1, type.fieldDuration});
+    if (type.fieldDuration > 0) structures.push_back({m_nextId++, s.owner, StructureKind::Field, s.spell, {pos, 0, vec2(type.fieldRadius)}, 1, type.fieldDuration, 0, 0, 0, s.cause});
+    m_cause = outer;
 }
 
 void World::stepProjectiles() {
@@ -654,6 +684,7 @@ void World::stepProjectiles() {
         e.a = p.kind == ProjectileKind::Rock ? 1.f + p.charge : 0.f;
         e.pos2 = dir;
 
+        m_cause = p.cause;
         Payload pay = payload(p.spell);
         if (p.kind == ProjectileKind::Rock) {
             Payload body, extra = pay;
@@ -674,12 +705,14 @@ void World::stepProjectiles() {
         }
         removeDeadStructures();
     }
+    m_cause = {};
 }
 
 void World::stepStructures() {
     for (Structure& s : structures) {
         s.age += kDt;
         s.life -= kDt;
+        m_cause = s.cause;
         if (s.kind == StructureKind::Mine) {
             const auto& type = gd.mineType(s.spell);
             if (s.age < type.armTime) continue;
@@ -718,6 +751,7 @@ void World::stepStructures() {
                 }
         }
     }
+    m_cause = {};
     std::erase_if(structures, [](const Structure& s) { return s.life <= 0 && s.health > 0; });
     removeDeadStructures();
 }
@@ -733,7 +767,7 @@ void World::stepStorms() {
             float a = u(m_rng) * 2 * kPi, r = std::sqrt(u(m_rng)) * M.radius;
             vec2 at = s.pos + dirFromAngle(a) * r;
             arena.clampInside(at, 0);
-            meteors.push_back({s.owner, at, M.fallTime});
+            meteors.push_back({s.owner, at, M.fallTime, s.cause});
             emit(EventType::MeteorFall, s.owner, at).a = M.fallTime;
         }
     }
@@ -748,78 +782,20 @@ void World::stepStorms() {
     std::erase_if(meteors, [](const Meteor& m) { return m.fall <= 0; });
     for (const Meteor& m : landed) {
         emit(EventType::MeteorHit, m.owner, m.pos).a = M.blastRadius;
+        m_cause = m.cause;
         blast(m.pos, M.blastRadius, m.owner, payload(spell), M.damageScale, 0.6f, true);
         removeDeadStructures();
     }
-}
-
-// The longest straight stretch through this place that is free of everything a wizard cannot walk through
-void World::findPath(Actor& a) const {
-    constexpr float kStep = 0.25f, kLongest = 5, kShortest = 1.5f;
-    const vec2 pos = a.core.pos, heading = a.path.to - a.path.from;
-    const std::vector<Obb> walls = solidWalls();
-    auto free = [&](vec2 dir) {
-        float d = 0;
-        for (; d < kLongest; d += kStep) {
-            vec2 p = pos + dir * (d + kStep);
-            // Someone who touches a wall has to get away from it first, everywhere else a little distance is kept
-            float r = gd.wizard.radius + (d < 0.5f ? -0.05f : 0.15f);
-            if (arena.blocked(p, r) || std::any_of(walls.begin(), walls.end(), [&](const Obb& w) { return distanceTo(w, p) < r; })) break;
-            if (std::any_of(actors.begin(), actors.end(), [&](const Actor& o) { return &o != &a && o.used && o.core.alive && glm::length(o.core.pos - p) < gd.wizard.radius + r; })) break;
-        }
-        return d;
-    };
-    float longest = kShortest;
-    a.path.found = false;
-    for (int i = 0; i < 8; ++i) {
-        vec2 dir = dirFromAngle(kPi * float(i) / 8);
-        float there = free(dir), back = free(-dir);
-        if (there + back <= longest + 0.01f) continue;
-        longest = there + back;
-        a.path.found = true;
-        a.path.from = pos - dir * back;
-        a.path.to = pos + dir * there;
-    }
-    if (a.path.found && glm::dot(a.path.to - pos, heading) > 0) std::swap(a.path.from, a.path.to); // that way was blocked
+    m_cause = {};
 }
 
 // Dummies use the same rules as players. Standing ones only get pushed around.
 void World::stepDummy(u8 id) {
-    Actor& a = actors[id];
-    InputCmd in;
-    in.aim = a.core.pos;
-    in.viewTick = tick;
-    if (dummyMode == DummyMode::Stand) {
-        std::vector<CastEvent> none;
-        std::vector<Obb> walls = solidWalls();
-        stepCore(a.core, in, {gd, arena, walls, {}}, none);
-        return;
-    }
-    a.path.wait = approach(a.path.wait, kDt);
-    if (dummyMode == DummyMode::Walk) {
-        if (!a.path.found && a.path.wait <= 0) {
-            findPath(a);
-            a.path.wait = 0.5f; // no room at all: look again in a moment
-        }
-        if (a.path.found) {
-            if (glm::length(a.path.to - a.core.pos) < 0.3f) std::swap(a.path.from, a.path.to);
-            in.aim = a.path.to;
-            in.buttons = BtnMove;
-            bool moved = glm::length(a.core.pos - a.history[(tick - 1) % a.history.size()]) > 0.01f;
-            a.path.stuck = moved || a.core.freeze > 0 ? approach(a.path.stuck, 2 * kDt) : a.path.stuck + kDt;
-            if (a.path.stuck > 0.4f) a.path.stuck = 0, a.path.found = false;
-        }
-    } else {
-        float nearest = 1000;
-        for (u8 i = 0; i < kMaxPlayers; ++i)
-            if (const Actor& p = actors[i]; p.used && p.core.alive && glm::length(p.core.pos - a.core.pos) < nearest) nearest = glm::length(p.core.pos - a.core.pos), in.aim = p.core.pos;
-        if (a.path.wait <= 0 && nearest < 1000 && a.core.freeze <= 0) {
-            a.path.wait = 5 + 0.3f * float(id - kMaxPlayers); // not all at once
-            in.buttons = BtnClear | BtnCast;
-            in.presses[in.pressCount++] = Element::Shield;
-        }
-    }
-    applyInput(id, in);
+    const InputCmd in = brains[size_t(id - kMaxPlayers)].think(*this, id, habits);
+    if (habits.mode != DummyMode::Stand) return applyInput(id, in);
+    std::vector<CastEvent> none;
+    std::vector<Obb> walls = solidWalls();
+    stepCore(actors[id].core, in, {gd, arena, walls, {}}, none);
 }
 
 void World::stepActor(u8 id) {
@@ -831,7 +807,7 @@ void World::stepActor(u8 id) {
     }
     if (a.dummy) {
         stepDummy(id);
-        if (a.sinceHit > gd.sandbox.dummyRegenDelay) a.health = std::min(gd.sandbox.dummyHealth, a.health + gd.sandbox.dummyRegen * kDt);
+        if (a.sinceHit > gd.sandbox.dummyRegenDelay && habits.mode != DummyMode::Fight) a.health = std::min(gd.sandbox.dummyHealth, a.health + gd.sandbox.dummyRegen * kDt);
     }
     if (a.core.fell) {
         kill(id, kNoActor, DeathFell);
@@ -865,8 +841,10 @@ void World::stepActor(u8 id) {
             emitHit(id, a.burnSource, amount, {0, 0}, 0, fire, HitLethal | HitSustained);
         }
         m_reflected = a.burnReflected;
+        m_cause = a.burnCause;
         damage(id, a.burnSource, amount);
         m_reflected = false;
+        m_cause = {};
     }
     if (a.core.alive && tick % 12 == id % 12) { // batch damage numbers to 5 per second
         if (a.sustained.damage > 0.3f) {

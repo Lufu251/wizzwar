@@ -7,7 +7,13 @@ namespace wz {
 
 struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; }; // 0 = from the balance data
 
-struct TrainingOptions { int dummies = 5; DummyMode mode = DummyMode::Stand; bool cooldowns = true; }; // what a player can choose in training
+struct TrainingOptions { // what a player can choose in training
+    int dummies = 5;
+    DummyMode mode = DummyMode::Stand;
+    bool cooldowns = true;
+    DummySpell spell = DummySpell::Mixed;
+    bool comeBack = true; // whether a defeated dummy returns after a moment
+};
 
 struct PlayerStats { int kills = 0, deaths = 0, score = 0; }; // score = round wins in Last Wizard Standing
 
@@ -33,7 +39,7 @@ public:
 
     // Sandbox only
     void setTraining(const TrainingOptions& o);
-    void resetTraining(); // health, cooldowns and dummies
+    void resetTraining(bool spells = false); // health, cooldowns and dummies. spells: also everything that flies, burns or stands around
 
     float respawnDelay() const;
     bool finished() const { return m_finished; } // back to the lobby
@@ -52,6 +58,7 @@ public:
     std::vector<PointState> points; // like arena.points, only in Capture
     u8 winner = kNoActor;   // team or slot, depending on mode; kNoActor = draw
     std::array<PlayerStats, kMaxActors> stats{};
+    MatchStats record; // everything that is counted for awards and balancing. Nothing in the sandbox
 
     int killsToWin, roundsToWin, scoreToWin;
     float timeLimit;
@@ -60,7 +67,8 @@ private:
     void enter(u8 slot, u8 team);
     void takeOff(u8 slot);
     void startRound();
-    void endMatch();
+    void endMatch(MatchEnd why);
+    void countTime();
     void respawn(u8 id);
     Spawn pickSpawn(u8 id);
     void findDummyPlaces();
@@ -74,6 +82,7 @@ private:
     std::mt19937 m_rng;
     bool m_finished = false;
     std::vector<Spawn> m_dummyPlaces;
+    bool m_comeBack = true; // the dummies
     float m_held[2] = {0, 0}; // score in Capture with fractions
 };
 

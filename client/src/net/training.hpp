@@ -13,7 +13,7 @@ public:
     void start(const std::string& map, const std::string& playerName); // also to change the map. Afterwards either active() or error is set
     void stop();
     void update(); // every frame, after Session::update
-    void apply(bool reset = false); // tells the server about changed options
+    void apply(int reset = 0); // tells the server about changed options. reset: see Session::training
 
     bool active() const { return m_server != nullptr; } // from start to stop, also while it still connects
     std::vector<std::string> maps() const;              // ids of all map files, sorted

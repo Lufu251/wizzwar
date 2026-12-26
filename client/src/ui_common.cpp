@@ -11,7 +11,7 @@ ImU32 toU32(glm::vec3 c, float a) {
 }
 
 Ui::Ui(Settings& settings, Session& session, Training& training, RejoinFile& rejoin, Scene& scene, Audio& audio, const std::filesystem::path& assetDir)
-    : m_mapDir(assetDir.parent_path() / "data/maps"), m_pictureDir(assetDir / "maps"),
+    : m_mapDir(assetDir.parent_path() / "data/maps"), m_pictureDir(assetDir),
       m_settings(settings), m_session(session), m_training(training), m_rejoin(rejoin), m_scene(scene), m_audio(audio) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -181,17 +181,30 @@ void Ui::title(const char* t, float size) {
     ImGui::PopFont();
 }
 
+// h = 0: as high as its content. If that does not fit on the screen, everything in it gets smaller.
 bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
+    m_panel = id;
+    m_wantedScale = m_scale;
+    float most = m_size.x * 0.98f / w;
+    if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);
+    if (most < m_scale) {
+        m_scale = std::floor(most * 100) / 100; // in steps, so that it does not tremble
+        style();
+    }
     ImGui::SetNextWindowPos({m_size.x * 0.5f, m_size.y * yCenter}, ImGuiCond_Always, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({px(w), h > 0 ? std::min(px(h), m_size.y * 0.96f) : 0}, ImGuiCond_Always);
     ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
     if (h <= 0) f |= ImGuiWindowFlags_AlwaysAutoResize;
-    ImGui::PushFont(m_body, 0);
+    ImGui::PushFont(m_body, px(20));
     return ImGui::Begin(id, nullptr, f);
 }
 void Ui::endPanel() {
+    m_panelNeed[m_panel] = (ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y) / m_scale;
     ImGui::End();
     ImGui::PopFont();
+    if (m_scale == m_wantedScale) return;
+    m_scale = m_wantedScale;
+    style();
 }
 void Ui::note(const std::string& t, ImVec4 color) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);

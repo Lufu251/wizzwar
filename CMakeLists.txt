@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 1.1.1 LANGUAGES C CXX)
+project(Wizzwar VERSION 1.2.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -26,6 +26,10 @@ if(MINGW)
     target_link_options(options INTERFACE -static -static-libgcc -static-libstdc++)
 endif()
 
+if(WIN32)
+    set(WIZZWAR_ICON ${CMAKE_SOURCE_DIR}/icon/wizzwar.rc) # what Windows shows for the programs, made by scripts/icons.sh
+endif()
+
 find_package(Threads REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -33,8 +37,8 @@ find_package(unofficial-enet CONFIG REQUIRED)
 
 # ---- shared: simulation, spell rules, protocol, data loading
 add_library(shared STATIC
-    shared/src/arena.cpp shared/src/core.cpp shared/src/elements.cpp shared/src/gamedata.cpp
-    shared/src/lagproxy.cpp shared/src/match.cpp shared/src/protocol.cpp shared/src/world.cpp)
+    shared/src/arena.cpp shared/src/awards.cpp shared/src/brain.cpp shared/src/core.cpp shared/src/elements.cpp shared/src/gamedata.cpp
+    shared/src/lagproxy.cpp shared/src/match.cpp shared/src/protocol.cpp shared/src/stats.cpp shared/src/world.cpp)
 target_include_directories(shared PUBLIC shared/src)
 target_link_libraries(shared PUBLIC options glm::glm nlohmann_json::nlohmann_json unofficial::enet::enet Threads::Threads)
 if(WIN32)
@@ -42,13 +46,18 @@ if(WIN32)
 endif()
 
 # ---- hosting: runs matches for others; used by the server program, by the client for training and by the tests
-add_library(hosting STATIC server/server.cpp server/local.cpp)
+add_library(hosting STATIC server/server.cpp server/local.cpp server/matchlog.cpp server/summary.cpp)
+set_source_files_properties(server/matchlog.cpp PROPERTIES COMPILE_DEFINITIONS WZ_VERSION="${PROJECT_VERSION}")
 target_include_directories(hosting PUBLIC server)
 target_link_libraries(hosting PUBLIC shared)
 
 # ---- server: headless
-add_executable(wizzwar_server server/main.cpp)
+add_executable(wizzwar_server server/main.cpp ${WIZZWAR_ICON})
 target_link_libraries(wizzwar_server PRIVATE hosting)
+
+# Adds up what a server has recorded
+add_executable(wizzwar_stats server/stats_main.cpp)
+target_link_libraries(wizzwar_stats PRIVATE hosting)
 
 # Game files live next to the programs
 add_custom_target(game_files ALL
@@ -61,8 +70,8 @@ endif()
 
 if(WIZZWAR_TESTS)
     enable_testing()
-    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/net.cpp tests/training.cpp tests/client.cpp
-        client/src/net/session.cpp client/src/net/training.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp)
+    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/stats.cpp tests/net.cpp tests/lobby.cpp tests/training.cpp tests/client.cpp
+        client/src/net/session.cpp client/src/net/training.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/spectator.cpp client/src/tutorial.cpp client/src/music.cpp client/src/conductor.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp)
     target_include_directories(wizzwar_tests PRIVATE client/src)
     target_compile_definitions(wizzwar_tests PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
     target_link_libraries(wizzwar_tests PRIVATE hosting)
@@ -72,4 +81,9 @@ if(WIZZWAR_TESTS)
     add_executable(wizzwar_bots tests/bots.cpp client/src/net/session.cpp)
     target_include_directories(wizzwar_bots PRIVATE client/src)
     target_link_libraries(wizzwar_bots PRIVATE shared)
+
+    # Writes the music into a file
+    add_executable(wizzwar_music tests/music.cpp client/src/music.cpp)
+    target_include_directories(wizzwar_music PRIVATE client/src)
+    target_link_libraries(wizzwar_music PRIVATE shared)
 endif()
