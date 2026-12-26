@@ -83,10 +83,10 @@ void Summary::print(std::ostream& out) const {
     }
 
     std::vector<std::pair<std::string, Line>> v(m_spells.begin(), m_spells.end());
-    for (const char* g : kSpellGroups) { // also those that nobody uses. Of the single mixes only the magicks, there are too many others
-        const bool magick = g == std::string_view(magickName(Magick::Teleport)) || g == std::string_view(magickName(Magick::Haste)) || g == std::string_view(magickName(Magick::MeteorStorm)) || g == std::string_view(magickName(Magick::FrostNova));
-        if ((m_opt.groups || magick) && !m_spells.contains(g)) v.push_back({g, {}});
-    }
+    auto unused = [&](const char* name) { if (!m_spells.contains(name)) v.push_back({name, {}}); }; // also those that nobody uses. Of the single mixes only the magicks, there are too many others
+    if (m_opt.groups)
+        for (const char* g : kSpellGroups) unused(g);
+    for (int i = 0; i < kMagickCount; ++i) unused(magickName(Magick(i)));
     double casts = 0, kills = 0;
     for (auto& [name, l] : v) casts += l.casts, kills += l.kills;
     auto table = [&](const std::string& title, auto&& before, size_t count) {

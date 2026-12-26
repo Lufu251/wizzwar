@@ -16,6 +16,7 @@ enum class EventType : u8 {
     MagickCast,  // value = Magick, pos -> pos2
     MeteorFall,  // lands at pos after a seconds
     MeteorHit,
+    MagickHit,   // Thunderbolt strikes, or a Vortex bursts: value = Magick, a = radius
     MineBlast,
     StructureBreak,
     Damage,      // value = amount * 10 for actor, other = attacker
@@ -53,6 +54,7 @@ struct GameEvent {
 struct Actor {
     bool used = false, dummy = false;
     u8 team = 0;
+    MagickSet magicks = kAllMagicks; // taken along; every life starts with these
     PlayerCore core;
     float health = 0;
     float ward = 0, wardTime = 0;
@@ -102,7 +104,7 @@ struct Structure {
     bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // all that a barrier does
 };
 
-struct Storm { u8 owner; vec2 pos; float left, next; Cause cause; };
+struct Storm { u8 owner; vec2 pos; float left, next; Cause cause; Magick kind = Magick::MeteorStorm; }; // a magick that stays at a place for a while
 struct Meteor { u8 owner; vec2 pos; float fall; Cause cause; };
 
 struct DeathInfo { u8 victim, killer; bool reflected, fell = false; Cause cause = {}; }; // reflected: never punished as a team kill
@@ -111,7 +113,8 @@ class World {
 public:
     World(const GameData& gd, const Arena& arena, u32 seed = 1);
 
-    u8 addActor(u8 team, bool dummy, u8 slot = kNoActor); // slot: ask for a specific id
+    u8 addActor(u8 team, bool dummy, u8 slot = kNoActor, MagickSet magicks = kAllMagicks); // slot: ask for a specific id
+    void setMagicks(u8 id, MagickSet magicks);
     void removeActor(u8 id);
     bool leave(u8 id); // takes a wizard off the field. True if that was a kill for the last enemy: then the body stays for a moment
     void spawn(u8 id, const Spawn& at);
@@ -157,11 +160,15 @@ private:
     void castStructure(u8 id, const CastEvent& c, bool ring);
     void castArea(u8 id, const CastEvent& c);
     void castSelf(u8 id, const CastEvent& c);
+    void castMagick(u8 id, const CastEvent& c);
+    void nullify(vec2 pos);
     void sustain(u8 id);
     u8 beamCredit(u8 caster, u8 mirrorOwner, u8 victim) const;
     void stepProjectiles();
     void stepStructures();
     void stepStorms();
+    void stepStorm(Storm& s);
+    bool sheltered(u8 id) const; // stands in a Sanctuary of their own side
     void stepActor(u8 id);
     void stepDummy(u8 id);
     void blast(vec2 pos, float radius, u8 owner, const Payload& p, float scale, float knock, bool hitOwner);

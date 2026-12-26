@@ -40,10 +40,19 @@ struct GameData {
 
     std::array<ElementSet, kMagickCount> magickElements;
     std::array<float, kMagickCount> magickCooldown;
+    int magickSlots; // how many a wizard can take into a fight
     float teleportRange;
     struct { float duration, speedScale; } haste;
     struct { float range, radius, duration, interval, fallTime, blastRadius, damageScale; } meteor;
     struct { float radius, damageScale, freezeDuration; } nova;
+    struct { float range, aimRadius; } swap;
+    struct { float range, delay, radius, damageScale; } thunderbolt;
+    struct { float range, radius, duration, damageScale; } blizzard;
+    struct { float range, radius, duration; } rain;
+    struct { float range, radius, duration, pull, blastRadius, damageScale; } vortex;
+    struct { float radius, damageScale, knockback; } earthquake;
+    struct { float radius, duration, healScale; } sanctuary;
+    struct { float radius; } nullify;
 
     struct { float health, moveSpeed, radius, turnRate, knockbackDecay, maxKnockback, spawnProtection, killCreditTime, accelTime, stopTime, slideBoost, cornerAssist, inputBuffer, fallPush, iceSlide, iceKnockbackDecay; } wizard;
     struct { int killsToWin; float timeLimit, respawnDelay; int teamKillPenalty; } tdm;
@@ -53,7 +62,9 @@ struct GameData {
     float countdown, matchEndDelay;
 
     float stack(int copies) const { return copies <= 0 ? 0.f : stacking[std::min(copies, 3) - 1]; }
-    Magick findMagick(const ElementSet& queue) const;
+    Magick findMagick(const ElementSet& queue) const; // of all there are
+    MagickSet allowedMagicks(MagickSet wanted) const;  // no more than there are slots
+    float magickRange(Magick m) const;                 // how far away the cursor can put it, 0 = always at the caster
     const StructureData& structure(StructureKind k) const;
     const MineType& mineType(const ElementSet& spell) const;
     float sprayRange(const ElementSet& spell) const;

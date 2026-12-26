@@ -243,6 +243,13 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
             return;
         }
         break;
+    case Msg::Magicks:
+        if (auto m = decode<MagicksMsg>(data, n)) {
+            seat(c).magicks = m->magicks;
+            if (m_match && m_match->mode == Mode::Sandbox && seat(c).playing) m_match->world.setMagicks(u8(c.slot), m_gd.allowedMagicks(m->magicks));
+            return;
+        }
+        break;
     case Msg::LeaveSandbox:
         if (decode<LeaveSandboxMsg>(data, n)) {
             if (m_match && m_match->mode == Mode::Sandbox) m_match->finish();
@@ -275,7 +282,10 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
     }
     if (m->token) {
         for (int i = 0; i < kMaxPlayers; ++i)
-            if (const Seat& s = m_seats[size_t(i)]; s.used && (m->token == s.token || m->token == s.before)) return onReturn(c, i, m->token);
+            if (const Seat& s = m_seats[size_t(i)]; s.used && (m->token == s.token || m->token == s.before)) {
+                m_seats[size_t(i)].magicks = m->magicks;
+                return onReturn(c, i, m->token);
+            }
         logInfo("connection refused: no place is reserved for this player");
         return reject(c, "Your place in the match is no longer reserved.");
     }
@@ -288,7 +298,7 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
     for (int i = 2; std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); ++i)
         name = base + " (" + std::to_string(i) + ")";
     const u8 team = smallerTeam();
-    m_seats[size_t(slot)] = {true, name, team, newToken(), {}, false, 0};
+    m_seats[size_t(slot)] = {true, name, team, newToken(), {}, false, m->magicks, 0};
     c.slot = slot;
     c.ready = false;
     c.late = m_startsAt > 0;
@@ -321,7 +331,7 @@ void Server::joinMatch(Client& c) {
     }
     s.playing = true;
     clearInputs(c);
-    m_match->addPlayer(u8(c.slot), s.team);
+    m_match->addPlayer(u8(c.slot), s.team, m_gd.allowedMagicks(s.magicks));
     sendMatchStart(c);
     m_notice = s.name + " joined the match";
     m_rosterDirty = true;
@@ -591,7 +601,7 @@ void Server::startMatch() {
     for (Seat& s : m_seats) s.playing = false;
     for (Client& c : m_clients)
         if (c.slot >= 0 && c.ready) {
-            players.push_back({u8(c.slot), seat(c).team});
+            players.push_back({u8(c.slot), seat(c).team, m_gd.allowedMagicks(seat(c).magicks)});
             seat(c).playing = true;
             clearInputs(c);
         }

@@ -18,8 +18,8 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     world.teams = isTeamMode(mode);
     if (mode != Mode::Sandbox) world.stats = &record;
     record.points.resize(points.size());
-    for (auto [slot, team] : players)
-        if (world.addActor(team, false, slot) != kNoActor) record.join(slot, team);
+    for (auto [slot, team, magicks] : players)
+        if (world.addActor(team, false, slot, magicks) != kNoActor) record.join(slot, team);
     if (mode == Mode::Sandbox) {
         findDummyPlaces();
         TrainingOptions o;
@@ -100,18 +100,18 @@ void Match::startRound() {
     }
 }
 
-void Match::addPlayer(u8 slot, u8 team) {
+void Match::addPlayer(u8 slot, u8 team, MagickSet magicks) {
     stats[slot] = {};
     record.join(slot, team);
-    enter(slot, team);
+    enter(slot, team, magicks);
 }
 
 // Nobody gets into a running match quicker than those who wait for their respawn, or leaving would be a way around it.
 // In Last Wizard Standing everyone waits for the next round.
-void Match::enter(u8 slot, u8 team) {
+void Match::enter(u8 slot, u8 team, MagickSet magicks) {
     m_reserved[slot] = {};
     world.removeActor(slot); // a body may still lie there
-    if (world.addActor(team, false, slot) == kNoActor) return;
+    if (world.addActor(team, false, slot, magicks) == kNoActor) return;
     if (phase == Phase::Countdown || mode == Mode::Sandbox) respawn(slot);
     else world.actors[slot].core.pos = pickSpawn(slot).pos; // what the camera shows until then
 }
@@ -124,12 +124,12 @@ void Match::takeOff(u8 slot) {
 
 void Match::leaveField(u8 slot) {
     if (!world.actors[slot].used || world.actors[slot].left) return;
-    m_reserved[slot] = {true, world.actors[slot].team};
+    m_reserved[slot] = {true, world.actors[slot].team, world.actors[slot].magicks};
     takeOff(slot);
 }
 
 void Match::returnPlayer(u8 slot) {
-    if (m_reserved[slot].on) enter(slot, m_reserved[slot].team);
+    if (m_reserved[slot].on) enter(slot, m_reserved[slot].team, m_reserved[slot].magicks);
 }
 
 void Match::removePlayer(u8 slot) {

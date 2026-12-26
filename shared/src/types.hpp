@@ -27,8 +27,15 @@ enum class Element : u8 { Water, Life, Shield, Cold, Lightning, Arcane, Earth, F
 constexpr int kElementCount = int(Element::Count);
 constexpr int kBasicElementCount = 8;
 
-enum class Magick : u8 { Teleport, Haste, MeteorStorm, FrostNova, Count, None = 0xff };
+enum class Magick : u8 { Teleport, Haste, MeteorStorm, FrostNova, Swap, Thunderbolt, Blizzard, Rain, Vortex, Earthquake, Sanctuary, Nullify, Count, None = 0xff };
 constexpr int kMagickCount = int(Magick::Count);
+// The magicks a wizard has taken along, one bit each. How many that may be is a balance value
+using MagickSet = u16;
+static_assert(kMagickCount <= 16);
+constexpr MagickSet magickBit(Magick m) { return int(m) < kMagickCount ? MagickSet(1u << int(m)) : MagickSet(0); }
+constexpr bool hasMagick(MagickSet s, Magick m) { return (s & magickBit(m)) != 0; }
+constexpr MagickSet kAllMagicks = MagickSet((1u << kMagickCount) - 1);
+constexpr MagickSet kDefaultMagicks = magickBit(Magick::Teleport) | magickBit(Magick::MeteorStorm) | magickBit(Magick::FrostNova); // for whoever has not chosen
 
 enum class Form : u8 { Barrier, Projectile, Beam, Lightning, Spray, None };
 enum class ProjectileKind : u8 { Rock, Shard };

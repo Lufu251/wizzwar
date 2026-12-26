@@ -25,11 +25,11 @@ struct PointState { // a place to hold in Capture
 
 class Match {
 public:
-    struct Entrant { u8 slot; u8 team; };
+    struct Entrant { u8 slot; u8 team; MagickSet magicks = kAllMagicks; };
     Match(const GameData& gd, const Arena& arena, Mode mode, const MatchLimits& limits, const std::vector<Entrant>& players, u32 seed);
     Match(const Match&) = delete;
 
-    void addPlayer(u8 slot, u8 team); // joined while the match is running
+    void addPlayer(u8 slot, u8 team, MagickSet magicks = kAllMagicks); // joined while the match is running
     void leaveField(u8 slot);         // lost the connection: the wizard goes, the place with score and team stays reserved
     void returnPlayer(u8 slot);       // back on the reserved place
     void removePlayer(u8 slot);       // gives up the place, reserved or not
@@ -64,7 +64,7 @@ public:
     float timeLimit;
 
 private:
-    void enter(u8 slot, u8 team);
+    void enter(u8 slot, u8 team, MagickSet magicks);
     void takeOff(u8 slot);
     void startRound();
     void endMatch(MatchEnd why);
@@ -77,7 +77,7 @@ private:
     int playersOnTeam(int team) const; // reserved places included
     int playerCount() const;           // only those who are connected
     int reservedCount() const { return int(std::count_if(m_reserved.begin(), m_reserved.end(), [](const Reserved& r) { return r.on; })); }
-    struct Reserved { bool on = false; u8 team = 0; };
+    struct Reserved { bool on = false; u8 team = 0; MagickSet magicks = 0; };
     std::array<Reserved, kMaxPlayers> m_reserved{};
     std::mt19937 m_rng;
     bool m_finished = false;

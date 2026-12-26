@@ -32,6 +32,7 @@ struct Settings {
     float flash = 1; // brightness of short flashes
     float uiScale = 1, cameraShake = 1, cameraShift = 1, masterVolume = 0.7f, effectsVolume = 1, uiVolume = 0.8f, musicVolume = 0.6f;
     Bindings keys = defaultBindings();
+    MagickSet magicks = kDefaultMagicks; // taken into a fight, as far as the server has room for them
     bool simulateLag = false;
     int simLatency = 100, simJitter = 5;
     float simLoss = 0.02f;

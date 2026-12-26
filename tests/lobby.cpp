@@ -1,6 +1,7 @@
 // The lobby between two matches: countdown, joining a running match, mixing teams, rematch. And the awards.
 #include "net.hpp"
 #include "conductor.hpp"
+#include <bit>
 #include <random>
 #include <set>
 
@@ -23,7 +24,7 @@ TEST(net_countdown_starts_with_more_than_half_and_leaves_the_others_in_the_lobby
     CHECK(l.first().startsIn == kNoCountdown); // exactly half
     l.all[2]->setReady(true);
     REQUIRE(counts(l, true));
-    CHECK(l.all[3]->startsIn().has_value() && *l.all[3]->startsIn() > 0.8 && *l.all[3]->startsIn() <= 1.5);
+    CHECK(l.all[3]->startsIn().has_value() && *l.all[3]->startsIn() > 0.8 && *l.all[3]->startsIn() < 1.5001); // now + 1.5 - now can be a hair more than 1.5
     REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Match && l.all[1]->state == S::Match && l.all[2]->state == S::Match; }));
     REQUIRE(l.until(1, [&] { return l.all[3]->roster.inMatch; }));
     CHECK(l.all[3]->state == S::Lobby && !entry(l, 3).playing && entry(l, 0).playing && !l.all[3]->startsIn());
@@ -385,4 +386,97 @@ TEST(net_music_ends_as_the_match_did_for_each_team) {
     l.server.match()->teamScore[1] = goal;
     REQUIRE(l.until(2, [&] { return now(0).mood != Tune::Match && now(1).mood != Tune::Match; }));
     for (size_t i = 0; i < 2; ++i) CHECK(now(i).mood == (entry(l, i).team == 1 ? Tune::Won : Tune::Lost));
+}
+
+// ---------------------------------------------------------------- magicks to take along
+
+static const Actor& body(Lobby& l, size_t i) { return l.server.match()->world.actors[l.all[i]->slot]; }
+constexpr MagickSet kSwapRain = magickBit(Magick::Swap) | magickBit(Magick::Rain);
+
+TEST(net_magicks_are_chosen_before_a_fight_and_stay_until_it_ends) {
+    Lobby l(counting(0), 2);
+    l.all[0]->setMagicks(kSwapRain);
+    l.all[1]->setMagicks(kAllMagicks); // more than there are slots
+    wait(l, 0.2f);
+    l.all[0]->setReady(true), l.all[1]->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.server.match()->phase == Phase::Playing && l.all[0]->self.alive && l.all[1]->self.alive; }));
+    CHECK(body(l, 0).core.magicks == kSwapRain && l.all[0]->self.magicks == kSwapRain);
+    CHECK(std::popcount(body(l, 1).core.magicks) == testData().magickSlots && l.all[1]->self.magicks == body(l, 1).core.magicks);
+    // Too late for this one
+    l.all[0]->setMagicks(magickBit(Magick::Vortex));
+    wait(l, 0.3f);
+    CHECK(body(l, 0).core.magicks == kSwapRain);
+    // One that was left at home does nothing, and the player hears why
+    InputCmd in;
+    in.aim = l.all[0]->self.pos + vec2(2, 0);
+    for (int i = 0; i < 3; ++i) in.presses[in.pressCount++] = testData().magickElements[size_t(Magick::FrostNova)].e[size_t(i)];
+    l.all[0]->step(in);
+    in = {};
+    in.aim = l.all[0]->self.pos + vec2(2, 0);
+    in.buttons = BtnMagick;
+    auto casts = l.all[0]->step(in);
+    REQUIRE(casts.size() == 1);
+    CHECK(casts[0].kind == CastKind::Fail && casts[0].fail == CastFail::NotTaken);
+    wait(l, 0.3f);
+    CHECK(body(l, 0).core.magickCd[size_t(Magick::FrostNova)] == 0 && l.all[0]->takeRejectedCasts().empty());
+    // The next one has them
+    l.server.match()->finish();
+    REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Lobby && l.all[1]->state == S::Lobby; }));
+    l.all[0]->setReady(true), l.all[1]->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.all[0]->state == S::Match && l.all[0]->self.alive; }));
+    CHECK(body(l, 0).core.magicks == magickBit(Magick::Vortex));
+}
+TEST(net_magicks_come_along_when_joining_later) {
+    Lobby l(counting(0), 2);
+    l.all[0]->setReady(true), l.all[1]->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.all[0]->state == S::Match; }));
+    CHECK(body(l, 0).magicks == kDefaultMagicks); // did not choose
+    Session& late = l.add("Late");
+    late.setMagicks(kSwapRain); // before the server knows them at all
+    REQUIRE(l.until(4, [&] { return late.state == S::Match || late.state == S::Lobby; }));
+    if (late.state == S::Lobby) late.joinMatch();
+    REQUIRE(l.until(testData().tdm.respawnDelay + 4, [&] { return late.state == S::Match && late.self.alive; }));
+    CHECK(late.self.magicks == kSwapRain);
+}
+TEST(net_magicks_swap_is_predicted_like_on_the_server) {
+    Lobby l(counting(0), 1);
+    Session& s = *l.all[0];
+    s.setMagicks(kSwapRain);
+    wait(l, 0.1f);
+    s.setReady(true); // alone: the sandbox
+    REQUIRE(l.until(6, [&] { return l.server.match() && s.state == S::Match && s.self.alive; }));
+    World& w = l.server.match()->world;
+    const u8 dummy = u8(std::find_if(w.actors.begin(), w.actors.end(), [](const Actor& a) { return a.dummy && a.core.alive; }) - w.actors.begin());
+    REQUIRE(dummy < kMaxActors);
+    vec2 side{0};
+    for (int i = 0; i < 16 && side == vec2(0); ++i) // free ground beside the wizard
+        if (vec2 d = dirFromAngle(float(i) * kPi / 8) * 5.f; !l.server.match()->arena.blocked(s.self.pos + d, 1.f)) side = d;
+    w.actors[dummy].core.pos = s.self.pos + side;
+    wait(l, 0.3f);
+    const vec2 mine = s.self.pos, theirs = w.actors[dummy].core.pos;
+    InputCmd in;
+    in.aim = theirs;
+    for (int i = 0; i < 3; ++i) in.presses[in.pressCount++] = testData().magickElements[size_t(Magick::Swap)].e[size_t(i)];
+    s.step(in);
+    in = {};
+    in.aim = theirs;
+    in.buttons = BtnMagick;
+    const auto casts = s.step(in);
+    REQUIRE(casts.size() == 1 && casts[0].kind == CastKind::Magick);
+    CHECK(glm::length(s.self.pos - theirs) < 0.1f); // at once
+    float worst = 0;
+    int rejected = 0;
+    l.run(0.6f, [&] {
+        InputCmd still;
+        still.aim = theirs + vec2(1, 0);
+        s.step(still);
+        worst = std::max(worst, s.stats().correction);
+        rejected += int(s.takeRejectedCasts().size());
+        return false;
+    });
+    CHECK(rejected == 0 && worst < 0.05f);
+    CHECK(glm::length(w.actors[l.all[0]->slot].core.pos - theirs) < 0.1f && glm::length(w.actors[dummy].core.pos - mine) < 0.1f);
+    // In the sandbox another choice counts at once
+    s.setMagicks(magickBit(Magick::Nullify));
+    CHECK(l.until(1, [&] { return s.self.magicks == magickBit(Magick::Nullify); }));
 }

@@ -684,10 +684,15 @@ void Fx::self(vec2 pos, const ElementSet& s) { // spirals up around the body
     sound("selfBurst", Sound::Area, pos, 1, 1.45f);
 }
 
-// ---------------------------------------------------------------- the four magicks
+// ---------------------------------------------------------------- the magicks
 
 void Fx::magick(Magick m, vec2 from, vec2 to) {
-    const glm::vec3 violet{0.95f, 0.04f, 0.62f}, blue = elementColor(Element::Lightning);
+    const glm::vec3 violet{0.95f, 0.04f, 0.62f}, blue = elementColor(Element::Lightning), gold{1.5f, 0.92f, 0.20f};
+    auto stays = [&](float radius, float life) { m_storms.push_back({m, to, radius, life, 0, m_tag}); }; // drawStorm does the rest
+    auto call = [&](glm::vec3 color) { // goes up from the staff
+        column(from, 0.6f, 8, color, 0.5f);
+        rune(from, 1.3f, 0.7f, color);
+    };
     switch (m) {
     case Magick::Teleport: { // folds in on itself here, strikes like lightning there
         for (int i = 0; i < 30; ++i) {
@@ -728,7 +733,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         sound("haste", Sound::HasteUp, from);
         break;
     case Magick::MeteorStorm:
-        if (m_gd) m_storms.push_back({to, m_gd->meteor.radius + m_gd->meteor.blastRadius * 0.5f, m_gd->meteor.duration + m_gd->meteor.fallTime, 0, m_tag});
+        if (m_gd) m_storms.push_back({m, to, m_gd->meteor.radius + m_gd->meteor.blastRadius * 0.5f, m_gd->meteor.duration + m_gd->meteor.fallTime, 0, m_tag});
         column(from, 0.7f, 9, {1.9f, 0.55f, 0.08f}, 0.6f); // the call goes up
         burst(Element::Fire, from, 1.6f, 0.6f);
         sound("meteorCall", Sound::MeteorCall, to);
@@ -758,6 +763,204 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         addTrauma(from, 0.34f);
         break;
     }
+    case Magick::Swap:
+        for (vec2 p : {from, to}) { // the same at both ends
+            for (int i = 0; i < 22; ++i) {
+                vec2 d = dirFromAngle(rnd(0, 6.28f));
+                emit(Element::Arcane, at(p + d * 1.6f, rnd(0.2f, 2.2f)), at(vec2(-d.y, d.x) * 4.f - d * 3.f, 0), 0.34f, 0.4f);
+            }
+            column(p, 0.7f, 6, {0.9f, 0.25f, 1.5f}, 0.35f);
+            rune(p, 1.8f, 1.2f, violet);
+            warp(at(p, 1), 2.6f, -0.3f, 0.4f);
+            flash(at(p, 1.6f), {0.8f, 0.25f, 1.1f}, 22, 8, 0.3f);
+        }
+        for (float side : {-1.f, 1.f}) { // two paths that cross
+            vec2 d = to - from, off = vec2(-d.y, d.x) * 0.16f * side, mid = (from + to) * 0.5f + off;
+            strike(at(from, 1.1f), at(mid, 1.4f), violet * 0.8f, 0.06f, 0);
+            strike(at(mid, 1.4f), at(to, 1.1f), violet * 0.8f, 0.06f, 0);
+        }
+        sound("teleport", Sound::TeleportOut, from, 0.7f, 0.8f);
+        sound("teleport", Sound::TeleportIn, to, 0.9f, 1.2f);
+        addTrauma(to, 0.16f);
+        break;
+    case Magick::Thunderbolt:
+        if (m_gd) stays(m_gd->thunderbolt.radius, m_gd->thunderbolt.delay);
+        call(blue);
+        sound("thunderCall", Sound::ArcaneCast, to, 1, 1.5f);
+        break;
+    case Magick::Blizzard:
+        if (m_gd) stays(m_gd->blizzard.radius, m_gd->blizzard.duration);
+        call({0.45f, 1.0f, 1.5f});
+        burst(Element::Cold, from, 1.6f, 0.6f);
+        if (m_gd) mark(15, to, m_gd->blizzard.radius, m_gd->blizzard.duration + 2, 0);
+        sound("skyCall", Sound::MeteorCall, to, 0.8f, 1.5f);
+        break;
+    case Magick::Rain:
+        if (m_gd) stays(m_gd->rain.radius, m_gd->rain.duration);
+        call({0.15f, 0.5f, 1.6f});
+        if (m_gd) mark(13, to, m_gd->rain.radius, m_gd->rain.duration + 2, 0);
+        sound("skyCall", Sound::MeteorCall, to, 0.7f, 1.25f);
+        break;
+    case Magick::Vortex:
+        if (m_gd) stays(m_gd->vortex.radius, m_gd->vortex.duration);
+        strike(at(from, 1.2f), at(to, 0.8f), violet, 0.07f, 0);
+        rune(from, 1.3f, 0.7f, violet);
+        warp(at(to, 0.8f), 4, -0.35f, 0.5f);
+        flash(at(to, 1.4f), violet, 20, 9, 0.35f);
+        sound("vortex", Sound::TeleportOut, to, 1, 0.55f);
+        break;
+    case Magick::Earthquake: {
+        const float r = m_gd ? m_gd->earthquake.radius : 8;
+        for (int ringNo = 0; ringNo < 3; ++ringNo) { // the ground breaks open, further and further out. No wall holds it back
+            const int n = 7 + 5 * ringNo;
+            const float where = r * (0.28f + 0.3f * float(ringNo));
+            for (int i = 0; i < n; ++i) {
+                vec2 d = dirFromAngle(6.2832f * (float(i) + rnd(0, 0.6f)) / float(n));
+                spike(false, from + d * where, d, rnd(0.6f, 1.2f), rnd(0.8f, 1.3f), 0.08f * float(ringNo));
+                if (i % 2 == 0) dust(from + d * where, 2, 3, 1.1f);
+            }
+            m_rings.push_back({from, r, -0.09f * float(ringNo), 0.5f, {0.95f, 0.62f, 0.30f}, m_tag});
+        }
+        mark(9, from, r * 0.75f, 4, 0.15f);
+        chips(at(from, 0.4f), {0, 0}, 30, 9, 0.24f, 0);
+        dust(from, 16, 7, 1.4f);
+        flash(at(from, 1.2f), {1, 0.6f, 0.25f}, 16, 10, 0.3f);
+        sound("earthquake", Sound::MeteorHit, from, 1, 0.6f);
+        sound("debris", Sound::Debris, from, 1, 0.7f);
+        m_audio.duck(0.5f, tune("sound.duckRecover"));
+        addTrauma(from, 0.55f);
+        break;
+    }
+    case Magick::Sanctuary:
+        if (m_gd) stays(m_gd->sanctuary.radius, m_gd->sanctuary.duration);
+        column(from, 1.4f, 7, {0.55f, 1.4f, 0.35f}, 0.6f);
+        burst(Element::Life, from, m_gd ? m_gd->sanctuary.radius : 3, 0.8f);
+        scatter(Element::Shield, at(from, 1), {0, 0}, 12, 4, 0.32f, 0.7f);
+        flash(at(from, 1.8f), {0.6f, 1.2f, 0.4f}, 24, 9, 0.5f);
+        sound("sanctuary", Sound::ShieldUp, from, 1, 0.8f);
+        break;
+    case Magick::Nullify: {
+        const float r = m_gd ? m_gd->nullify.radius : 8;
+        std::erase_if(m_storms, [&](const Storm& s) { return glm::length(s.pos - from) <= r; });
+        std::erase_if(meteors, [&](const FallingMeteor& x) { return glm::length(x.pos - from) <= r; });
+        for (int i = 0; i < 40; ++i) { // everything is drawn in
+            vec2 d = dirFromAngle(rnd(0, 6.28f));
+            emit(Element::Arcane, at(from + d * rnd(0.4f, 1.f) * r, rnd(0.2f, 1.8f)), at(-d * rnd(5, 11), 0), 0.34f, 0.5f);
+        }
+        m_rings.push_back({from, r, 0, 0.5f, {1.5f, 1.4f, 1.9f}, m_tag});
+        m_rings.push_back({from, r, -0.08f, 0.5f, violet, m_tag});
+        rune(from, r / 0.95f, 0.9f, gold * 0.7f);
+        scatter(Element::Shield, at(from, 1), {0, 0}, 14, 8, 0.36f, 0.6f);
+        warp(at(from, 0.9f), r * 1.1f, -0.25f, 0.45f);
+        flash(at(from, 1.8f), {0.9f, 0.8f, 1.1f}, 34, 13, 0.4f);
+        sound("nullify", Sound::Cancel, from, 1, 0.6f);
+        sound("nullify", Sound::IceShatter, from, 0.6f, 0.6f);
+        m_audio.duck(0.7f, tune("sound.duckRecover"));
+        addTrauma(from, 0.2f);
+        break;
+    }
+    default: break;
+    }
+}
+
+// What a Thunderbolt or a Vortex ends with. When the server says so: both can be ended early
+void Fx::magickHit(Magick m, vec2 pos, float radius) {
+    std::erase_if(m_storms, [&](const Storm& s) { return s.kind == m && glm::length(s.pos - pos) < 0.1f; });
+    if (m == Magick::Thunderbolt) {
+        const glm::vec3 blue = elementColor(Element::Lightning);
+        for (int i = 0; i < 5; ++i) strike(at(pos + dirFromAngle(rnd(0, 6.28f)) * 1.4f, 15), at(pos + dirFromAngle(rnd(0, 6.28f)) * 0.25f, 0.1f), blue, 0.17f, 0.03f * float(i));
+        for (int i = 0; i < 6; ++i) { // runs out along the ground
+            vec2 d = dirFromAngle(float(i) * 1.0472f + rnd(0, 0.5f));
+            strike(at(pos, 0.3f), at(pos + d * radius, 0.15f), blue, 0.05f, 0.05f);
+        }
+        burst(Element::Lightning, pos, radius, 1.1f);
+        column(pos, 1.1f, 13, {1.0f, 1.1f, 2.0f}, 0.3f);
+        ring(pos, radius, blue * 1.4f, 0.28f);
+        mark(8, pos, 1.6f, 5, 0.9f);
+        warp(at(pos, 1), radius * 1.6f, 0.3f, 0.4f);
+        flash(at(pos, 2), {0.7f, 0.8f, 1.3f}, 55, 15, 0.35f);
+        sound("thunderbolt", Sound::LightningCast, pos, 1, 0.6f);
+        sound("thunderbolt", Sound::MeteorHit, pos, 0.5f, 1.3f);
+        addTrauma(pos, 0.4f);
+    } else if (m == Magick::Vortex) {
+        burst(Element::Arcane, pos, radius, 1.3f);
+        column(pos, 0.9f, 6, {1.3f, 0.1f, 0.9f}, 0.35f);
+        warp(at(pos, 0.9f), radius * 1.8f, 0.35f, 0.45f);
+        flash(at(pos, 1.4f), {0.95f, 0.10f, 0.62f}, 34, 11, 0.35f);
+        areaSound(Element::Arcane, pos);
+        sound("vortex", Sound::TeleportIn, pos, 1, 0.7f);
+        addTrauma(pos, 0.26f);
+    }
+}
+
+void Fx::drawStorm(SceneFrame& f, const Storm& s, int key, float dt) {
+    // The end that can still be waited for does not fade: it comes with a bang
+    const bool bang = s.kind == Magick::Thunderbolt || s.kind == Magick::Vortex;
+    const float in = smooth(0, 0.3f, s.age), out = bang ? 1.f : 1 - smooth(s.life - 0.6f, s.life, s.age), on = in * out, pulse = 0.85f + 0.15f * std::sin(time * 5);
+    auto circle = [&](glm::vec3 color, float turn, float alpha) { // its true reach, readable on every ground
+        fxDecal(f, s.pos, s.radius * (1.25f - 0.25f * in) / 0.95f, time * turn, 10, glm::vec4(color * pulse, alpha * on), 0.07f);
+    };
+    auto area = [&](glm::vec3 color, float alpha) { fxRing(f, s.pos, 0, s.radius, 6, glm::vec4(color, alpha * on)); };
+    auto somewhere = [&] { return s.pos + dirFromAngle(rnd(0, 6.28f)) * s.radius * std::sqrt(rnd()); };
+    const float size = s.radius * s.radius / 25; // how much there is to fill
+    switch (s.kind) {
+    case Magick::MeteorStorm: // the ground it will hit, and a glow in the sky above
+        circle({1.7f, 0.42f, 0.06f}, 0.25f, 0.8f);
+        light(f, at(s.pos, 7), {1, 0.36f, 0.08f}, 13 * on * pulse, 12, 0.8f, false);
+        soundLoop("meteorRumble", Sound::FireLoop, key, s.pos, on, 0.55f);
+        break;
+    case Magick::Thunderbolt: {
+        const float k = std::min(1.f, s.age / std::max(s.life, 0.05f)); // closes in until it strikes
+        const glm::vec3 blue = elementColor(Element::Lightning);
+        circle(blue * 1.4f, 1.5f, 0.9f);
+        area(blue, 0.25f + 0.3f * k);
+        fxRing(f, s.pos, s.radius * (1.05f - k), s.radius * (1.13f - k), 3, glm::vec4(blue * 1.7f, 0.9f));
+        if (count(10 + 30 * k, dt)) strike(at(somewhere(), rnd(2, 5)), at(somewhere(), 0.1f), blue, 0.035f, 0);
+        light(f, at(s.pos, 3), {0.5f, 0.65f, 1.2f}, 6 + 14 * k * k, 9, 0.9f, false);
+        soundLoop("thunderLoop", Sound::ArcLoop, key, s.pos, 0.4f + 0.6f * k, 0.8f + 0.5f * k);
+        break;
+    }
+    case Magick::Blizzard:
+        circle({0.45f, 1.05f, 1.6f}, -0.35f, 0.7f);
+        area({0.30f, 0.60f, 0.85f}, 0.22f);
+        for (int i = count(60 * size * (0.4f + 0.6f * amount), dt); i > 0; --i) { // driven around by the wind
+            vec2 p = somewhere(), d = (p - s.pos) / s.radius;
+            emit(Element::Cold, at(p, rnd(0.6f, 3.2f)), at(vec2(-d.y, d.x) * 7.f, -2.6f), 0.36f, 0.7f);
+        }
+        if (count(7 * size, dt)) emit(Element::Ice, at(somewhere(), 3.4f), at(dirFromAngle(rnd(0, 6.28f)), -6), 0.17f, 0.4f);
+        light(f, at(s.pos, 4), {0.35f, 0.7f, 1.0f}, 8 * on * pulse, 10, 0.7f, false);
+        soundLoop("blizzardLoop", Sound::ColdLoop, key, s.pos, on, 0.7f);
+        break;
+    case Magick::Rain:
+        circle({0.12f, 0.42f, 1.5f}, 0.12f, 0.6f);
+        area({0.04f, 0.14f, 0.42f}, 0.28f);
+        for (int i = count(85 * size * (0.4f + 0.6f * amount), dt); i > 0; --i) emit(Element::Water, at(somewhere(), 6.5f), {0.8f, -9, 0.4f}, 0.20f, 0.5f);
+        if (count(9 * size, dt)) m_rings.push_back({somewhere(), 0.45f, 0, 0.35f, {0.35f, 0.7f, 1.5f}, 0}); // drops on the ground
+        soundLoop("rainLoop", Sound::WaterLoop, key, s.pos, on, 1.25f);
+        break;
+    case Magick::Vortex: {
+        const float k = std::min(1.f, s.age / std::max(s.life, 0.05f));
+        circle({1.5f, 0.07f, 0.85f}, -2.2f, 0.8f);
+        fxDecal(f, s.pos, s.radius * 0.5f, time * -4.5f, 10, glm::vec4(1.2f, 0.10f, 1.3f, 0.6f * on), 0.075f);
+        area({0.35f, 0.01f, 0.25f}, 0.35f);
+        for (int i = count(75 * (0.4f + 0.6f * amount), dt); i > 0; --i) { // spirals in
+            vec2 d = dirFromAngle(rnd(0, 6.28f));
+            const float r = s.radius * rnd(0.45f, 1.f);
+            emit(Element::Arcane, at(s.pos + d * r, rnd(0.1f, 1.5f)), at(vec2(-d.y, d.x) * 5.f - d * r * 2.6f, 0), 0.32f, 0.5f);
+        }
+        f.warps.push_back({at(s.pos, 0.8f), s.radius * 0.7f, -0.16f * in * (0.4f + 0.6f * flashScale)});
+        light(f, at(s.pos, 1.2f), {0.95f, 0.08f, 0.62f}, (8 + 12 * k) * in, 8, 0.9f, false);
+        soundLoop("vortexLoop", Sound::BeamLoop, key, s.pos, in, 0.5f + 0.4f * k);
+        break;
+    }
+    case Magick::Sanctuary:
+        circle({0.65f, 1.45f, 0.30f}, 0.3f, 0.95f);
+        area({0.16f, 0.42f, 0.08f}, 0.35f);
+        fxRing(f, s.pos, s.radius * 0.96f, s.radius * 1.02f, 3, glm::vec4(1.6f, 1.2f, 0.3f, 0.7f * on));
+        for (int i = count(16 * (0.4f + 0.6f * amount), dt); i > 0; --i) emit(Element::Life, at(somewhere(), 0.1f), at(dirFromAngle(rnd(0, 6.28f)) * 0.4f, rnd(1.2f, 2.4f)), 0.28f, 1.0f);
+        light(f, at(s.pos, 2.2f), {0.55f, 1.1f, 0.35f}, 11 * on * pulse, 8, 0.9f, false);
+        soundLoop("sanctuaryLoop", Sound::LifeLoop, key, s.pos, on, 0.75f);
+        break;
     default: break;
     }
 }
@@ -766,12 +969,7 @@ static const glm::vec3 kMeteorPath(-6, 16, -4); // where it comes from, seen fro
 
 void Fx::drawMeteors(SceneFrame& f, float dt) {
     m_tag = 0;
-    for (const Storm& s : m_storms) { // the ground it will hit, and a glow in the sky above
-        float in = smooth(0, 0.3f, s.age), out = smooth(s.life, s.life - 0.6f, s.age), pulse = 0.85f + 0.15f * std::sin(time * 5);
-        fxDecal(f, s.pos, s.radius * (1.25f - 0.25f * in) / 0.95f, time * 0.25f, 10, glm::vec4(glm::vec3(1.7f, 0.42f, 0.06f) * pulse, 0.8f * in * out), 0.07f);
-        light(f, at(s.pos, 7), {1, 0.36f, 0.08f}, 13 * in * out * pulse, 12, 0.8f, false);
-        soundLoop("meteorRumble", Sound::FireLoop, 9100, s.pos, in * out, 0.55f);
-    }
+    for (size_t i = 0; i < m_storms.size(); ++i) drawStorm(f, m_storms[i], 9100 + int(i % 100), dt);
     for (const FallingMeteor& m : meteors) {
         float k = std::min(m.left / m.total, 1.f), r = m_gd ? m_gd->meteor.blastRadius : 1.8f;
         if (k > 0) {
@@ -1203,7 +1401,9 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
     }
 }
 void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s) {
-    if (kind == StructureKind::Barrier) {
+    if (kind == StructureKind::Mine || kind == StructureKind::Field) { // ended by a Nullify, not gone off
+        scatter(Element::Arcane, at(pos, 0.3f), {0, 0}, 8, 2.5f, 0.26f, 0.5f);
+    } else if (kind == StructureKind::Barrier) {
         for (int i = 0; i < 26; ++i) emit(Element::Shield, at(pos + dirFromAngle(rnd(0, 6.28f)) * rnd(0, 1.2f), rnd(0.3f, 2)), at(dirFromAngle(rnd(0, 6.28f)) * rnd(1, 4), rnd(0, 3)), 0.34f, rnd(0.5f, 0.9f));
         flash(at(pos, 1.3f), elementColor(Element::Shield), 14, 6, 0.2f);
         sound("shieldBreak", Sound::IceShatter, pos, 1, 0.75f);

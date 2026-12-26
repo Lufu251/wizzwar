@@ -73,6 +73,7 @@ public:
     void joinMatch(); // from the lobby into the running match
     void shuffleTeams();
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
+    void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in the sandbox at once. The server hears of it in update()
     void leaveSandbox();
     void training(const TrainingOptions& o, int reset = 0); // 1: health, cooldowns and dummies, 2: also the spells
 
@@ -90,7 +91,8 @@ public:
     RosterMsg roster;
     std::optional<double> startsIn() const { return m_startsAt < 0 ? std::nullopt : std::optional(std::max(0.0, m_startsAt - m_now)); } // seconds, while the lobby counts down
     std::vector<Award> awards;    // at the end of a match
-    std::unique_ptr<GameData> gd;
+    std::unique_ptr<GameData> rules; // the balance of this server, from the lobby on. For the interface
+    std::unique_ptr<GameData> gd;    // of the match
     std::unique_ptr<Arena> arena; // set while in a match
     MatchStartMsg matchInfo;      // the JSON fields are cleared after use
     int matchCounter = 0;         // changes whenever a new match starts
@@ -122,7 +124,7 @@ private:
     void stepGhosts();
     void predictStructure(const CastEvent& c, u32 inputSeq);
     void predictLightning(const CastEvent& c);
-    std::vector<vec2> otherWizards() const;
+    std::vector<vec2> otherWizards() const; // as the server has last seen them
     u32 newestShield(u32 before = ~0u) const; // cast that raised our newest unconfirmed shield, 0 = none
     std::vector<Obb> walls(u32 before = ~0u) const; // solid ones: only beams care about barriers
     double renderTick() const;
@@ -156,6 +158,8 @@ private:
     std::vector<u32> m_shownBolts;                  // our lightning casts that were already drawn here
     std::map<u32, double> m_wallBorn;               // castSeq of our own walls: when they appeared on this screen
     PlayerCore m_prevSelf;
+    MagickSet m_magicks = kDefaultMagicks, m_knownMagicks = 0; // what the player wants, and what the server knows
+    std::vector<vec2> m_others; // where the other wizards stand for the prediction: after our own Swap already at their new place
     vec2 m_smooth{0}; // remaining visual correction
     float m_lastCorrection = 0;
 };

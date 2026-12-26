@@ -11,7 +11,7 @@ All values are commented JSON files in `data/balance`:
 | `elements.json` | damage and healing of each element |
 | `forms.json` | projectiles, beams (`maxReflections` = bounces off barriers, `healScale` and `structureScale` = healing and damage to walls), sprays, lightning, walls (`touchReach` = how far the elements in a solid wall reach), shields on yourself (`ward`), mines (`types` = what each kind of mine does), area and self casts (`burstRadius`, `burstScale` = what neighbours get). `castCooldown` and the `cooldown` of lightning, area and self are the pauses between casts |
 | `statuses.json` | wet (`lightningMultiplier`), burning, chilled, frozen (`earthMultiplier` = how much more Earth hurts) |
-| `magicks.json` | recipes, cooldowns, effects |
+| `magicks.json` | recipes, cooldowns, effects, and `slots`: how many a wizard can take into a fight |
 | `match.json` | rules of the modes, sandbox |
 
 Edit the copy **next to the server program** (`build/<preset>/bin/data`); the files in the source folder are copied there on every build. Nothing has to be recompiled. The server reads the files again after each match and sends them to all players, so only the host needs the changed files. If a file has a mistake, the server says where and keeps the old values.
@@ -50,4 +50,4 @@ The section `camera` in `effects.json` sets how the camera leans, follows and st
 
 Every screen shows the same part of the battle, the 16:9 picture. Wider or taller screens get dark borders.
 
-Press **F4** in the main menu, in training or in the sandbox for the **spell gallery**: it repeats any spell at any strength, in slow motion if you like, with a free camera. While it is open, the files next to the program are read again whenever you save them. `--effects DIR` watches another folder during normal play, for example `--effects data/effects` for the source files. The example buttons cover every element, walls, mines, the ward and the four magicks. You can also look at the eight wizards and their victory dance. F3 shows the CPU and GPU time of every render pass.
+Press **F4** in the main menu, in training or in the sandbox for the **spell gallery**: it repeats any spell at any strength, in slow motion if you like, with a free camera. While it is open, the files next to the program are read again whenever you save them. `--effects DIR` watches another folder during normal play, for example `--effects data/effects` for the source files. The example buttons cover every element, walls, mines, the ward and all magicks. You can also look at the eight wizards and their victory dance. F3 shows the CPU and GPU time of every render pass.

@@ -51,7 +51,26 @@ Every mix can be cast **forward**, **all around you** or **on yourself**. Water 
 - **Reflect.** A plain shield lets everything through except beams. Those it sends right back.
 - **Hide something.** Shield with Arcane lays mines. Add Fire, Cold, Water, Lightning or Steam for a different surprise.
 
-Some mixes are also **magicks**, cast with `Space`: Teleport `A A S`, Haste `A S F`, Meteor Storm `F F D` and Frost Nova `R R S`. The full rules are in the game, under **Spellbook**.
+## Pick your magicks
+
+Some mixes are also **magicks**, cast with `Space`. There are twelve, and you take **three** into a fight. Choose them in the lobby or before a training.
+
+| Magick | What it does |
+| :--- | :--- |
+| **Teleport** `A A S` | jump towards the cursor |
+| **Haste** `A S F` | run faster |
+| **Swap** `S S A` | trade places with the wizard at the cursor. Best done next to your own mines |
+| **Meteor Storm** `F F D` | burning rocks rain down |
+| **Thunderbolt** `A A A` | one heavy strike after a moment |
+| **Blizzard** `R R D` | chills, and freezes the wet |
+| **Rain** `Q Q S` | makes everyone in it wet |
+| **Vortex** `S S S` | pulls everyone together, then bursts |
+| **Frost Nova** `R R S` | freezes everyone around you |
+| **Earthquake** `D D S` | throws everyone far away and breaks all walls |
+| **Sanctuary** `W W E` | heals your side, and nothing can throw or freeze them there |
+| **Nullify** `S S E` | ends all walls, mines, storms and effects around you |
+
+The full rules are in the game, under **Spellbook**.
 
 ## The maps
 
@@ -119,7 +138,7 @@ Everything can be rebound under Settings > Controls.
 | Right mouse | cast forward; hold to charge projectiles or sustain beams and sprays |
 | Shift + right mouse | cast around yourself |
 | Middle mouse | cast on yourself |
-| Space | cast a magick, if the queue matches one |
+| Space | cast a magick, if the queue matches one that you took along |
 | C | clear all elements that are not cast yet |
 | Tab | scoreboard |
 | Mouse wheel | zoom |

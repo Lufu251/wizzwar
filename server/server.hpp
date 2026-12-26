@@ -85,6 +85,7 @@ private:
         Token token;
         Token before;      // the one used to come back. Works until the new connection has proved itself, in case that one is lost right away
         bool playing = false; // has a wizard in the match that is running or was the last one
+        MagickSet magicks = 0; // chosen for the next match. The one that runs has its own copy
         double until = 0;  // > 0: nobody is connected, and at this time the place is free again
     };
 

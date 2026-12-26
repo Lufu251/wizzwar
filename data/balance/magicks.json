@@ -1,8 +1,35 @@
 {
-  // "elements" may be queued in any order.
-  "teleport":    { "elements": ["lightning", "lightning", "arcane"], "cooldown": 7,  "range": 9.5 },
-  "haste":       { "elements": ["lightning", "arcane", "fire"],      "cooldown": 14, "duration": 5, "speedScale": 1.6 },
-  "meteorStorm": { "elements": ["fire", "fire", "earth"],            "cooldown": 22, "range": 14, "radius": 5.2, "duration": 4.0,
-                   "interval": 0.24, "fallTime": 0.75, "blastRadius": 1.9, "damageScale": 0.75 },
-  "frostNova":   { "elements": ["cold", "cold", "arcane"],           "cooldown": 16, "radius": 6.0, "damageScale": 0.7, "freezeDuration": 1.8 }
+  // How many of these a wizard can take into a fight. Everyone chooses their own before it starts.
+  "slots": 3,
+
+  // "elements" may be queued in any order, but no two magicks can have the same ones.
+  // "range" is how far from the caster it can be aimed, "radius" how far it reaches from its middle.
+
+  // ---- movement
+  "teleport":     { "elements": ["lightning", "lightning", "arcane"],    "cooldown": 7,  "range": 9.5 },
+  "haste":        { "elements": ["lightning", "arcane", "fire"],         "cooldown": 14, "duration": 5, "speedScale": 1.6 },
+  // Trades places with the wizard closest to the cursor, friend or enemy. "aimRadius": how far from the cursor they may be
+  "swap":         { "elements": ["arcane", "arcane", "lightning"],       "cooldown": 10, "range": 13, "aimRadius": 3 },
+
+  // ---- from the sky, at the cursor
+  "meteorStorm":  { "elements": ["fire", "fire", "earth"],               "cooldown": 22, "range": 14, "radius": 5.2, "duration": 4.0,
+                    "interval": 0.24, "fallTime": 0.75, "blastRadius": 1.9, "damageScale": 0.75 },
+  // One heavy strike after "delay" seconds. Like all lightning it never hurts its caster, and Wet wizards most
+  "thunderbolt":  { "elements": ["lightning", "lightning", "lightning"], "cooldown": 12, "range": 15, "delay": 0.7, "radius": 2.1, "damageScale": 1.2 },
+  // Chills everyone in it and freezes whoever is Wet. Damage per second
+  "blizzard":     { "elements": ["cold", "cold", "earth"],               "cooldown": 18, "range": 13, "radius": 4.6, "duration": 5.0, "damageScale": 0.6 },
+  // No damage, but everyone in it is Wet
+  "rain":         { "elements": ["water", "water", "arcane"],            "cooldown": 14, "range": 15, "radius": 6.0, "duration": 6.0 },
+  // Pulls everyone to its middle, then bursts. "pull" is a speed: below "fallPush" (match.json) it carries nobody over an edge by itself
+  "vortex":       { "elements": ["arcane", "arcane", "arcane"],          "cooldown": 18, "range": 11, "radius": 5.5, "duration": 2.6, "pull": 4.2,
+                    "blastRadius": 2.4, "damageScale": 0.6 },
+
+  // ---- around the caster
+  "frostNova":    { "elements": ["cold", "cold", "arcane"],              "cooldown": 16, "radius": 6.0, "damageScale": 0.7, "freezeDuration": 1.8 },
+  // Runs through the ground: no wall protects from it, and all walls and barriers it reaches break. Everyone is thrown equally far
+  "earthquake":   { "elements": ["earth", "earth", "arcane"],            "cooldown": 18, "radius": 8.5, "damageScale": 0.3, "knockback": 0.75 },
+  // Heals its caster and their friends inside. Nothing can throw, freeze, chill or burn them there. Healing per second
+  "sanctuary":    { "elements": ["life", "life", "shield"],              "cooldown": 24, "radius": 3.2, "duration": 6.0, "healScale": 0.8 },
+  // Ends all magic around the caster: walls, mines, storms, everything in the air, and every good or bad effect on anyone
+  "nullify":      { "elements": ["arcane", "arcane", "shield"],          "cooldown": 15, "radius": 8.0 }
 }

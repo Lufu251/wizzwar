@@ -35,7 +35,7 @@ const Lesson& lesson(int step) {
           {"The dummy shows its elements before it casts. Raise a barrier towards it and send its beam back.", "Look at the dummy, wait until {arcane} appears above it, then press {shield} and {cast}. It must be able to see you."}},
          dummies(1, DummyMode::Cast, DummySpell::Beam)},
         {"Magicks",
-         {{"Some mixes are magicks. Press {fire} {fire} {earth}, then {magick}, and watch the sky.", "All four magicks and their elements are at the bottom right. They are cast with {magick}, not with {cast}."}},
+         {{"Some mixes are magicks. Press {fire} {fire} {earth}, then {magick}, and watch the sky.", "Your magicks are at the bottom right, cast with {magick}, not with {cast}. Before a fight you choose which ones to take along."}},
          dummies(3)},
         {"The last test",
          {{"Three dummies fight back. Defeat them all!", "Keep moving, look at the elements above their heads, and heal yourself with {life} and {self}.", 3}},

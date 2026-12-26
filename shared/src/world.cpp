@@ -10,7 +10,7 @@ static float approach(float v, float dt) { return std::max(0.f, v - dt); }
 
 World::World(const GameData& g, const Arena& a, u32 seed) : gd(g), arena(a), m_rng(seed) {}
 
-u8 World::addActor(u8 team, bool dummy, u8 slot) {
+u8 World::addActor(u8 team, bool dummy, u8 slot, MagickSet magicks) {
     // Players use the first slots, dummies the rest.
     int from = dummy ? kMaxPlayers : 0, to = dummy ? kMaxActors : kMaxPlayers;
     if (slot != kNoActor) {
@@ -23,10 +23,13 @@ u8 World::addActor(u8 team, bool dummy, u8 slot) {
             actors[i].used = true;
             actors[i].dummy = dummy;
             actors[i].team = team;
+            setMagicks(u8(i), magicks);
             return u8(i);
         }
     return kNoActor;
 }
+
+void World::setMagicks(u8 id, MagickSet magicks) { actors[id].magicks = actors[id].core.magicks = magicks; }
 
 void World::forget(u8 id) {
     std::erase_if(projectiles, [&](auto& p) { return p.owner == id; });
@@ -66,6 +69,7 @@ void World::spawn(u8 id, const Spawn& at) {
     u32 seq = a.core.castSeq;
     a.core = {};
     a.core.castSeq = seq;
+    a.core.magicks = a.magicks;
     a.core.noCooldowns = m_noCooldowns;
     a.core.pos = at.pos;
     a.core.facing = at.facing;
@@ -222,6 +226,12 @@ void World::heal(u8 id, float amount) {
     a.shownHeal += a.health - before;
 }
 
+bool World::sheltered(u8 id) const {
+    return std::any_of(storms.begin(), storms.end(), [&](const Storm& s) {
+        return s.kind == Magick::Sanctuary && s.left > 0 && friends(s.owner, id) && glm::length(actors[id].core.pos - s.pos) <= gd.sanctuary.radius;
+    });
+}
+
 // dt = 0 for a single hit, or the tick length for sprays and beams (scale is then per second).
 void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, float knockScale, float dt) {
     Actor& a = actors[id];
@@ -231,6 +241,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     auto resist = [&](Element e) { return a.resistMask >> int(e) & 1 ? gd.ward.resistance : 0.f; };
     auto affects = [&](Element e) { return mag(e) > 0 && resist(e) < 0.5f; };
     float time = dt > 0 ? dt : 1.f;
+    const bool safe = sheltered(id);
 
     // Statuses first: Fire dries, then Cold may freeze whoever is still Wet.
     bool wasWet = a.wet > 0;
@@ -238,7 +249,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     if (affects(Fire)) {
         a.core.freeze = a.core.chill = 0;
         if (wasWet) a.wet = 0;
-        else {
+        else if (!safe) {
             a.burn = gd.burning.duration;
             a.burnSource = attacker;
             a.burnReflected = m_reflected;
@@ -248,7 +259,8 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     }
     if (affects(Cold) || affects(Ice)) {
         if (affects(Cold)) a.burn = 0;
-        if (affects(Cold) && wasWet && a.freezeImmune <= 0) {
+        if (safe) {
+        } else if (affects(Cold) && wasWet && a.freezeImmune <= 0) {
             a.core.freeze = gd.frozen.duration;
             a.freezeImmune = gd.frozen.duration + gd.frozen.immunity;
             a.wet = 0;
@@ -268,7 +280,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     // Knockback
     float kb = 0, pushed = 0;
     for (Element e : {Water, Earth}) kb += gd.elements[int(e)].knockback * mag(e) * (1 - resist(e));
-    if (kb > 0 && knockScale > 0) {
+    if (kb > 0 && knockScale > 0 && !safe) {
         pushed = kb * knockScale * time;
         a.core.push += dir * kb * knockScale * time;
         rememberHit(id, attacker); // even if a ward takes the damage
@@ -319,7 +331,7 @@ void World::countHit(u8 id, u8 attacker) {
 // Freezes someone who is not Wet: Frost Nova and Cold mines.
 void World::freeze(u8 id, float duration) {
     Actor& a = actors[id];
-    if (!a.core.alive || a.protect > 0 || friendlyPhase || a.freezeImmune > gd.frozen.duration || (a.resistMask >> int(Element::Cold) & 1)) return;
+    if (!a.core.alive || a.protect > 0 || friendlyPhase || a.freezeImmune > gd.frozen.duration || sheltered(id) || (a.resistMask >> int(Element::Cold) & 1)) return;
     a.core.freeze = duration;
     a.freezeImmune = duration + gd.frozen.immunity;
     emit(EventType::Freeze, id, a.core.pos);
@@ -414,25 +426,93 @@ void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
     case CastKind::Structure: castStructure(id, c, false); break;
     case CastKind::Area: castArea(id, c); break;
     case CastKind::Self: castSelf(id, c); break;
-    case CastKind::Magick: {
-        GameEvent& m = emit(EventType::MagickCast, id, c.pos);
-        m.pos2 = c.target;
-        m.value = u16(c.magick);
-        if (c.magick == Magick::MeteorStorm) {
-            storms.push_back({id, c.target, gd.meteor.duration, 0, m_cause});
-        } else if (c.magick == Magick::FrostNova) {
-            blast(c.pos, gd.nova.radius, id, payload(c.spell), gd.nova.damageScale, 0, false);
-            for (u8 i = 0; i < kMaxActors; ++i) {
-                const Actor& t = actors[i];
-                if (i == id || !t.used || glm::length(t.core.pos - c.pos) > gd.nova.radius + gd.wizard.radius || !canReach(c.pos, t.core.pos)) continue;
-                freeze(i, gd.nova.freezeDuration);
-            }
-        }
-        break;
-    }
+    case CastKind::Magick: castMagick(id, c); break;
     default: break;
     }
     m_cause = {};
+}
+
+void World::castMagick(u8 id, const CastEvent& c) {
+    GameEvent& m = emit(EventType::MagickCast, id, c.pos);
+    m.pos2 = c.target;
+    m.value = u16(c.magick);
+    auto stays = [&](float duration) { storms.push_back({id, c.target, duration, 0, m_cause, c.magick}); };
+    switch (c.magick) {
+    case Magick::MeteorStorm: stays(gd.meteor.duration); break;
+    case Magick::Thunderbolt: stays(gd.thunderbolt.delay); break;
+    case Magick::Blizzard: stays(gd.blizzard.duration); break;
+    case Magick::Rain: stays(gd.rain.duration); break;
+    case Magick::Vortex: stays(gd.vortex.duration); break;
+    case Magick::Sanctuary: stays(gd.sanctuary.duration); break;
+    case Magick::FrostNova:
+        blast(c.pos, gd.nova.radius, id, payload(c.spell), gd.nova.damageScale, 0, false);
+        for (u8 i = 0; i < kMaxActors; ++i) {
+            const Actor& t = actors[i];
+            if (i == id || !t.used || glm::length(t.core.pos - c.pos) > gd.nova.radius + gd.wizard.radius || !canReach(c.pos, t.core.pos)) continue;
+            freeze(i, gd.nova.freezeDuration);
+        }
+        break;
+    case Magick::Swap: { // the caster is already there
+        u8 other = kNoActor;
+        float best = gd.wizard.radius;
+        for (u8 i = 0; i < kMaxActors; ++i)
+            if (float d = glm::length(actors[i].core.pos - c.target); i != id && actors[i].used && actors[i].core.alive && d < best) best = d, other = i;
+        if (other == kNoActor) break;
+        actors[other].core.pos = c.pos;
+        actors[other].core.push = {};
+        if (!friendlyPhase) rememberHit(other, id); // whatever waits for them there
+        countHit(other, id);
+        break;
+    }
+    case Magick::Earthquake: {
+        const Payload p = payload(c.spell);
+        const float reach = gd.earthquake.radius;
+        for (u8 i = 0; i < kMaxActors; ++i) {
+            const Actor& t = actors[i];
+            if (i == id || !t.used || !t.core.alive) continue;
+            const vec2 d = t.core.pos - c.pos;
+            const float len = glm::length(d);
+            if (len <= reach + gd.wizard.radius) hit(i, id, p, gd.earthquake.damageScale, len > 0.01f ? d / len : vec2(1, 0), gd.earthquake.knockback);
+        }
+        for (Structure& s : structures)
+            if (isShield(s.kind) && distanceTo(s.box, c.pos) < reach) damageStructure(s, s.health);
+        removeDeadStructures();
+        break;
+    }
+    case Magick::Nullify: nullify(c.pos); break;
+    default: break; // Teleport and Haste are part of the core
+    }
+}
+
+void World::nullify(vec2 pos) {
+    const float r = gd.nullify.radius;
+    auto near = [&](vec2 p) { return glm::length(p - pos) <= r; };
+    std::erase_if(structures, [&](const Structure& s) { // mines do not go off
+        if (distanceTo(s.box, pos) > r) return false;
+        GameEvent& e = emit(EventType::StructureBreak, s.owner, s.box.pos);
+        e.elems = s.spell;
+        e.value = u16(s.kind);
+        e.a = s.box.angle;
+        return true;
+    });
+    std::erase_if(projectiles, [&](const Projectile& p) {
+        if (!near(p.pos)) return false;
+        GameEvent& e = emit(EventType::Impact, p.owner, p.pos); // bursts in the air, over nobody
+        e.elems = p.spell;
+        e.castSeq = p.castSeq;
+        e.value = p.index;
+        e.a = p.kind == ProjectileKind::Rock ? 1.f + p.charge : 0.f;
+        e.pos2 = p.vel / std::max(glm::length(p.vel), 0.01f);
+        return true;
+    });
+    std::erase_if(storms, [&](const Storm& s) { return near(s.pos); });
+    std::erase_if(meteors, [&](const Meteor& m) { return near(m.pos); });
+    for (Actor& a : actors) {
+        if (!a.used || !a.core.alive || !near(a.core.pos)) continue;
+        a.core.haste = a.core.chill = a.core.freeze = 0;
+        a.wet = a.burn = a.ward = a.wardTime = a.resistTime = a.regen = a.regenTime = 0;
+        a.resistMask = 0;
+    }
 }
 
 void World::castLightning(u8 id, const CastEvent& c, u32 viewTick) {
@@ -756,10 +836,19 @@ void World::stepStructures() {
     removeDeadStructures();
 }
 
-void World::stepStorms() {
-    const auto& M = gd.meteor;
-    for (Storm& s : storms) {
-        s.left -= kDt;
+void World::stepStorm(Storm& s) {
+    auto inside = [&](float radius, auto&& f) { // f: id, direction to the middle, distance
+        for (u8 i = 0; i < kMaxActors; ++i) {
+            const Actor& a = actors[i];
+            if (!a.used || !a.core.alive) continue;
+            const vec2 d = s.pos - a.core.pos;
+            if (const float len = glm::length(d); len <= radius) f(i, len > 0.01f ? d / len : vec2(0), len);
+        }
+    };
+    ElementSet spell;
+    switch (s.kind) {
+    case Magick::MeteorStorm: {
+        const auto& M = gd.meteor;
         s.next -= kDt;
         if (s.next <= 0 && s.left > 0) {
             s.next += M.interval;
@@ -770,7 +859,62 @@ void World::stepStorms() {
             meteors.push_back({s.owner, at, M.fallTime, s.cause});
             emit(EventType::MeteorFall, s.owner, at).a = M.fallTime;
         }
+        break;
     }
+    case Magick::Thunderbolt:
+        if (s.left > 0) break;
+        emit(EventType::MagickHit, s.owner, s.pos).a = gd.thunderbolt.radius;
+        events.back().value = u16(s.kind);
+        blast(s.pos, gd.thunderbolt.radius, s.owner, payload(s.cause.spell), gd.thunderbolt.damageScale, 0, true);
+        break;
+    case Magick::Blizzard:
+        spell.add(Element::Cold);
+        inside(gd.blizzard.radius, [&](u8 i, vec2 dir, float) { hit(i, s.owner, payload(spell), gd.blizzard.damageScale, -dir, 0, kDt); });
+        break;
+    case Magick::Rain:
+        spell.add(Element::Water);
+        inside(gd.rain.radius, [&](u8 i, vec2, float) {
+            if (actors[i].protect > 0 || friendlyPhase) return;
+            hit(i, s.owner, payload(spell), 0, {0, 0}, 0, kDt); // makes Wet and puts out fire
+            countHit(i, s.owner);
+        });
+        break;
+    case Magick::Vortex:
+        inside(gd.vortex.radius, [&](u8 i, vec2 dir, float len) {
+            if (actors[i].protect > 0 || friendlyPhase || sheltered(i) || !canReach(s.pos, actors[i].core.pos)) return;
+            // Never faster than "pull". Whoever is being thrown out of it is slowed down bit by bit, not stopped at once
+            vec2& push = actors[i].core.push;
+            const float most = gd.vortex.pull, want = most * std::min(1.f, len), now = glm::dot(push, dir);
+            if (now < want) push += dir * std::min(want - now, most * 0.25f);
+            rememberHit(i, s.owner);
+            countHit(i, s.owner);
+        });
+        if (s.left > 0) break;
+        emit(EventType::MagickHit, s.owner, s.pos).a = gd.vortex.blastRadius;
+        events.back().value = u16(s.kind);
+        blast(s.pos, gd.vortex.blastRadius, s.owner, payload(s.cause.spell), gd.vortex.damageScale, 0, true);
+        break;
+    case Magick::Sanctuary:
+        spell.add(Element::Life);
+        inside(gd.sanctuary.radius, [&](u8 i, vec2, float) {
+            if (!friends(s.owner, i)) return;
+            Actor& a = actors[i];
+            a.burn = a.core.chill = a.core.freeze = 0; // what they brought along
+            hit(i, s.owner, payload(spell), gd.sanctuary.healScale, {0, 0}, 0, kDt);
+        });
+        break;
+    default: break;
+    }
+}
+
+void World::stepStorms() {
+    for (Storm& s : storms) {
+        s.left -= kDt;
+        m_cause = s.cause;
+        stepStorm(s);
+    }
+    m_cause = {};
+    removeDeadStructures();
     std::erase_if(storms, [](const Storm& s) { return s.left <= 0; });
 
     ElementSet spell;
@@ -781,9 +925,9 @@ void World::stepStorms() {
         if ((m.fall -= kDt) <= 0) landed.push_back(m);
     std::erase_if(meteors, [](const Meteor& m) { return m.fall <= 0; });
     for (const Meteor& m : landed) {
-        emit(EventType::MeteorHit, m.owner, m.pos).a = M.blastRadius;
+        emit(EventType::MeteorHit, m.owner, m.pos).a = gd.meteor.blastRadius;
         m_cause = m.cause;
-        blast(m.pos, M.blastRadius, m.owner, payload(spell), M.damageScale, 0.6f, true);
+        blast(m.pos, gd.meteor.blastRadius, m.owner, payload(spell), gd.meteor.damageScale, 0.6f, true);
         removeDeadStructures();
     }
     m_cause = {};

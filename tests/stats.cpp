@@ -198,7 +198,7 @@ TEST(stats_add_up) {
         for (auto& [k, s] : m.record.spells) {
             all.casts += s.casts, all.hits += s.hits, all.friendHits += s.friendHits, all.damage += s.damage, all.kills += s.kills;
             CHECK(s.hits + s.friendHits <= s.casts * 7 && s.selfHits <= s.casts);
-            CHECK(std::find(std::begin(kSpellGroups), std::end(kSpellGroups), spellGroup(k)) != std::end(kSpellGroups));
+            CHECK(k.way == Way::Magick ? spellGroup(k) == std::string(magickName(k.magick)) : std::find(std::begin(kSpellGroups), std::end(kSpellGroups), spellGroup(k)) != std::end(kSpellGroups));
         }
         int casts = 0, hits = 0, kills = 0, deaths = 0, died = 0;
         float damage = 0;

@@ -131,7 +131,12 @@ void Scene::startAction(Look& l, const Character& c, const CastView& v, vec2 dir
         if (v.magick == Magick::FrostNova) act(c.slam, 0.52f, 1.45f, 1.2f, 0.25f), leap(1, 0.30f, 0.35f), l.squashVel -= 5;
         else if (v.magick == Magick::MeteorStorm) act(c.cheer, 0.55f, 1.3f, 0.8f, 0.5f), l.squashVel += 2.4f, l.leanVel -= dir * recoil;
         else if (v.magick == Magick::Haste) act(c.cheer, 0.45f, 1.2f, 1.6f), leap(2, 0.55f, 0.5f), l.squashVel += 2.5f;
-        else act(c.slam, 0.60f, 1.3f, 1.6f), l.squashVel -= 5.5f; // lands hard after teleporting
+        else if (v.magick == Magick::Thunderbolt || v.magick == Magick::Blizzard || v.magick == Magick::Rain) act(c.cheer, 0.55f, 1.3f, 1.1f, 0.25f), l.squashVel += 2.2f; // calls the sky
+        else if (v.magick == Magick::Vortex) act(c.sweep, 0.28f, 1.05f, 1.2f), l.twistVel += 9;
+        else if (v.magick == Magick::Earthquake) act(c.slam, 0.50f, 1.5f, 1.3f, 0.3f), leap(0, 0.55f, 0.3f), l.squashVel -= 7;
+        else if (v.magick == Magick::Sanctuary) act(c.raise, 0.62f, 1.4f, 1.0f, 0.3f), l.squashVel += 1.6f;
+        else if (v.magick == Magick::Nullify) act(c.sweep, 0.28f, 0.95f, 1.4f), leap(1, 0.25f, 0.4f), l.squashVel -= 3;
+        else act(c.slam, 0.60f, 1.3f, 1.6f), l.squashVel -= 5.5f; // lands hard after teleporting or swapping
         break;
     }
 }

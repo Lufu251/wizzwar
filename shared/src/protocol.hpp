@@ -8,7 +8,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 10; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 11; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -33,7 +33,7 @@ struct Token {
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -42,7 +42,8 @@ struct HelloMsg {
     u32 version = kProtocolVersion; // must stay the first field forever
     std::string name, password;
     Token token; // to take a reserved place again
-    template <class A> void serialize(A& a) { a.raw(version); a.str(name, 64); a.str(password, kMaxPassword); a.raw(token.v[0]); a.raw(token.v[1]); }
+    MagickSet magicks = kDefaultMagicks; // like MagicksMsg, for those who get straight into a running match
+    template <class A> void serialize(A& a) { a.raw(version); a.str(name, 64); a.str(password, kMaxPassword); a.raw(token.v[0]); a.raw(token.v[1]); a.raw(magicks); }
 };
 struct SetTeamMsg {
     static constexpr Msg kId = Msg::SetTeam;
@@ -54,6 +55,11 @@ struct SetReadyMsg {
     static constexpr Msg kId = Msg::SetReady;
     u8 ready = 0; // kJoinMatch: into the running match, and nothing if it is over by now
     template <class A> void serialize(A& a) { a.en(ready, 3); }
+};
+struct MagicksMsg { // what this player takes along: from the next match on, in the sandbox at once. The server takes no more than there are slots
+    static constexpr Msg kId = Msg::Magicks;
+    MagickSet magicks = 0;
+    template <class A> void serialize(A& a) { a.raw(magicks); }
 };
 struct ShuffleMsg { // mixes the teams in the lobby
     static constexpr Msg kId = Msg::Shuffle;
@@ -361,7 +367,9 @@ struct SnapshotMsg {
         a.en(self.castHeld, 2);
         a.f32(self.cooldown);
         a.en(self.noCooldowns, 2);
-        for (float& c : self.magickCd) a.f32(c);
+        a.raw(self.magicks);
+        for (int i = 0; i < kMagickCount; ++i)
+            if (hasMagick(self.magicks, Magick(i))) a.f32(self.magickCd[size_t(i)]);
         a.f32(self.haste); a.f32(self.chill); a.f32(self.freeze);
         a.raw(self.castSeq);
         a.en(self.alive, 2);

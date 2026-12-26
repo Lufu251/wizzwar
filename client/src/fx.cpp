@@ -316,6 +316,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         } else meteorHit(e.pos, e.a);
         std::erase_if(meteors, [&](const FallingMeteor& m) { return glm::length(m.pos - e.pos) < 0.1f; });
         break;
+    case EventType::MagickHit: magickHit(Magick(std::min<u16>(e.value, kMagickCount)), e.pos, e.a); break;
     case EventType::MineBlast: mineBlast(e.pos, e.elems, e.a); break;
     case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems); break;
     case EventType::Damage:

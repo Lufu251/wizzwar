@@ -501,14 +501,16 @@ Samples synth(Sound s) {
             return x;
         });
     }
-    case Sound::AmbienceHeights: { // wind howling around high walls, a flag, the beacon
-        LowPass a, b, c, d, f;
-        return makeLoop(13, [=](float t, float) mutable {
+    case Sound::AmbienceHeights: { // wind howling around high walls, a flag
+        LowPass a, b, c, d;
+        Samples s = makeLoop(13, [=](float t, float) mutable {
             float gust = 0.5f + 0.3f * sine(t / 13 * 2) + 0.2f * sine(t / 13 * 5 + 0.2f), n = noise();
             float hz = 420 + 260 * gust, howl = a.run(n, hz * 1.12f) - b.run(n, hz * 0.9f);
             float flap = std::pow(std::max(0.f, sine(t / 13 * 46 + 0.6f * sine(t / 13 * 7))), 8.f) * gust;
-            return howl * 2.6f * gust * gust + c.run(noise(), 210) * 3 * gust + d.run(noise(), 700) * flap * 0.9f + f.run(noise() > 0.9995f ? 9.f : 0.f, 2500) * 0.6f;
+            return howl * 2.6f * gust * gust + c.run(noise(), 210) * 3 * gust + d.run(noise(), 700) * flap * 0.9f;
         });
+        for (float& x : s) x *= 0.38f; // stays in the background, quieter than the other places
+        return s;
     }
     case Sound::AmbienceLava: { // thick bubbling and a deep rumble
         LowPass a, b, c;

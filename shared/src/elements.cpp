@@ -14,14 +14,18 @@ Element elementFromName(std::string_view name) {
     return Element::None;
 }
 
-const char* magickName(Magick m) {
-    switch (m) {
-    case Magick::Teleport: return "Teleport";
-    case Magick::Haste: return "Haste";
-    case Magick::MeteorStorm: return "Meteor Storm";
-    case Magick::FrostNova: return "Frost Nova";
-    default: return "";
-    }
+struct MagickNames { const char *key, *name; };
+static constexpr MagickNames kMagicks[] = {{"teleport", "Teleport"}, {"haste", "Haste"}, {"meteorStorm", "Meteor Storm"}, {"frostNova", "Frost Nova"},
+                                           {"swap", "Swap"}, {"thunderbolt", "Thunderbolt"}, {"blizzard", "Blizzard"}, {"rain", "Rain"},
+                                           {"vortex", "Vortex"}, {"earthquake", "Earthquake"}, {"sanctuary", "Sanctuary"}, {"nullify", "Nullify"}};
+static_assert(std::size(kMagicks) == size_t(kMagickCount));
+
+const char* magickName(Magick m) { return int(m) < kMagickCount ? kMagicks[int(m)].name : ""; }
+const char* magickKey(Magick m) { return int(m) < kMagickCount ? kMagicks[int(m)].key : ""; }
+Magick magickFromKey(std::string_view key) {
+    for (int i = 0; i < kMagickCount; ++i)
+        if (key == kMagicks[i].key) return Magick(i);
+    return Magick::None;
 }
 
 static bool isPair(Element a, Element b, Element x, Element y) { return (a == x && b == y) || (a == y && b == x); }

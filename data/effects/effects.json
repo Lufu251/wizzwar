@@ -125,6 +125,18 @@
     "meteorRumble":{ "volume": 0.45, "vary": 0 },
     "meteorHit":   { "volume": 0.80, "vary": 0.12 },
     "nova":        { "volume": 1.00, "vary": 0.03 },
+    "skyCall":     { "volume": 0.60, "vary": 0.03 },   // Blizzard and Rain
+    "blizzardLoop":{ "volume": 0.55, "vary": 0 },
+    "rainLoop":    { "volume": 0.40, "vary": 0 },
+    "thunderCall": { "volume": 0.45, "vary": 0.04 },
+    "thunderLoop": { "volume": 0.45, "vary": 0 },
+    "thunderbolt": { "volume": 1.00, "vary": 0.05 },
+    "vortex":      { "volume": 0.85, "vary": 0.04 },
+    "vortexLoop":  { "volume": 0.45, "vary": 0 },
+    "earthquake":  { "volume": 1.00, "vary": 0.04 },
+    "sanctuary":   { "volume": 0.70, "vary": 0.03 },
+    "sanctuaryLoop":{ "volume": 0.35, "vary": 0 },
+    "nullify":     { "volume": 0.90, "vary": 0.03 },
     "fall":        { "volume": 0.45, "vary": 0.05 },   // into a chasm
     "splash":      { "volume": 0.65, "vary": 0.06 },   // into deep water
     "lavaBurst":   { "volume": 0.40, "vary": 0.05 },   // into lava

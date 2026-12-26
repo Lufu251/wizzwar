@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "conductor.hpp"
+#include <bit>
 #include <format>
 
 namespace wz {
@@ -94,6 +95,8 @@ void Ui::onCast(const CastEvent& c) {
     case CastFail::TooEarly: m_denyText = "Too early"; break;
     case CastFail::NoMagick: m_denyText = "Not a magick"; break;
     case CastFail::MagickCooldown: m_denyText = std::format("{} in {:.0f} s", magickName(c.magick), std::ceil(m_session.self.magickCd[size_t(c.magick)])); break;
+    case CastFail::NotTaken: m_denyText = std::format("You did not take {} along", magickName(c.magick)); break;
+    case CastFail::NoTarget: m_denyText = "Nobody there to swap with"; break;
     }
 }
 
@@ -365,6 +368,7 @@ void Ui::playerPanel(ImDrawList* d, const WorldView& v) {
         d->AddRectFilled({cx - half * k, y}, {cx + half * k, y + px(6)}, IM_COL32(235, 225, 255, 230), px(3));
     }
     Magick match = gd.findMagick(core.queue);
+    if (!hasMagick(core.magicks, match)) match = Magick::None;
     if (m_denyAge < 0.9f) {
         text(d, m_title, px(22), {cx, qy - s - px(33)}, IM_COL32(255, 150, 135, int(255 * std::min(1.f, (0.9f - m_denyAge) * 4))), m_denyText, 0.5f);
     } else if (match != Magick::None) {
@@ -393,8 +397,10 @@ void Ui::playerPanel(ImDrawList* d, const WorldView& v) {
 
     // Magicks, right
     float cw = px(108), ch = px(84);
+    int place = std::popcount(core.magicks);
     for (int i = 0; i < kMagickCount; ++i) {
-        float x = m_size.x - px(22) - float(kMagickCount - i) * (cw + px(8)), y = m_size.y - px(22) - ch;
+        if (!hasMagick(core.magicks, Magick(i))) continue;
+        float x = m_size.x - px(22) - float(place--) * (cw + px(8)), y = m_size.y - px(22) - ch;
         float cd = core.magickCd[size_t(i)];
         d->AddRectFilled({x, y}, {x + cw, y + ch}, IM_COL32(24, 18, 44, 230), px(10));
         const ElementSet& e = gd.magickElements[size_t(i)];

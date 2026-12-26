@@ -14,7 +14,7 @@ struct SDL_Window;
 
 namespace wz {
 
-enum class Screen { Main, Training, Connect, Settings, Spellbook };
+enum class Screen { Main, Training, Connect, Settings, Spellbook, Magicks };
 
 struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; std::string news = {}; }; // news: only a message
 
@@ -85,6 +85,11 @@ private:
     void connectMenu();
     void settingsMenu();
     void spellbook();
+    const GameData* rules();     // of the server we are on, otherwise of the files next to the game. null = damaged
+    MagickSet taken();           // the chosen magicks for which there is a slot
+    void chooseMagicks();
+    bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
+    void magickRow(const char* label); // what is chosen, and the way to choose something else
     void lobby();
     void runningMatch(); // the lobby, while others play
     void voting();
@@ -148,6 +153,8 @@ private:
     bool m_textInput = false, m_connectAttempted = false;
     int m_settingsTab = 0;
     std::string m_chosenMap; // for training
+    std::unique_ptr<GameData> m_ownRules; // see rules()
+    bool m_ownRulesRead = false;
     int m_lessonStep = 0, m_lessonTask = 0; // in the last frame
     std::optional<RejoinFile::Found> m_return; // a match to go back to
     float m_returnAge = 100; // since we looked for it

@@ -178,6 +178,7 @@ TEST(net_training_without_cooldowns_rejects_no_cast) {
     Practice p;
     p.training.options.cooldowns = false;
     p.training.options.dummies = 0;
+    p.session.setMagicks(magickBit(Magick::Haste));
     p.training.start("sunken_courtyard", "Ada");
     REQUIRE(p.until(5, [&] { return p.plays(); }));
     CHECK(p.session.self.noCooldowns);

@@ -30,8 +30,7 @@ struct SpellKey { // the same mix in any order is the same spell
 };
 const char* wayName(Way w);
 std::string spellGroup(const SpellKey& k); // "Beam", "Rock", "Mines", ...
-constexpr const char* kSpellGroups[] = {"Barrier", "Wall", "Storm wall", "Mines", "Rock", "Ice shards", "Beam", "Lightning", "Spray", "Burst", "On oneself", "Shield on oneself",
-                                        "Teleport", "Haste", "Meteor Storm", "Frost Nova"};
+constexpr const char* kSpellGroups[] = {"Barrier", "Wall", "Storm wall", "Mines", "Rock", "Ice shards", "Beam", "Lightning", "Spray", "Burst", "On oneself", "Shield on oneself"}; // and every magick by its name
 
 struct SpellStats {
     int casts = 0;

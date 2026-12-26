@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
                 s.takeEvents();
                 s.takeRejectedCasts();
                 if (s.state == Session::State::Offline && now >= p.back) {
+                    s.setMagicks(MagickSet(rng())); // the server takes as many as there are slots
                     s.connect(host, u16(port), "Bot " + std::to_string(i + 1), "", churn); // a simulated connection can be cut
                     s.lag->latencyMs = s.lag->jitterMs = 0;
                     s.lag->loss = 0;

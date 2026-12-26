@@ -21,6 +21,8 @@ public:
             {{Shield, Earth, None}, BtnCast, 4},      {{Shield, None, None}, BtnCast, 4},       {{Shield, Arcane, Fire}, BtnCast, 4},       {{Shield, Lightning, None}, BtnCast, 4},
             {{Fire, Fire, None}, BtnArea, 4},         {{Lightning, Arcane, None}, BtnArea, 4},  {{Shield, Earth, None}, BtnArea, 4},        {{Life, Life, None}, BtnSelf, 20},
             {{Fire, Fire, Earth}, BtnMagick, 4},      {{Cold, Cold, Arcane}, BtnMagick, 4},     {{Lightning, Arcane, Fire}, BtnMagick, 4},  {{Lightning, Lightning, Arcane}, BtnMagick, 4},
+            {{Arcane, Arcane, Lightning}, BtnMagick, 4}, {{Lightning, Lightning, Lightning}, BtnMagick, 4}, {{Cold, Cold, Earth}, BtnMagick, 4}, {{Water, Water, Arcane}, BtnMagick, 4},
+            {{Arcane, Arcane, Arcane}, BtnMagick, 4}, {{Earth, Earth, Arcane}, BtnMagick, 4},   {{Life, Life, Shield}, BtnMagick, 4},       {{Arcane, Arcane, Shield}, BtnMagick, 4},
         };
         constexpr int kKeys = 24, kWalk = 40; // ticks for typing the elements and for walking before that
         const Plan& p = plans[m_plan];

@@ -14,7 +14,7 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
@@ -275,6 +275,7 @@ int runApp(const AppOptions& opt) {
         session.lag->latencyMs = settings.simLatency;
         session.lag->jitterMs = settings.simJitter;
         session.lag->loss = settings.simLoss;
+        session.setMagicks(ui.tutorial.on() ? kDefaultMagicks : settings.magicks); // the lessons need some of these
         session.update(now);
         training.update();
         rejoin.update(session, now);
@@ -387,7 +388,14 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.screen = a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : Screen::Main; }
+                else if (cmd == "screen") { l >> a; ui.screen = a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : Screen::Main; }
+                else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
+                    settings.magicks = 0;
+                    while (l >> a) {
+                        if (magickFromKey(a) == Magick::None) throw std::runtime_error("script: unknown magick " + a);
+                        settings.magicks |= magickBit(magickFromKey(a));
+                    }
+                }
                 else if (cmd == "gfx") { GraphicsOptions& g = settings.gfx; int o, b; l >> g.msaa >> g.shadowSize >> o >> b >> g.renderScale; g.outlines = o; g.bloom = b; ui.graphicsChanged = true; }
                 else if (cmd == "move" || cmd == "down" || cmd == "up") { // real input events: move X Y | down/up KEYNAME or mouse1-3
                     SDL_Event ev{};

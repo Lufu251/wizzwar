@@ -8,6 +8,8 @@ namespace wz {
 const char* elementName(Element e);
 Element elementFromName(std::string_view name);
 const char* magickName(Magick m);
+const char* magickKey(Magick m); // in data and settings files
+Magick magickFromKey(std::string_view key);
 
 bool areOpposites(Element a, Element b);
 

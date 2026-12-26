@@ -1,3 +1,4 @@
+#include <bit>
 #include "elements.hpp"
 #include "test.hpp"
 using namespace wz;
@@ -62,12 +63,28 @@ TEST(magicks_ignore_order) {
     CHECK(gd.findMagick(spell({Fire, Earth, Fire})) == Magick::MeteorStorm);
     CHECK(gd.findMagick(spell({Cold, Arcane, Cold})) == Magick::FrostNova);
     CHECK(gd.findMagick(spell({Lightning, Arcane})) == Magick::None);
+    CHECK(gd.findMagick(spell({Lightning, Arcane, Arcane})) == Magick::Swap);
+    CHECK(gd.findMagick(spell({Lightning, Lightning, Lightning})) == Magick::Thunderbolt);
+    CHECK(gd.findMagick(spell({Shield, Life, Life})) == Magick::Sanctuary);
     // Every magick must be reachable with real key presses
     for (int i = 0; i < kMagickCount; ++i) {
         ElementSet q;
         for (int k = 0; k < gd.magickElements[i].n; ++k) pushElement(q, gd.magickElements[i].e[k]);
         CHECK(gd.findMagick(q) == Magick(i));
     }
+}
+TEST(magick_sets_never_hold_more_than_there_are_slots) {
+    const GameData& gd = testData();
+    CHECK(gd.magickSlots == 3 && gd.magickSlots < kMagickCount);
+    CHECK(std::popcount(gd.allowedMagicks(kAllMagicks)) == gd.magickSlots && std::popcount(gd.allowedMagicks(0xffff)) == gd.magickSlots);
+    CHECK(gd.allowedMagicks(0) == 0 && gd.allowedMagicks(MagickSet(~kAllMagicks)) == 0); // bits that mean nothing
+    CHECK(gd.allowedMagicks(kDefaultMagicks) == kDefaultMagicks);
+    CHECK(!hasMagick(kAllMagicks, Magick::None) && magickBit(Magick::None) == 0);
+    for (int i = 0; i < kMagickCount; ++i) {
+        CHECK(gd.allowedMagicks(magickBit(Magick(i))) == magickBit(Magick(i)));
+        CHECK(magickFromKey(magickKey(Magick(i))) == Magick(i) && magickName(Magick(i))[0]);
+    }
+    CHECK(magickFromKey("") == Magick::None && magickFromKey("fireball") == Magick::None);
 }
 TEST(bad_balance_data_is_rejected_with_a_useful_message) {
     json j = json::parse(loadBalanceText(std::string(WZ_DATA_DIR) + "/balance"));
@@ -84,6 +101,12 @@ TEST(bad_balance_data_is_rejected_with_a_useful_message) {
     a = j;
     a["magicks"]["haste"]["elements"][0] = "plasma";
     CHECK(message(a).find("plasma") != std::string::npos);
+    a = j;
+    a["magicks"]["swap"]["elements"] = {"arcane", "lightning", "lightning"};
+    CHECK(message(a).find("teleport") != std::string::npos); // the same elements in another order
+    a = j;
+    a["magicks"]["slots"] = 0;
+    CHECK(message(a).find("slots") != std::string::npos);
     CHECK(!message(json::array()).empty());
 }
 TEST(maps_load_and_are_fair) {

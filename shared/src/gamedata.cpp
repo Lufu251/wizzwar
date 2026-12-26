@@ -10,6 +10,27 @@ Magick GameData::findMagick(const ElementSet& q) const {
     return Magick::None;
 }
 
+MagickSet GameData::allowedMagicks(MagickSet wanted) const {
+    MagickSet s = 0;
+    int left = magickSlots;
+    for (int i = 0; i < kMagickCount && left > 0; ++i)
+        if (hasMagick(wanted, Magick(i))) s |= magickBit(Magick(i)), --left;
+    return s;
+}
+
+float GameData::magickRange(Magick m) const {
+    switch (m) {
+    case Magick::Teleport: return teleportRange;
+    case Magick::Swap: return swap.range;
+    case Magick::MeteorStorm: return meteor.range;
+    case Magick::Thunderbolt: return thunderbolt.range;
+    case Magick::Blizzard: return blizzard.range;
+    case Magick::Rain: return rain.range;
+    case Magick::Vortex: return vortex.range;
+    default: return 0;
+    }
+}
+
 const GameData::StructureData& GameData::structure(StructureKind k) const {
     switch (k) {
     case StructureKind::Barrier: return barrier;
@@ -144,9 +165,10 @@ GameData parseGameData(const std::string& text) {
         { const json& j = sec(s, "statuses", "frozen"); d.frozen = {num(j, "duration", 0, 10), num(j, "immunity", 0, T), num(j, "earthMultiplier", 1, 10)}; }
 
         const json& m = child(root, "magicks");
-        static constexpr const char* kKeys[kMagickCount] = {"teleport", "haste", "meteorStorm", "frostNova"};
+        section = "magicks";
+        d.magickSlots = int(num(m, "slots", 1, kMagickCount));
         for (int i = 0; i < kMagickCount; ++i) {
-            const json& j = sec(m, "magicks", kKeys[i]);
+            const json& j = sec(m, "magicks", magickKey(Magick(i)));
             d.magickCooldown[i] = num(j, "cooldown", 0, T);
             const json& els = child(j, "elements");
             if (!els.is_array() || els.empty() || els.size() > kQueueSize) throw std::runtime_error("\"elements\" needs 1-3 entries");
@@ -155,6 +177,7 @@ GameData parseGameData(const std::string& text) {
                 if (el == Element::None) throw std::runtime_error("unknown element \"" + e.get<std::string>() + "\"");
                 d.magickElements[i].add(el);
             }
+            if (Magick other = d.findMagick(d.magickElements[i]); other != Magick(i)) throw std::runtime_error(std::string("\"elements\" are the same as those of ") + magickKey(other));
         }
         { const json& j = sec(m, "magicks", "teleport"); d.teleportRange = num(j, "range", 0, R); }
         { const json& j = sec(m, "magicks", "haste"); d.haste = {num(j, "duration", 0, T), num(j, "speedScale", 1, 3)}; }
@@ -164,6 +187,17 @@ GameData parseGameData(const std::string& text) {
                         num(j, "fallTime", 0.05f, 10), num(j, "blastRadius", 0.1f, 20), num(j, "damageScale", 0, 50)};
         }
         { const json& j = sec(m, "magicks", "frostNova"); d.nova = {num(j, "radius", 0, R), num(j, "damageScale", 0, 50), num(j, "freezeDuration", 0, 10)}; }
+        { const json& j = sec(m, "magicks", "swap"); d.swap = {num(j, "range", 0.1f, R), num(j, "aimRadius", 0.1f, R)}; }
+        { const json& j = sec(m, "magicks", "thunderbolt"); d.thunderbolt = {num(j, "range", 0.1f, R), num(j, "delay", 0.05f, 10), num(j, "radius", 0.1f, 20), num(j, "damageScale", 0, 50)}; }
+        { const json& j = sec(m, "magicks", "blizzard"); d.blizzard = {num(j, "range", 0.1f, R), num(j, "radius", 0.1f, R), num(j, "duration", 0.1f, 30), num(j, "damageScale", 0, 50)}; }
+        { const json& j = sec(m, "magicks", "rain"); d.rain = {num(j, "range", 0.1f, R), num(j, "radius", 0.1f, R), num(j, "duration", 0.1f, 30)}; }
+        {
+            const json& j = sec(m, "magicks", "vortex");
+            d.vortex = {num(j, "range", 0.1f, R), num(j, "radius", 0.1f, R), num(j, "duration", 0.1f, 30), num(j, "pull", 0, 20), num(j, "blastRadius", 0.1f, 20), num(j, "damageScale", 0, 50)};
+        }
+        { const json& j = sec(m, "magicks", "earthquake"); d.earthquake = {num(j, "radius", 0.1f, R), num(j, "damageScale", 0, 50), num(j, "knockback", 0, 20)}; }
+        { const json& j = sec(m, "magicks", "sanctuary"); d.sanctuary = {num(j, "radius", 0.1f, R), num(j, "duration", 0.1f, 30), num(j, "healScale", 0, 50)}; }
+        { const json& j = sec(m, "magicks", "nullify"); d.nullify = {num(j, "radius", 0.1f, R)}; }
 
         const json& t = child(root, "match");
         {

@@ -153,6 +153,9 @@ private:
     void iceImpact(vec2 pos, vec2 dir, const ElementSet& s);
     void lightningBolt(vec2 from, vec2 to, const ElementSet& s, float shine = 1);
     void meteorHit(vec2 pos, float radius);
+    struct Storm;
+    void drawStorm(SceneFrame& f, const Storm& s, int key, float dt);
+    void magickHit(Magick m, vec2 pos, float radius);
     void mineBlast(vec2 pos, const ElementSet& s, float radius);
     void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s);
     void drawChunk(SceneFrame& f, const Chunk& c, float t) const;
@@ -174,7 +177,7 @@ private:
     struct Warp { glm::vec3 pos; float radius, strength, life, age; u32 tag; };
     struct Column { vec2 pos; float width, height, life, age; glm::vec3 color; u32 tag; };
     struct Spike { bool ice; vec2 pos, lean; float height, life, age, turn; u32 tag; };
-    struct Storm { vec2 pos; float radius, life, age; u32 tag; };
+    struct Storm { Magick kind; vec2 pos; float radius, life, age; u32 tag; };
     struct StructureLook { float health = 1, seen = 0, struck = -10, where = 0; bool marked = false; };
     struct Ring { vec2 pos; float radius, age, life; glm::vec3 color; u32 tag; };
     struct Mark { int pattern; vec2 pos; float size, angle, seed, life, age, heat; u32 tag; };

@@ -1,9 +1,11 @@
+#include "log.hpp"
 #include "ui.hpp"
 #include <cstring>
 #include <format>
 #include <imgui_internal.h> // RegisterUserTexture
 #include <imgui_stdlib.h>
 #include <stb_image.h>
+#include <bit>
 
 namespace wz {
 
@@ -12,7 +14,14 @@ void Ui::menus() {
     if (tutorial.on() && !m_training.active()) tutorial.leave(m_training);
     if (m_training.active()) return connecting();
     if (!m_training.error.empty() && screen == Screen::Main) screen = Screen::Training; // show why it ended
-    if (m_session.state == S::Lobby) return screen == Screen::Settings ? settingsMenu() : lobby();
+    if (m_session.state == S::Lobby) {
+        // The last seconds can be heard, even if the player looks elsewhere
+        const std::optional<double> startsIn = m_session.startsIn();
+        const int seconds = startsIn ? int(std::ceil(*startsIn)) : 0;
+        if (seconds != m_lobbyBeep && seconds > 0 && seconds <= 5) m_audio.play(Sound::Beep);
+        m_lobbyBeep = seconds;
+        return screen == Screen::Settings ? settingsMenu() : screen == Screen::Magicks ? chooseMagicks() : lobby();
+    }
     if (m_session.state != S::Offline) return connecting();
     if (m_connectAttempted && !m_session.error.empty() && !(m_session.wrongPassword && m_return) && screen == Screen::Main) screen = Screen::Connect; // show why we were dropped
     switch (screen) {
@@ -21,6 +30,7 @@ void Ui::menus() {
     case Screen::Connect: connectMenu(); break;
     case Screen::Settings: settingsMenu(); break;
     case Screen::Spellbook: spellbook(); break;
+    case Screen::Magicks: chooseMagicks(); break;
     }
 }
 
@@ -241,6 +251,7 @@ void Ui::trainingMenu() {
         ImGui::EndChild();
         if (maps.empty()) note("No maps found. The folder data/maps next to the game is missing.", {1, 0.5f, 0.45f, 1});
         if (!m_training.error.empty()) note(m_training.error, {1, 0.5f, 0.45f, 1});
+        magickRow("Your magicks");
         ImGui::Spacing();
         float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
         if (button("Back", {half, 56})) {
@@ -298,6 +309,7 @@ void Ui::trainingPanel() {
     ImGui::SameLine();
     note(o.cooldowns ? "On, as in a match" : "Off: cast again at once");
     if (changed) m_training.apply();
+    magickRow("Magicks");
     if (button("Reset health, cooldowns and dummies", {-1, 46})) m_training.apply(1);
 }
 
@@ -491,6 +503,7 @@ void Ui::runningMatch() {
             }
         ImGui::EndChild();
         note(teams ? "You get into the team with fewer wizards." : "You play from the next round on.");
+        magickRow("Your magicks");
         ImGui::Spacing();
         float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
         if (button("Leave", {third, 56})) {
@@ -507,11 +520,8 @@ void Ui::runningMatch() {
 
 void Ui::lobby() {
     const RosterMsg& r = m_session.roster;
-    // The last seconds can be heard, even if the player looks elsewhere
     const std::optional<double> startsIn = m_session.startsIn();
     const int seconds = startsIn ? int(std::ceil(*startsIn)) : 0;
-    if (seconds != m_lobbyBeep && seconds > 0 && seconds <= 5) m_audio.play(Sound::Beep);
-    m_lobbyBeep = seconds;
     if (r.inMatch && r.mode != Mode::Sandbox) return runningMatch();
     const RosterEntry* me = m_session.player(m_session.slot);
     bool vote = !r.candidates.empty();
@@ -588,6 +598,7 @@ void Ui::lobby() {
                          : startsIn ? "Whoever is not ready stays here and can join later."
                          : r.countdown ? std::format("The match starts when everyone is ready, or {} seconds after more than half are.", r.countdown) : "The match starts when everyone is ready.";
         if (!r.notice.empty()) info = r.notice + (r.notice.back() == '!' || r.notice.back() == '.' ? "  " : ".  ") + info;
+        magickRow("Your magicks");
         note(info);
         ImGui::Spacing();
         const bool mix = teams && r.shuffleIn != kNoShuffle;
@@ -615,6 +626,7 @@ void Ui::lobby() {
 void Ui::pauseMenu() {
     if (screen == Screen::Settings) return settingsMenu();
     if (screen == Screen::Spellbook) return spellbook();
+    if (screen == Screen::Magicks) return chooseMagicks();
     if (tutorial.on()) return tutorialMenu();
     if (screen == Screen::Training) return trainingMenu();
     const bool training = m_training.active();
@@ -626,6 +638,7 @@ void Ui::pauseMenu() {
             ImGui::Separator();
             ImGui::Spacing();
         } else note("The match goes on while this menu is open.");
+        if (!training && m_session.matchInfo.mode == Mode::Sandbox && button("Choose magicks", {-1, 50})) screen = Screen::Magicks;
         if (button("Resume", {-1, 58}, true)) paused = false;
         if (button("Spellbook", {-1, 50})) screen = Screen::Spellbook;
         if (button("Settings", {-1, 50})) screen = Screen::Settings;
@@ -754,6 +767,106 @@ void Ui::settingsMenu() {
     endPanel();
 }
 
+// In the order of Magick. For the spellbook and for choosing
+static constexpr const char* kMagickText[] = {
+    "jump towards the cursor",
+    "run faster for a few seconds",
+    "burning rocks rain down at the cursor, on you too",
+    "freezes everyone around you",
+    "trade places with the wizard at the cursor",
+    "after a moment, lightning strikes the cursor. Worst for the Wet",
+    "a cold storm that chills, and freezes the Wet. You too",
+    "makes everyone in it Wet and puts out fire",
+    "pulls everyone to its middle, then bursts. You too",
+    "throws everyone far away and breaks all walls, even from behind cover",
+    "heals you and your friends inside. Nothing throws or freezes you there",
+    "ends all walls, mines, storms and effects around you, good and bad",
+};
+static_assert(std::size(kMagickText) == size_t(kMagickCount));
+
+const GameData* Ui::rules() {
+    if (m_session.state != Session::State::Offline && m_session.rules) return m_session.rules.get();
+    if (!m_ownRulesRead) {
+        m_ownRulesRead = true;
+        try {
+            m_ownRules = std::make_unique<GameData>(parseGameData(loadBalanceText(m_mapDir.parent_path() / "balance")));
+        } catch (const std::exception& e) {
+            logInfo("the rules cannot be shown: {}", e.what());
+        }
+    }
+    return m_ownRules.get();
+}
+MagickSet Ui::taken() {
+    const GameData* gd = rules();
+    return gd ? gd->allowedMagicks(m_settings.magicks) : m_settings.magicks;
+}
+
+void Ui::magickRow(const char* label) {
+    const GameData* gd = rules();
+    if (!gd) return;
+    const float w = 170, top = ImGui::GetCursorPosY();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    std::string names;
+    for (int i = 0; i < kMagickCount; ++i)
+        if (hasMagick(taken(), Magick(i))) names += (names.empty() ? "" : ", ") + std::string(magickName(Magick(i)));
+    ImGui::SameLine(std::max(px(130), ImGui::CalcTextSize(label).x + px(46))); // below the other rows of the training panel
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, {1, 0.85f, 0.45f, 1});
+    ImGui::PushTextWrapPos(ImGui::GetContentRegionMax().x - px(w + 14));
+    ImGui::TextUnformatted(names.empty() ? "None" : names.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    const float end = ImGui::GetCursorPosY();
+    ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(w), top});
+    if (button("Change###magicks", {w, 42})) screen = Screen::Magicks;
+    ImGui::SetCursorPosY(std::max(end, ImGui::GetCursorPosY()));
+}
+
+constexpr glm::vec2 kMagickCard{272, 140};
+bool Ui::magickCard(Magick m, const GameData& gd, bool chosen, bool room) {
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
+    const glm::vec2 o{corner.x, corner.y}, s{px(kMagickCard.x), px(kMagickCard.y)};
+    const bool clicked = ImGui::InvisibleButton(magickName(m), im(s)), hover = ImGui::IsItemHovered() && (chosen || room);
+    const float shine = chosen || room ? 1.f : 0.55f;
+    d->AddRectFilled(im(o), im(o + s), chosen ? IM_COL32(78, 60, 132, 255) : hover ? IM_COL32(54, 46, 88, 255) : IM_COL32(36, 30, 62, 255), px(10));
+    d->AddRect(im(o + px(1)), im(o + s - px(1)), chosen ? IM_COL32(255, 205, 80, 255) : IM_COL32(80, 70, 120, 255), px(10), px(chosen ? 3.f : 1.f));
+    const ElementSet& e = gd.magickElements[size_t(m)];
+    for (int i = 0; i < e.n; ++i) slot(d, e.e[size_t(i)], o + glm::vec2(px(28 + 36 * float(i)), px(30)), px(16), shine);
+    text(d, m_body, px(16), o + glm::vec2(s.x - px(12), px(20)), IM_COL32(190, 184, 215, int(255 * shine)), std::format("{:.0f} s", gd.magickCooldown[size_t(m)]), 1, false);
+    text(d, m_title, px(24), o + glm::vec2(px(12), px(54)), chosen ? IM_COL32(255, 220, 120, 255) : IM_COL32(255, 255, 255, int(255 * shine)), magickName(m), 0, false);
+    std::string t = kMagickText[size_t(m)];
+    t[0] = char(std::toupper(t[0]));
+    d->AddText(m_body, px(16), im(o + glm::vec2(px(12), px(84))), IM_COL32(205, 200, 228, int(255 * shine)), t.c_str(), nullptr, s.x - px(24));
+    return clicked && (chosen || room);
+}
+
+// Before a fight: which magicks to take along
+void Ui::chooseMagicks() {
+    const GameData* gd = rules();
+    if (!gd) return void(screen = Screen::Main);
+    if (beginPanel("##magicks", 1190, 0)) {
+        const std::optional<double> startsIn = m_session.state == Session::State::Lobby ? m_session.startsIn() : std::nullopt;
+        title(startsIn ? std::format("The match starts in {}", std::max(0, int(std::ceil(*startsIn)))).c_str() : "Choose your magicks", 44);
+        MagickSet set = taken();
+        const int n = std::popcount(set), slots = gd->magickSlots;
+        note(std::format("{} of {} chosen. ", n, slots) + (n < slots ? "Click a magick to take it along." : "Click one of yours to make room for another.") + " In a fight you cast them with " + bindingName(m_settings.keys[size_t(Action::Magick)]) + ". The time is how long you wait until the next one.");
+        ImGui::Spacing();
+        for (int i = 0; i < kMagickCount; ++i) {
+            if (i % 4) ImGui::SameLine(0, px(12));
+            if (!magickCard(Magick(i), *gd, hasMagick(set, Magick(i)), n < slots)) continue;
+            m_audio.play(Sound::Click);
+            m_settings.magicks = MagickSet(set ^ magickBit(Magick(i)));
+            settingsChanged = true;
+        }
+        ImGui::Spacing();
+        if (m_session.state == Session::State::Match && m_session.matchInfo.mode != Mode::Sandbox) note("Counts from the next match on.");
+        if (button("Done", {-1, 56}, true)) screen = m_session.state == Session::State::Offline ? Screen::Training : Screen::Main;
+    }
+    endPanel();
+}
+
 void Ui::spellbook() {
     if (!beginPanel("##book", 1180, 960)) return endPanel();
     title("Spellbook", 44);
@@ -834,10 +947,15 @@ void Ui::spellbook() {
     line({Shield, Life}, "On yourself: a heal shield. Absorbs nothing, but heals for eight seconds");
 
     heading("Magicks");
-    line({Lightning, Lightning, Arcane}, "Teleport towards the cursor");
-    line({Lightning, Arcane, Fire}, "Haste: run faster");
-    line({Fire, Fire, Earth}, "Meteor Storm at the cursor. Hits you too");
-    line({Cold, Cold, Arcane}, "Frost Nova: freezes everyone near you");
+    if (const GameData* gd = rules()) {
+        note(std::format("You can take {} of these into a fight. Choose them in the lobby, or before a training.", gd->magickSlots));
+        for (int i = 0; i < kMagickCount; ++i) {
+            const ElementSet& e = gd->magickElements[size_t(i)];
+            for (int k = 0; k < e.n; ++k) icons({e.e[size_t(k)]});
+            ImGui::SameLine(px(190));
+            ImGui::Text("%s: %s", magickName(Magick(i)), kMagickText[i]);
+        }
+    }
     ImGui::EndChild();
     if (button("Close", {-1, 56}, true)) screen = Screen::Main;
     endPanel();

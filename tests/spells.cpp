@@ -676,6 +676,174 @@ TEST(haste_meteor_and_nova) {
         CHECK(s.a(0).core.freeze == 0);
     }
 }
+// ---------------------------------------------------------------- the newer magicks
+
+static void cast(Stage& s, Magick m, vec2 aim = {20, 0}) {
+    s.a(0).core.queue = testData().magickElements[size_t(m)];
+    s.a(0).core.cooldown = 0;
+    s.tick(BtnMagick, aim);
+}
+static int structures(const Stage& s, StructureKind k) { return int(std::count_if(s.w.structures.begin(), s.w.structures.end(), [&](const Structure& x) { return x.kind == k; })); }
+
+TEST(magicks_only_those_taken_along_can_be_cast) {
+    Stage s;
+    s.w.setMagicks(0, magickBit(Magick::Haste));
+    CastEvent fail;
+    const Arena open = emptyArena();
+    PlayerCore p = s.a(0).core;
+    p.queue = testData().magickElements[size_t(Magick::FrostNova)];
+    InputCmd in;
+    in.buttons = BtnMagick;
+    in.aim = {5, 0};
+    std::vector<CastEvent> out;
+    stepCore(p, in, {testData(), open, {}, {}}, out);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == CastKind::Fail && out[0].fail == CastFail::NotTaken && out[0].magick == Magick::FrostNova);
+    CHECK(p.queue.n == 3 && p.magickCd[size_t(Magick::FrostNova)] == 0); // nothing is lost
+    cast(s, Magick::Haste);
+    CHECK(s.a(0).core.haste > 0);
+    // Every life starts with the same ones
+    s.w.spawn(0, {{0, 0}, 0});
+    CHECK(s.a(0).core.magicks == magickBit(Magick::Haste));
+}
+TEST(swap_trades_places_and_needs_somebody) {
+    Stage s;
+    u8 t = s.add({8, 0}, 1), other = s.add({8, 9}, 1);
+    s.a(0).core.queue = testData().magickElements[size_t(Magick::Swap)];
+    s.tick(BtnMagick, {-10, 0}); // nobody there
+    CHECK(s.a(0).core.queue.n == 3 && s.a(0).core.magickCd[size_t(Magick::Swap)] == 0);
+    CHECK(glm::length(s.a(0).core.pos) < 0.5f);
+    s.run(0.5f);
+    const vec2 mine = s.a(0).core.pos, theirs = s.a(t).core.pos, third = s.a(other).core.pos;
+    s.tick(BtnMagick, theirs + vec2(1, 1));
+    s.tick();
+    CHECK(glm::length(s.a(0).core.pos - theirs) < 0.1f && glm::length(s.a(t).core.pos - mine) < 0.1f);
+    CHECK(glm::length(s.a(other).core.pos - third) < 0.01f);
+    CHECK(s.a(0).core.magickCd[size_t(Magick::Swap)] > 0 && s.a(t).lastHitBy == 0 && s.a(t).health == hp());
+    Stage far;
+    u8 f = far.add({testData().swap.range + 1, 0}, 1);
+    cast(far, Magick::Swap, far.a(f).core.pos);
+    CHECK(glm::length(far.a(0).core.pos) < 0.5f); // out of reach
+}
+TEST(thunderbolt_strikes_after_a_moment_and_wet_wizards_hardest) {
+    float loss[2];
+    for (int wet = 0; wet < 2; ++wet) {
+        Stage s;
+        u8 t = s.add({9, 0}, 1), beside = s.add({9, testData().thunderbolt.radius + 1.5f}, 1);
+        if (wet) s.a(t).wet = 5;
+        cast(s, Magick::Thunderbolt, {9, 0});
+        s.run(testData().thunderbolt.delay - 0.1f);
+        CHECK(s.a(t).health == hp()); // time to get away
+        s.run(0.2f);
+        loss[wet] = hp() - s.a(t).health;
+        CHECK(s.a(beside).health == hp() && s.w.storms.empty());
+    }
+    CHECK(loss[0] > 20 && loss[1] > loss[0] * 1.4f);
+    Stage own;
+    cast(own, Magick::Thunderbolt, {0.5f, 0});
+    own.run(1);
+    CHECK(own.a(0).health == hp());
+}
+TEST(rain_then_blizzard_freezes) {
+    Stage s;
+    u8 t = s.add({9, 0}, 1), out = s.add({9, 12}, 1);
+    s.a(t).burn = 3;
+    cast(s, Magick::Rain, {9, 0});
+    s.run(0.2f);
+    CHECK(s.a(t).wet > 0 && s.a(t).burn == 0 && s.a(t).health == hp() && s.a(out).wet == 0);
+    cast(s, Magick::Blizzard, {9, 0});
+    s.run(0.1f);
+    CHECK(s.a(t).core.freeze > 0);
+    s.run(testData().blizzard.duration);
+    CHECK(s.a(t).health < hp() - 10 && s.a(t).core.chill > 0 && s.a(out).health == hp());
+    s.run(testData().rain.duration);
+    CHECK(s.w.storms.empty());
+}
+TEST(vortex_pulls_in_and_bursts) {
+    Stage s;
+    u8 t = s.add({12, 0}, 1), out = s.add({9, 10}, 1);
+    const vec2 there = s.a(out).core.pos;
+    cast(s, Magick::Vortex, {9, 0});
+    s.run(testData().vortex.duration * 0.8f);
+    CHECK(glm::length(s.a(t).core.pos - vec2(9, 0)) < 1.5f && s.a(t).health == hp());
+    CHECK(glm::length(s.a(t).core.push) < testData().wizard.fallPush); // carries nobody over an edge
+    s.run(1);
+    CHECK(s.a(t).health < hp() && s.a(out).core.pos == there && s.w.storms.empty());
+}
+TEST(earthquake_goes_through_walls_and_breaks_them) {
+    Arena a = emptyArena();
+    Obstacle o;
+    o.box = {{2, 0}, 0, {0.3f, 3}};
+    a.obstacles.push_back(o);
+    Stage s(a);
+    u8 t = s.add({4, 0}, 1), out = s.add({0, testData().earthquake.radius + 2}, 1);
+    barrier(s.w, {0, 3}, 0, t);
+    s.w.structures.push_back({98, t, StructureKind::SolidWall, {}, {{0, -3}, 0, {2, 0.2f}}, 1000, 30});
+    cast(s, Magick::Earthquake);
+    s.run(0.6f);
+    CHECK(s.a(t).health < hp() && s.a(t).core.pos.x > 5);
+    CHECK(s.a(0).health == hp() && s.a(out).health == hp() && s.w.structures.empty());
+}
+TEST(sanctuary_heals_and_shelters_only_its_own_side) {
+    Stage s;
+    s.w.teams = true;
+    u8 friendly = s.add({1.5f, 0}), enemy = s.add({-1.5f, 0}, 1);
+    for (u8 i : {u8(0), friendly, enemy}) s.a(i).health = 40;
+    s.a(friendly).burn = 4;
+    cast(s, Magick::Sanctuary);
+    s.run(2);
+    CHECK(s.a(0).health > 55 && s.a(friendly).health > 55 && s.a(friendly).burn == 0);
+    CHECK(s.a(enemy).health == 40);
+    // A Frost Nova of the enemy right beside them
+    s.w.setMagicks(enemy, kAllMagicks);
+    s.a(enemy).core.queue = testData().magickElements[size_t(Magick::FrostNova)];
+    InputCmd in;
+    in.buttons = BtnMagick;
+    in.aim = {5, 0};
+    s.w.events.clear();
+    s.w.applyInput(enemy, in);
+    CHECK(s.a(enemy).core.magickCd[size_t(Magick::FrostNova)] > 0);
+    CHECK(s.a(0).core.freeze == 0 && s.a(friendly).core.freeze == 0 && s.a(friendly).core.chill == 0);
+    CHECK(std::none_of(s.w.events.begin(), s.w.events.end(), [](const GameEvent& e) { return e.type == EventType::Freeze; }));
+    s.run(testData().sanctuary.duration);
+    CHECK(s.w.storms.empty());
+}
+TEST(sanctuary_keeps_friends_in_place) {
+    float moved[2];
+    for (int with = 0; with < 2; ++with) {
+        Stage s;
+        u8 rock = s.add({-6, 0}, 1);
+        s.a(0).core.facing = 0;
+        if (with) cast(s, Magick::Sanctuary);
+        s.a(rock).core.queue = testData().magickElements[size_t(Magick::Earthquake)];
+        InputCmd in;
+        in.buttons = BtnMagick;
+        in.aim = {0, 0};
+        s.w.applyInput(rock, in);
+        s.run(0.5f, 0, {20, 0});
+        moved[with] = glm::length(s.a(0).core.pos);
+    }
+    CHECK(moved[0] > 1 && moved[1] < 0.05f);
+}
+TEST(nullify_ends_all_magic_around_the_caster) {
+    Stage s;
+    u8 t = s.add({4, 0}, 1), out = s.add({0, testData().nullify.radius + 3}, 1);
+    barrier(s.w, {3, 3}, 0, t);
+    barrier(s.w, {25, 0}, 0, t);
+    ElementSet mine;
+    mine.add(Shield), mine.add(Arcane);
+    s.w.structures.push_back({97, t, StructureKind::Mine, mine, {{0, -3}, 0, {0.3f, 0.3f}}, 10, 30});
+    cast(s, Magick::Blizzard, {4, 0});
+    for (u8 i : {t, out}) s.a(i).ward = 30, s.a(i).wardTime = 10, s.a(i).burn = 3, s.a(i).core.haste = 3;
+    s.a(0).wet = 5, s.a(0).core.chill = 3;
+    const float before = s.a(t).health;
+    cast(s, Magick::Nullify);
+    CHECK(s.w.storms.empty() && structures(s, StructureKind::Mine) == 0 && structures(s, StructureKind::Barrier) == 1);
+    CHECK(s.a(t).ward == 0 && s.a(t).burn == 0 && s.a(t).core.haste == 0 && s.a(0).wet == 0 && s.a(0).core.chill == 0);
+    CHECK(s.a(out).ward > 0 && s.a(out).burn > 0 && s.a(out).core.haste > 0);
+    s.run(1);
+    CHECK(s.a(t).health > before - 1); // the mine did not go off
+}
 TEST(walls_stop_area_damage) {
     Arena a = emptyArena();
     Obstacle o;

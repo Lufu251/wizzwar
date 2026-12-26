@@ -289,13 +289,15 @@ void Gallery::panel(Tuning& tune, const FrameTimes& times) {
     preset("Lightning mines", {Shield, Arcane, Lightning}, Forward, 0, 2.6f);
     ImGui::SameLine();
     preset("Steam mines", {Shield, Arcane, Water, Fire}, Forward, 0, 2.6f);
-    preset("Teleport", {Lightning, Lightning, Arcane}, MagickCast, 0, 5);
-    ImGui::SameLine();
-    preset("Haste", {Lightning, Arcane, Fire}, MagickCast, 0, 5);
-    ImGui::SameLine();
-    preset("Meteor Storm", {Fire, Fire, Earth}, MagickCast, 0, 5);
-    ImGui::SameLine();
-    preset("Frost Nova", {Cold, Cold, Arcane}, MagickCast, 0, 4);
+    for (int i = 0; i < kMagickCount; ++i) {
+        if (i % 4) ImGui::SameLine();
+        if (!ImGui::Button(magickName(Magick(i)))) continue;
+        spell = m_match.gd.magickElements[size_t(i)];
+        cast = MagickCast;
+        strength = 0;
+        distance = 5;
+        running = again = true;
+    }
     ImGui::Separator();
     ImGui::TextUnformatted("Any spell: click elements, Clear starts over");
     for (int i = 0; i < kBasicElementCount; ++i) {

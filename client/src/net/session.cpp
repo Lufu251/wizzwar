@@ -136,6 +136,7 @@ void Session::close() {
     presentationLag = 0;
     lastDeath = {};
     roster = {};
+    rules.reset();
     awards.clear();
     m_startsAt = -1;
 }
@@ -206,6 +207,7 @@ void Session::update(double now) {
             h.name = m_name;
             h.password = m_password;
             h.token = place.token;
+            h.magicks = m_knownMagicks = m_magicks;
             send(h, kChControl, true);
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
             m_heardAt = now;
@@ -217,6 +219,11 @@ void Session::update(double now) {
             if (error.empty() && (state == State::Lost || reserved)) lose();
             else fail(!error.empty() ? error : state == State::Connecting ? "The server did not answer." : "Lost the connection to the server.");
         }
+    }
+    if (m_magicks != m_knownMagicks && (state == State::Lobby || state == State::Match)) {
+        MagicksMsg m;
+        m.magicks = m_knownMagicks = m_magicks;
+        send(m, kChControl, true);
     }
     if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail("The server did not answer.");
     if (state == State::Match && place.token && matchInfo.mode != Mode::Sandbox && now - m_heardAt > kMaxSilence) lose();
@@ -236,6 +243,11 @@ void Session::onPacket(const u8* data, size_t n) {
         if (auto m = decode<WelcomeMsg>(data, n)) {
             slot = std::min<u8>(m->slot, kMaxPlayers - 1);
             serverName = m->serverName;
+            try {
+                rules = std::make_unique<GameData>(parseGameData(m->balance));
+            } catch (const std::exception& e) {
+                logInfo("the rules of this server cannot be shown: {}", e.what()); // the start of a match says so to the player
+            }
             serverMaps = std::move(m->maps);
             place = {m_address, m_name, m_port, m->token, m->reconnectSeconds, !m_password.empty()};
             if (state == State::Lost) m_welcome = true; // the roster or the match says where we are
@@ -285,6 +297,7 @@ void Session::onMatchStart(MatchStartMsg&& m) {
     try {
         if (mapChecksum(m.mapJson) != m.mapSum) throw std::runtime_error("the map \"" + m.mapId + "\" arrived damaged");
         gd = std::make_unique<GameData>(parseGameData(m.balance));
+        rules = std::make_unique<GameData>(*gd); // the files on the server may have changed since we joined
         arena = std::make_unique<Arena>(parseArena(m.mapId, m.mapJson));
     } catch (const std::exception& e) {
         return fail(std::string("The server sent data this version cannot use: ") + e.what());
@@ -369,15 +382,17 @@ void Session::onSnapshot(SnapshotMsg&& s) {
     bool wasAlive = self.alive;
     PlayerCore prev = snap.self;
     self = snap.self;
-    std::vector<CastEvent> ignored;
-    auto o = otherWizards();
+    std::vector<CastEvent> casts;
+    m_others = otherWizards();
     std::vector<Obb> w;
     for (InputCmd in : m_pending) {
         // Every input meets the walls that stood when it was made
         if (in.seq == m_pending.front().seq || !ghostWalls.empty()) w = walls(in.seq);
         prev = self;
         maskInput(in, snap.phase);
-        stepCore(self, in, {*gd, *arena, w, o}, ignored);
+        casts.clear();
+        stepCore(self, in, {*gd, *arena, w, m_others}, casts);
+        for (const CastEvent& c : casts) applySwap(m_others, c);
         tickCoreStatus(self);
     }
     vec2 error = before - self.pos;
@@ -408,15 +423,15 @@ std::vector<CastEvent> Session::step(InputCmd in) {
     m_prevSelf = self;
     maskInput(in, m_snaps.back().phase);
     auto w = walls();
-    auto o = otherWizards();
-    stepCore(self, in, {*gd, *arena, w, o}, casts);
+    stepCore(self, in, {*gd, *arena, w, m_others}, casts);
     tickCoreStatus(self);
     for (const CastEvent& c : casts) {
         if (c.kind == CastKind::Fail) continue;
+        applySwap(m_others, c);
         m_predicted.push_back({c.seq, in.seq});
         if (c.kind == CastKind::Structure || (c.kind == CastKind::Area && c.spell.has(Element::Shield))) predictStructure(c, in.seq);
         if (c.kind == CastKind::Lightning) predictLightning(c);
-        if (c.kind == CastKind::Magick && c.magick == Magick::Teleport) m_prevSelf.pos = self.pos;
+        if (c.kind == CastKind::Magick && (c.magick == Magick::Teleport || c.magick == Magick::Swap)) m_prevSelf.pos = self.pos;
         if (c.kind != CastKind::Projectile) continue;
         auto shots = projectileShots(c, *gd);
         for (size_t i = 0; i < shots.size(); ++i)

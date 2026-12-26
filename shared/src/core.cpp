@@ -38,6 +38,21 @@ static vec2 teleportTarget(const PlayerCore& p, vec2 aim, const StepEnv& env) {
     return p.pos;
 }
 
+// The wizard closest to the cursor, within reach. nullptr = nobody
+static const vec2* swapTarget(const PlayerCore& p, vec2 aim, const StepEnv& env) {
+    const vec2* best = nullptr;
+    float most = env.gd.swap.aimRadius;
+    for (const vec2& o : env.others)
+        if (float d = glm::length(o - aim); d <= most && glm::length(o - p.pos) <= env.gd.swap.range) most = d, best = &o;
+    return best;
+}
+void applySwap(std::vector<vec2>& others, const CastEvent& c) {
+    if (c.kind != CastKind::Magick || c.magick != Magick::Swap) return;
+    auto far = [&](vec2 a) { return glm::length(a - c.target); };
+    auto it = std::min_element(others.begin(), others.end(), [&](vec2 a, vec2 b) { return far(a) < far(b); });
+    if (it != others.end()) *it = c.pos;
+}
+
 // The surfaces that a wizard touches, as directions pointing away from them.
 struct Touching {
     std::array<vec2, 12> normals;
@@ -278,6 +293,7 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
         if (p.castWant > 0 && p.laterCount > 0) fail(CastFail::TooEarly); // only one spell can wait
         else if (p.queue.empty()) fail(CastFail::EmptyQueue);
         else if (want == BtnMagick && m == Magick::None) fail(CastFail::NoMagick);
+        else if (want == BtnMagick && !hasMagick(p.magicks, m)) fail(CastFail::NotTaken, m);
         else if (want == BtnMagick && p.magickCd[int(m)] > buffer) fail(CastFail::MagickCooldown, m);
         else if (want != BtnCast && wait > buffer) fail(CastFail::TooEarly);
         else {
@@ -315,9 +331,13 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
 
     // Start a new one
     Magick magick = p.castWant > 0 && p.wantButton == BtnMagick ? gd.findMagick(p.queue) : Magick::None;
+    if (!hasMagick(p.magicks, magick)) magick = Magick::None;
+    bool swapped = false;
     if (p.cast == CastState::None && p.cooldown <= 0 && p.castWant > 0 && (magick == Magick::None || p.magickCd[int(magick)] <= 0)) {
         if (p.wantButton == BtnMagick) {
-            if (Magick m = magick; m != Magick::None) {
+            const vec2* other = magick == Magick::Swap ? swapTarget(p, in.aim, env) : nullptr;
+            if (magick == Magick::Swap && !other) fail(CastFail::NoTarget, magick);
+            else if (Magick m = magick; m != Magick::None) {
                 ++p.castSeq;
                 CastEvent& e = emit(CastKind::Magick, p.queue);
                 e.magick = m;
@@ -328,10 +348,15 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
                     e.target = teleportTarget(p, in.aim, env);
                     p.pos = e.target;
                     p.push = {};
-                } else if (m == Magick::MeteorStorm) {
+                } else if (m == Magick::Swap) {
+                    e.target = *other;
+                    p.pos = *other;
+                    p.push = {};
+                    swapped = true;
+                } else if (float range = gd.magickRange(m); range > 0) {
                     vec2 d = in.aim - p.pos;
                     float len = glm::length(d);
-                    e.target = len > gd.meteor.range ? p.pos + d / len * gd.meteor.range : in.aim;
+                    e.target = len > range ? p.pos + d / len * range : in.aim;
                     env.arena.clampInside(e.target, 0);
                 } else {
                     e.target = p.pos;
@@ -363,7 +388,7 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
         }
         stopWaiting();
     }
-    collide(p, env);
+    if (!swapped) collide(p, env); // for this tick the other wizard is still in the list at the same place
 }
 
 void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector<CastEvent>& out) {

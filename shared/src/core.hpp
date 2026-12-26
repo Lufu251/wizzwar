@@ -6,6 +6,7 @@
 #include "gamedata.hpp"
 #include <span>
 #include <vector>
+#include <algorithm>
 
 namespace wz {
 
@@ -47,6 +48,7 @@ struct PlayerCore {
     Element later[kMaxLaterElements]{};
     bool castHeld = false;
     float cooldown = 0;
+    MagickSet magicks = kAllMagicks; // the ones this wizard has taken along
     std::array<float, kMagickCount> magickCd{};
     bool noCooldowns = false; // training only. Charging and the longest time of a beam or spray stay
     float haste = 0, chill = 0, freeze = 0; // seconds left
@@ -56,7 +58,7 @@ struct PlayerCore {
 };
 
 enum class CastKind : u8 { Projectile, Lightning, Structure, SustainStart, SustainEnd, Area, Self, Magick, Fail }; // Fail: only feedback for the player who pressed the button
-enum class CastFail : u8 { TooEarly, EmptyQueue, NoMagick, MagickCooldown };
+enum class CastFail : u8 { TooEarly, EmptyQueue, NoMagick, MagickCooldown, NotTaken, NoTarget }; // NotTaken: a magick that was left at home
 
 struct CastEvent {
     CastKind kind;
@@ -64,7 +66,7 @@ struct CastEvent {
     float charge = 0; // 0..1
     vec2 pos{0};
     float facing = 0;
-    vec2 target{0}; // magicks: where it lands
+    vec2 target{0}; // magicks: where it lands. Swap: where the other wizard stood, who is now at pos
     Magick magick = Magick::None;
     u32 seq = 0;
     CastFail fail{};
@@ -84,6 +86,9 @@ void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector
 void tickCoreStatus(PlayerCore& p);
 
 float moveSpeedScale(const PlayerCore& p, const GameData& gd);
+
+// After a Swap: the wizard who stood at its target is where the caster was.
+void applySwap(std::vector<vec2>& others, const CastEvent& c);
 
 // Direction of each projectile in a cast; the client uses this to predict its own.
 struct Shot { vec2 pos, vel; float radius, life, damageScale; ProjectileKind kind; };
