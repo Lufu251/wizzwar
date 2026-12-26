@@ -15,6 +15,7 @@ Ui::Ui(Settings& settings, Session& session, Training& training, RejoinFile& rej
       m_settings(settings), m_session(session), m_training(training), m_rejoin(rejoin), m_scene(scene), m_audio(audio) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
+    ImGui::GetCurrentContext()->ConfigNavWindowingKeyNext = ImGui::GetCurrentContext()->ConfigNavWindowingKeyPrev = 0; // there is only one window
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     auto load = [&](const char* file) -> ImFont* {
         std::string p = (assetDir / "fonts" / file).string();
@@ -90,6 +91,18 @@ void Ui::begin(SDL_Window* window, glm::vec2 size, float dt) {
     m_time += dt;
     m_fps = glm::mix(m_fps, 1 / io.DeltaTime, 0.05f);
     style();
+    // In menus the arrows, Tab and Enter work. Never in a fight, where these keys may be spells
+    io.ConfigFlags = m_menu ? io.ConfigFlags | ImGuiConfigFlags_NavEnableKeyboard : io.ConfigFlags & ~ImGuiConfigFlags_NavEnableKeyboard;
+    m_menu = false;
+    m_hoveredBefore = m_hovered;
+    // Servers that let us in, into the lobby or right into a match
+    using S = Session::State;
+    if (m_session.state == S::Offline) m_remembered = false;
+    if ((m_session.state == S::Lobby || m_session.state == S::Match) && !m_remembered && !m_training.active()) {
+        m_remembered = settingsChanged = true;
+        rememberServer(m_settings.servers, {m_session.serverName, m_session.place.host, m_session.place.port});
+    }
+    m_hovered = 0;
     ImGui::NewFrame();
     if (window && io.WantTextInput != m_textInput) {
         m_textInput = io.WantTextInput;
@@ -145,7 +158,7 @@ void Ui::handle(const SDL_Event& e, SDL_Window* window) {
         io.AddKeyEvent(ImGuiMod_Ctrl, (e.key.mod & SDL_KMOD_CTRL) != 0);
         io.AddKeyEvent(ImGuiMod_Shift, (e.key.mod & SDL_KMOD_SHIFT) != 0);
         io.AddKeyEvent(ImGuiMod_Alt, (e.key.mod & SDL_KMOD_ALT) != 0);
-        if (ImGuiKey k = imguiKey(e.key.key); k != ImGuiKey_None) io.AddKeyEvent(k, e.type == SDL_EVENT_KEY_DOWN);
+        if (ImGuiKey k = imguiKey(e.key.key); k != ImGuiKey_None && !(k == ImGuiKey_Enter && e.key.mod & SDL_KMOD_ALT)) io.AddKeyEvent(k, e.type == SDL_EVENT_KEY_DOWN); // Alt + Enter is for fullscreen
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST: io.AddFocusEvent(false); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: io.AddFocusEvent(true); break;
@@ -158,17 +171,45 @@ bool Ui::wantsKeyboard() const { return paused || m_session.state != Session::St
 
 // ---------------------------------------------------------------- widgets
 
+float Ui::feel() {
+    const ImGuiID id = ImGui::GetItemID();
+    const bool hover = ImGui::IsItemHovered();
+    if (hover) {
+        const ImVec2 moved = ImGui::GetIO().MouseDelta; // not for a menu that opens under a resting mouse
+        if (m_hoveredBefore != id && (moved.x != 0 || moved.y != 0)) m_audio.play(Sound::Click, 0.22f, 1.7f);
+        m_hovered = id;
+    }
+    float& shine = *ImGui::GetStateStorage()->GetFloatRef(id);
+    return shine += (float(hover) - shine) * std::min(1.f, ImGui::GetIO().DeltaTime * 18);
+}
+
+std::string Ui::fit(ImFont* f, float size, const std::string& s, float width) {
+    auto wide = [&](const std::string& t) { return f->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
+    if (wide(s) <= width) return s;
+    std::string t = s;
+    while (!t.empty() && wide(t + "...") > width) {
+        while (!t.empty() && (t.back() & 0xC0) == 0x80) t.pop_back(); // a whole letter, not half of an umlaut
+        if (!t.empty()) t.pop_back();
+    }
+    while (!t.empty() && t.back() == ' ') t.pop_back();
+    return t + "...";
+}
+
 bool Ui::button(const char* label, glm::vec2 size, bool primary) {
+    const float shine = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(label));
+    const ImVec4 rest = primary ? ImVec4(0.98f, 0.70f, 0.16f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button), lit = primary ? ImVec4(1.0f, 0.82f, 0.38f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered);
+    const ImVec4 now{glm::mix(rest.x, lit.x, shine), glm::mix(rest.y, lit.y, shine), glm::mix(rest.z, lit.z, shine), 1};
+    ImGui::PushStyleColor(ImGuiCol_Button, now);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, now);
     if (primary) {
-        ImGui::PushStyleColor(ImGuiCol_Button, {0.98f, 0.70f, 0.16f, 1});
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, {1.0f, 0.80f, 0.34f, 1});
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, {0.85f, 0.58f, 0.10f, 1});
         ImGui::PushStyleColor(ImGuiCol_Text, {0.16f, 0.09f, 0.02f, 1});
     }
     ImGui::PushFont(m_title, px(24));
     bool hit = ImGui::Button(label, {size.x > 0 ? px(size.x) : size.x, px(size.y)});
     ImGui::PopFont();
-    if (primary) ImGui::PopStyleColor(4);
+    ImGui::PopStyleColor(primary ? 4 : 2);
+    feel();
     if (hit) m_audio.play(Sound::Click);
     return hit;
 }
@@ -184,6 +225,9 @@ void Ui::title(const char* t, float size) {
 // h = 0: as high as its content. If that does not fit on the screen, everything in it gets smaller.
 bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
     m_panel = id;
+    auto& [seen, open] = m_panelSeen[id];
+    open = seen >= ImGui::GetFrameCount() - 1 ? open + ImGui::GetIO().DeltaTime : 0;
+    seen = ImGui::GetFrameCount();
     m_wantedScale = m_scale;
     float most = m_size.x * 0.98f / w;
     if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);
@@ -200,6 +244,14 @@ bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
 }
 void Ui::endPanel() {
     m_panelNeed[m_panel] = (ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y) / m_scale;
+    if (const float fade = m_panelSeen[m_panel].second / 0.12f; fade < 1) { // everything in it at once, also what is drawn by hand
+        auto dim = [&](auto&& self, ImGuiWindow* w) -> void {
+            for (ImDrawVert& v : w->DrawList->VtxBuffer) v.col = (v.col & ~IM_COL32_A_MASK) | (ImU32(float(v.col >> IM_COL32_A_SHIFT) * fade) << IM_COL32_A_SHIFT);
+            for (ImGuiWindow* c : w->DC.ChildWindows)
+                if (c->Active && !(c->Flags & ImGuiWindowFlags_Popup)) self(self, c);
+        };
+        dim(dim, ImGui::GetCurrentWindow());
+    }
     ImGui::End();
     ImGui::PopFont();
     if (m_scale == m_wantedScale) return;

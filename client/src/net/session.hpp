@@ -86,6 +86,7 @@ public:
     Place place;       // has a token while there is something to come back to
     double secondsLeft() const { return std::max(0.0, m_deadline - m_now); } // while Lost
     bool wrongPassword = false; // that is why we are offline
+    bool wantsPassword = false; // the same, or none was given
     u8 slot = 0;
     std::string serverName;
     RosterMsg roster;

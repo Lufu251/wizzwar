@@ -5,7 +5,9 @@
 #include "json_util.hpp"
 #include "maplook.hpp"
 #include "pacer.hpp"
+#include "recent.hpp"
 #include "spectator.hpp"
+#include "trail.hpp"
 #include "voices.hpp"
 #include <chrono>
 
@@ -430,4 +432,46 @@ TEST(music_goes_through_all_moods_without_clicks_or_overload) {
     run(Tune::Silent, 0, 5);
     CHECK(run(Tune::Silent, 0, 1) < 1e-4);
     CHECK(loudest < 1.5f && step < 0.4f);
+}
+
+TEST(menus_go_back_one_step_at_a_time) {
+    Trail t;
+    CHECK(t.now() == Screen::Main && !t.back());
+    t.open(Screen::Training);
+    t.open(Screen::Magicks);
+    t.open(Screen::Spellbook);
+    CHECK(t.now() == Screen::Spellbook);
+    CHECK(t.back() && t.now() == Screen::Magicks);
+    CHECK(t.back() && t.now() == Screen::Training);
+    CHECK(t.back() && t.now() == Screen::Main && !t.back());
+}
+TEST(menus_never_go_in_circles) {
+    Trail t;
+    t.open(Screen::Training);
+    t.open(Screen::Magicks);
+    t.open(Screen::Spellbook);
+    t.open(Screen::Magicks); // is open already
+    CHECK(t.now() == Screen::Magicks);
+    CHECK(t.back() && t.now() == Screen::Training);
+    t.open(Screen::Settings);
+    t.open(Screen::Main);
+    CHECK(t.now() == Screen::Main && !t.back());
+    t.open(Screen::Settings);
+    t.home();
+    CHECK(t.now() == Screen::Main && !t.back());
+}
+TEST(recent_servers_the_newest_is_first) {
+    std::vector<RecentServer> list;
+    for (int i = 0; i < 7; ++i) rememberServer(list, {"Server " + std::to_string(i), "host" + std::to_string(i), 27500});
+    CHECK(list.size() == kRecentServers && list[0].address == "host6" && list.back().address == "host2");
+    rememberServer(list, {"New name", "host3", 27500}); // known already: comes to the front with its new name
+    CHECK(list.size() == kRecentServers && list[0].name == "New name" && list[1].address == "host6");
+    CHECK(std::count_if(list.begin(), list.end(), [](const RecentServer& r) { return r.address == "host3"; }) == 1);
+    rememberServer(list, {"Another port", "host3", 27501}); // another server on the same computer
+    CHECK(list[0].port == 27501 && list[1].port == 27500);
+    const auto before = list;
+    rememberServer(list, {"", "", 27500});
+    rememberServer(list, {"x", "host", 0});
+    rememberServer(list, {"x", "host", 70000});
+    CHECK(list == before);
 }

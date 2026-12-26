@@ -1,5 +1,6 @@
 #pragma once
 #include "gfx/renderer.hpp"
+#include "recent.hpp"
 #include "types.hpp"
 #include <filesystem>
 #include <string>
@@ -26,6 +27,7 @@ Bindings defaultBindings();
 struct Settings {
     std::string name = "Wizard", address = "127.0.0.1";
     int port = 27500;
+    std::vector<RecentServer> servers; // where the player has been
     GraphicsOptions gfx;
     bool fullscreen = false;
     int fpsLimit = 0; // 0 = none

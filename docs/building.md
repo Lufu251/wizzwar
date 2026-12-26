@@ -54,7 +54,7 @@ For most things **Training** in the main menu is enough. It starts the same serv
 
 ## Test a bad connection
 
-Tick "Simulate a bad connection" when joining, or start with `--sim-latency 100 --sim-loss 2`. This delays, shuffles and drops the real UDP packets below the network library. F3 shows ping, loss and how far the prediction had to be corrected. To see what happens when the connection breaks, end the game with `kill -9` or the task manager and start it again. Use two computers for that: games on the same one share the file that remembers the match (`rejoin.json`, next to the settings).
+Tick "Simulate a bad connection" under "For testing" when joining, or start with `--sim-latency 100 --sim-loss 2`. This delays, shuffles and drops the real UDP packets below the network library. F3 shows ping, loss and how far the prediction had to be corrected. To see what happens when the connection breaks, end the game with `kill -9` or the task manager and start it again. Use two computers for that: games on the same one share the file that remembers the match (`rejoin.json`, next to the settings).
 
 ## How it fits together
 

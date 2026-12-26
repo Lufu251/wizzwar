@@ -110,6 +110,11 @@ void Settings::load(const std::filesystem::path& file) {
                 if (x.is_string()) known |= magickBit(magickFromKey(x.get<std::string>()));
             if (known) magicks = known;
         }
+        if (const json m = j.value("servers", json()); m.is_array())
+            for (auto it = m.rbegin(); it != m.rend(); ++it) // the newest is remembered last
+                if (it->is_object()) try {
+                    rememberServer(servers, {it->value("name", "").substr(0, 64), it->value("address", "").substr(0, 255), wholeNumber(it->at("port"))});
+                } catch (const std::exception&) {}
         if (j.contains("keys"))
             for (int i = 0; i < kActionCount; ++i)
                 if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2)
@@ -141,6 +146,8 @@ void Settings::save(const std::filesystem::path& file) const {
     j["magicks"] = json::array();
     for (int i = 0; i < kMagickCount; ++i)
         if (hasMagick(magicks, Magick(i))) j["magicks"].push_back(magickKey(Magick(i)));
+    j["servers"] = json::array();
+    for (const RecentServer& r : servers) j["servers"].push_back({{"name", r.name}, {"address", r.address}, {"port", r.port}});
     for (int i = 0; i < kActionCount; ++i) j["keys"][kActionKeys[i]] = {keys[size_t(i)].mouse, keys[size_t(i)].code};
     std::ofstream f(file);
     f << j.dump(2) << "\n";

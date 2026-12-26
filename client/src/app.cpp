@@ -227,7 +227,7 @@ int runApp(const AppOptions& opt) {
 
             if (ui.rebinding >= 0) { // the next key or button becomes the binding
                 Binding b;
-                if (e.type == SDL_EVENT_KEY_DOWN) b = {false, int(e.key.scancode)};
+                if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) b = {false, int(e.key.scancode)};
                 else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) b = {true, int(e.button.button)};
                 if (b.code) {
                     if (b != Binding{false, SDL_SCANCODE_ESCAPE}) settings.keys[size_t(ui.rebinding)] = b;
@@ -257,9 +257,9 @@ int runApp(const AppOptions& opt) {
                     ui.graphicsChanged = ui.settingsChanged = true;
                 }
                 if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
-                    if (ui.screen != Screen::Main) ui.screen = Screen::Main;
-                    else if (session.state == Session::State::Match) {
-                        ui.paused = !ui.paused;
+                    if (!ui.back() && session.state == Session::State::Match) {
+                        if (ui.paused) ui.resume();
+                        else ui.paused = true;
                         input.releaseAll();
                     }
                 }
@@ -293,7 +293,7 @@ int runApp(const AppOptions& opt) {
             scene.gd = session.gd.get();
             scene.setArena(session.arena.get());
             ui.onMatchStart();
-            ui.screen = Screen::Main;
+            ui.trail.home();
             input.releaseAll();
             acc = 0;
         } else if (gallery && gallery->close) {
@@ -388,7 +388,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.screen = a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : Screen::Main; }
+                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : Screen::Main); }
                 else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
                     settings.magicks = 0;
                     while (l >> a) {

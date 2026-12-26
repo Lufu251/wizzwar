@@ -5,6 +5,8 @@
 
 namespace wz {
 
+static constexpr const char* kNoAnswer = "The server did not answer. Check the address and the port, and whether the server is running.";
+
 static constexpr double kInterpTicks = 6; // other wizards are drawn 100 ms in the past
 
 Session::Session() = default;
@@ -63,7 +65,7 @@ void Session::startConnection() {
                 enet_address_set_host_ip(&r.addr, "127.0.0.1");
                 r.addr.port = r.proxy->port();
             } else {
-                if (enet_address_set_host(&r.addr, host.c_str()) < 0) r.error = "Cannot find the server \"" + host + "\".";
+                if (enet_address_set_host(&r.addr, host.c_str()) < 0) r.error = "Cannot find the server \"" + host + "\". Check the address for typing errors.";
                 r.addr.port = port;
             }
         } catch (const std::exception& e) {
@@ -217,7 +219,7 @@ void Session::update(double now) {
             m_peer = nullptr;
             bool reserved = state == State::Match && place.token && matchInfo.mode != Mode::Sandbox;
             if (error.empty() && (state == State::Lost || reserved)) lose();
-            else fail(!error.empty() ? error : state == State::Connecting ? "The server did not answer." : "Lost the connection to the server.");
+            else fail(!error.empty() ? error : state == State::Connecting ? kNoAnswer : "Lost the connection to the server.");
         }
     }
     if (m_magicks != m_knownMagicks && (state == State::Lobby || state == State::Match)) {
@@ -225,7 +227,7 @@ void Session::update(double now) {
         m.magicks = m_knownMagicks = m_magicks;
         send(m, kChControl, true);
     }
-    if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail("The server did not answer.");
+    if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail(kNoAnswer);
     if (state == State::Match && place.token && matchInfo.mode != Mode::Sandbox && now - m_heardAt > kMaxSilence) lose();
     if (state == State::Lost && m_host && now - m_connectStart > (m_peer && m_peer->state == ENET_PEER_STATE_CONNECTED ? 8 : 3)) lose(); // try once more
 }
@@ -237,6 +239,9 @@ void Session::onPacket(const u8* data, size_t n) {
         if (auto m = decode<RejectMsg>(data, n)) { // the disconnect follows
             error = m->reason;
             wrongPassword = error == kWrongPassword;
+            wantsPassword = wrongPassword || error.starts_with("This server needs a password");
+            if (m->version < kProtocolVersion) error = "This server runs an older version of Wizzwar than you. Ask its host to update it."; // older servers say it with numbers
+            if (m->version > kProtocolVersion) error = "This server runs a newer version of Wizzwar than you. Update your game to play here.";
         }
         break;
     case Msg::Welcome:

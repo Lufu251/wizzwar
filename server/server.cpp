@@ -273,7 +273,7 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
     auto version = helloVersion(data, n);
     if (!version) return strike(c, 100, "invalid packets");
     if (*version != kProtocolVersion)
-        return reject(c, std::format("Version mismatch: this server uses protocol {}, your game uses {}. Both need the same build.", kProtocolVersion, *version));
+        return reject(c, *version < kProtocolVersion ? "Your game is older than this server. Get the newest version of Wizzwar to play here." : "This server is older than your game. Its host has to update it.");
     auto m = decode<HelloMsg>(data, n);
     if (!m) return strike(c, 100, "invalid packets");
     if (m->password != m_cfg.password) {

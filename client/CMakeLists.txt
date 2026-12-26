@@ -45,6 +45,7 @@ endif()
 if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set_target_properties(wizzwar PROPERTIES WIN32_EXECUTABLE ON)
 endif()
+set_source_files_properties(src/ui_menu.cpp PROPERTIES COMPILE_DEFINITIONS WZ_VERSION="${PROJECT_VERSION}")
 add_dependencies(wizzwar shaders game_files)
 
 add_custom_target(client_files ALL

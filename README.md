@@ -121,7 +121,7 @@ Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies th
 
 1. **Get the game** for Windows or Linux from the [releases page](../../releases) and unpack it, or [build it yourself](docs/building.md). You need a graphics card and driver with Vulkan 1.3.
 2. **One of you hosts:** start `wizzwar_server` and open UDP port 27500. [How to host](docs/hosting.md)
-3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address.
+3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address. Next time the server is in the list: one click and you are back.
 
 **New here?** Choose **Tutorial** in the main menu: eight short lessons, about five minutes. **To play alone**, choose **Training**. Neither needs a server.
 
@@ -142,20 +142,23 @@ Everything can be rebound under Settings > Controls.
 | C | clear all elements that are not cast yet |
 | Tab | scoreboard |
 | Mouse wheel | zoom |
-| Esc, F3, F11 | menu, network statistics, fullscreen |
+| Esc, F3, F11 | menu or one step back, network statistics, fullscreen |
+
+Menus also work with the arrow keys, Tab and Enter.
 
 <details>
 <summary><b>Graphics and comfort settings</b></summary>
 
-Under Settings > Graphics:
+Under Settings > Graphics and Settings > Game. The game explains each setting when the mouse is on it, and every page can go back to its defaults.
 
 | Setting | What it does |
 | --- | --- |
-| Quality | **High** has everything. **Medium** has softer edges, fewer particles and only two spell lights that cast shadows. **Low** also drops contact shading and the shadows of spell lights. All of them show every spell, danger zone and mark, so nobody has an advantage. |
+| Preset | **High** has everything. **Medium** has softer edges, fewer particles and only two spell lights that cast shadows. **Low** also drops contact shading and the shadows of spell lights. All of them show every spell, danger zone and mark, so nobody has an advantage. |
 | Brightness | for dark screens or bright rooms |
 | Glow | the shine around spells |
 | Flash intensity | turn it down if flashes bother you; at 0 lightning fades instead of flickering |
 | Camera shake | at 0 the camera stays calm |
+| Interface size | menus, names and the display in a match, 60 to 160 % |
 | Camera follows cursor | how far the picture leans towards the cursor, 0 to 100 % |
 | Render resolution | the quickest way to more frames on a weak graphics card |
 

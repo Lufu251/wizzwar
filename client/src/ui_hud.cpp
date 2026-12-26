@@ -31,6 +31,7 @@ void Ui::onMatchStart() {
     m_lost.clear();
     spectator.reset();
     m_lastHealth = m_healthTrail = 0;
+    std::fill(std::begin(m_magickReady), std::end(m_magickReady), 10.f);
 }
 
 // The part of the queue that the next element goes to: while a cast waits for its turn, that is the spell after it.
@@ -147,8 +148,9 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
         k.killer = name(e.other);
         k.killerColor = nameColor(e.other);
         const RosterEntry *a = s.known(e.other), *b = s.known(e.actor);
-        if (a && b && isTeamMode(s.matchInfo.mode) && a->team == b->team) k.killer += " (team kill)";
+        if (a && b && isTeamMode(s.matchInfo.mode) && a->team == b->team) k.team = true;
     }
+    k.mine = e.actor == me ? -1 : e.other == me ? 1 : 0;
     m_kills.push_back(k);
     if (m_kills.size() > 6) m_kills.erase(m_kills.begin());
 }
@@ -395,21 +397,34 @@ void Ui::playerPanel(ImDrawList* d, const WorldView& v) {
         text(d, m_title, px(17), {c.x, c.y + r - px(5)}, IM_COL32_WHITE, bindingName(m_settings.keys[size_t(i)]), 0.5f);
     }
 
-    // Magicks, right
-    float cw = px(108), ch = px(84);
+    magickCards(d, gd, match);
+}
+
+// The magicks at the lower right: what to queue, and how long until the next one
+void Ui::magickCards(ImDrawList* d, const GameData& gd, Magick match) {
+    const PlayerCore& core = m_session.self;
+    const float cw = px(112), ch = px(84), y = m_size.y - px(22) - ch;
     int place = std::popcount(core.magicks);
+    if (place) text(d, m_body, px(15), {m_size.x - px(30), y - px(29)}, IM_COL32(200, 192, 225, 220), std::format("Magicks: queue, then {}", bindingName(m_settings.keys[size_t(Action::Magick)])), 1);
     for (int i = 0; i < kMagickCount; ++i) {
         if (!hasMagick(core.magicks, Magick(i))) continue;
-        float x = m_size.x - px(22) - float(place--) * (cw + px(8)), y = m_size.y - px(22) - ch;
-        float cd = core.magickCd[size_t(i)];
+        const float x = m_size.x - px(22) - float(place--) * (cw + px(8)) + px(8), cd = core.magickCd[size_t(i)];
+        float& ready = m_magickReady[i];
+        ready = cd > 0 ? -1 : ready < 0 ? 0 : ready + ImGui::GetIO().DeltaTime;
         d->AddRectFilled({x, y}, {x + cw, y + ch}, IM_COL32(24, 18, 44, 230), px(10));
         const ElementSet& e = gd.magickElements[size_t(i)];
         for (int j = 0; j < e.n; ++j) icon(d, e.e[size_t(j)], {x + cw / 2 + (float(j) - float(e.n - 1) / 2) * px(29), y + px(30)}, px(14), cd > 0 ? 0.35f : 1.f);
-        text(d, m_body, px(15), {x + cw / 2, y + px(56)}, cd > 0 ? IM_COL32(160, 150, 180, 255) : IM_COL32_WHITE, magickName(Magick(i)), 0.5f, false);
+        const std::string name = magickName(Magick(i));
+        const float room = cw - px(12), wide = m_body->CalcTextSizeA(px(16), FLT_MAX, 0, name.c_str()).x;
+        text(d, m_body, px(16) * std::min(1.f, room / wide), {x + cw / 2, y + px(55)}, cd > 0 ? IM_COL32(185, 176, 208, 255) : IM_COL32_WHITE, name, 0.5f, false);
         if (cd > 0) {
-            float f = glm::clamp(cd / std::max(gd.magickCooldown[size_t(i)], 0.1f), 0.f, 1.f);
-            d->AddRectFilled({x, y + ch * (1 - f)}, {x + cw, y + ch}, IM_COL32(10, 6, 20, 150), px(10));
-            text(d, m_title, px(30), {x + cw / 2, y + px(14)}, IM_COL32_WHITE, std::format("{:.0f}", std::ceil(cd)), 0.5f);
+            const float f = glm::clamp(cd / std::max(gd.magickCooldown[size_t(i)], 0.1f), 0.f, 1.f);
+            d->AddRectFilled({x, y + ch * (1 - f)}, {x + cw, y + ch}, IM_COL32(10, 6, 20, 120), px(10));
+            text(d, m_title, px(30), {x + cw / 2, y + px(13)}, IM_COL32_WHITE, std::format("{:.0f}", std::ceil(cd)), 0.5f);
+        } else if (ready < 0.6f) { // here again
+            const float k = 1 - ready / 0.6f, grow = px(10) * (1 - k);
+            d->AddRectFilled({x, y}, {x + cw, y + ch}, IM_COL32(255, 225, 130, int(120 * k * k)), px(10));
+            d->AddRect({x - grow, y - grow}, {x + cw + grow, y + ch + grow}, IM_COL32(255, 215, 100, int(230 * k)), px(10) + grow, px(3));
         }
         if (m_denyMagick == Magick(i) && m_deny > 0.05f) d->AddRect({x, y}, {x + cw, y + ch}, IM_COL32(255, 80, 70, int(255 * m_deny)), px(10), px(4));
         if (match == Magick(i) && cd <= 0) d->AddRect({x, y}, {x + cw, y + ch}, IM_COL32(255, 205, 80, 255), px(10), px(3));
@@ -486,34 +501,50 @@ void Ui::scoreboard(const WorldView& v) {
         if (a.score != b.score) return a.score > b.score;
         return a.kills != b.kills ? a.kills > b.kills : a.deaths < b.deaths;
     });
-    bool rounds = mode == Mode::LastWizardStanding;
-    if (ImGui::BeginTable("t", rounds ? 5 : 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Wizard", 0, 3);
-        if (rounds) ImGui::TableSetupColumn("Rounds", 0, 1);
-        ImGui::TableSetupColumn("Kills", 0, 1);
-        ImGui::TableSetupColumn("Deaths", 0, 1);
-        ImGui::TableSetupColumn("Ping", 0, 1);
-        ImGui::TableHeadersRow();
+    const bool rounds = mode == Mode::LastWizardStanding, teams = isTeamMode(mode);
+    auto number = [&](const std::string& t, ImVec4 color) { // in the next column, at its right side
+        ImGui::TableNextColumn();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t.c_str()).x - px(10)));
+        ImGui::TextColored(color, "%s", t.c_str());
+    };
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {px(10), px(4)});
+    if (ImGui::BeginTable("t", rounds ? 5 : 4, ImGuiTableFlags_PadOuterX)) {
+        ImGui::TableSetupColumn("Wizard", ImGuiTableColumnFlags_WidthStretch);
+        for (const char* c : {"Rounds", "Kills", "Deaths", "Ping"})
+            if (rounds || c[0] != 'R') ImGui::TableSetupColumn(c, ImGuiTableColumnFlags_WidthFixed, px(c[0] == 'P' ? 112.f : 88.f));
+        ImGui::PushFont(m_body, px(17));
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextColored(look::quiet, teams ? " " : "Wizard");
+        if (rounds) number("Rounds", look::quiet);
+        for (const char* c : {"Kills", "Deaths", "Ping"}) number(c, look::quiet);
+        ImGui::PopFont();
         int team = -1;
         for (const RosterEntry& p : list) {
-            if (isTeamMode(mode) && p.team != team) {
+            if (teams && p.team != team) {
                 team = p.team;
                 ImGui::TableNextRow();
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, team ? IM_COL32(225, 50, 45, 70) : IM_COL32(40, 90, 235, 80));
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(std::format("{} team: {}", team ? "Red" : "Blue", v.teamScore[team]).c_str());
+                ImGui::PushFont(m_title, px(23));
+                ImGui::TextColored(team ? look::red : look::blue, "%s team: %d", team ? "Red" : "Blue", v.teamScore[team]);
+                ImGui::PopFont();
             }
             ImGui::TableNextRow();
+            if (p.slot == m_session.slot) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, IM_COL32(255, 205, 80, 38));
             ImGui::TableNextColumn();
             ImGui::PushStyleColor(ImGuiCol_Text, nameColor(p.slot));
-            ImGui::TextUnformatted((p.lostFor ? std::format("{} lost the connection ({} s)", p.name, p.lostFor) : p.name + (p.slot == m_session.slot ? "  (you)" : "")).c_str());
+            ImGui::TextUnformatted(fit(m_body, px(20), p.name + (p.slot == m_session.slot ? "  (you)" : ""), ImGui::GetContentRegionAvail().x).c_str());
             ImGui::PopStyleColor();
-            if (rounds) { ImGui::TableNextColumn(); ImGui::Text("%d", p.score); }
-            ImGui::TableNextColumn(); ImGui::Text("%d", p.kills);
-            ImGui::TableNextColumn(); ImGui::Text("%d", p.deaths);
-            ImGui::TableNextColumn(); p.lostFor ? ImGui::TextUnformatted("-") : ImGui::Text("%d ms", p.ping);
+            if (rounds) number(std::to_string(p.score), look::bright);
+            number(std::to_string(p.kills), look::bright);
+            number(std::to_string(p.deaths), look::bright);
+            if (p.lostFor) number(std::format("lost, {} s", p.lostFor), look::warn);
+            else number(std::format("{} ms", p.ping), p.ping < 70 ? look::good : p.ping < 140 ? look::warn : look::bad);
         }
         ImGui::EndTable();
     }
+    ImGui::PopStyleVar();
     if (v.phase == Phase::MatchEnd && !m_session.awards.empty()) {
         ImGui::Spacing();
         ImGui::Separator();
@@ -526,11 +557,17 @@ void Ui::scoreboard(const WorldView& v) {
             ImGui::PopFont();
             ImGui::SameLine(px(270));
             ImGui::PushStyleColor(ImGuiCol_Text, nameColor(a.slot));
-            ImGui::TextUnformatted(p->name.c_str());
+            ImGui::TextUnformatted(fit(m_body, px(20), p->name, px(185)).c_str());
             ImGui::PopStyleColor();
             ImGui::SameLine();
             ImGui::TextUnformatted(awardText(a).c_str());
         }
+    }
+    if (v.phase == Phase::MatchEnd && v.timer > 0) {
+        ImGui::Spacing();
+        const std::string t = std::format("Back to the lobby in {:.0f}", std::ceil(v.timer));
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(t.c_str()).x) / 2);
+        note(t);
     }
     endPanel();
 }
@@ -803,6 +840,49 @@ void Ui::lesson(ImDrawList* d) {
     content(d);
 }
 
+// Who has defeated whom, at the upper right. One line each: name, symbol, name
+void Ui::killFeed(ImDrawList* d, float dt) {
+    constexpr float kStays = 6, kFades = 0.5f;
+    const float size = px(19), h = px(32), pad = px(12), sign = px(15), most = px(210);
+    float y = px(18);
+    auto wide = [&](const std::string& t) { return m_body->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
+    for (KillEntry& k : m_kills) {
+        k.age += dt;
+        const float a = glm::clamp((kStays - k.age) / kFades, 0.f, 1.f) * std::min(1.f, k.age / 0.1f);
+        auto col = [&](ImU32 c) { return (c & ~IM_COL32_A_MASK) | (ImU32(float(c >> IM_COL32_A_SHIFT) * a) << IM_COL32_A_SHIFT); };
+        const std::string left = fit(m_body, size, k.killer, most), right = k.news.empty() ? fit(m_body, size, k.victim, most) : k.news;
+        const float symbol = k.news.empty() ? 2 * sign + px(8) : 0, w = wide(left) + (left.empty() ? 0 : px(8)) + symbol + wide(right) + 2 * pad, x1 = m_size.x - px(22);
+        float x = x1 - w;
+        d->AddRectFilled({x, y}, {x1, y + h}, col(IM_COL32(18, 12, 34, 215)), px(9));
+        if (k.mine) d->AddRect({x, y}, {x1, y + h}, col(k.mine > 0 ? IM_COL32(255, 205, 80, 255) : IM_COL32(255, 95, 85, 255)), px(9), px(2));
+        x += pad;
+        const float line = y + (h - size) / 2 - px(1);
+        if (!left.empty()) {
+            d->AddText(m_body, size, {x, line}, col(k.killerColor), left.c_str());
+            x += wide(left) + px(8);
+        }
+        if (k.news.empty()) {
+            const glm::vec2 c{x + sign, y + h / 2};
+            const ImU32 light = col(k.team ? IM_COL32(255, 90, 80, 255) : IM_COL32(225, 220, 240, 255)), dark = col(IM_COL32(18, 12, 34, 255));
+            if (k.fell) { // a ledge and the way down
+                d->AddLine({c.x - px(12), c.y - px(5)}, {c.x - px(2), c.y - px(5)}, light, px(3));
+                d->AddLine({c.x + px(5), c.y - px(9)}, {c.x + px(5), c.y + px(3)}, light, px(3));
+                d->AddTriangleFilled({c.x - px(1), c.y + px(2)}, {c.x + px(5), c.y + px(10)}, {c.x + px(11), c.y + px(2)}, light);
+            } else { // a skull
+                d->AddCircleFilled({c.x, c.y - px(2)}, px(9), light, 24);
+                d->AddRectFilled({c.x - px(5), c.y + px(3)}, {c.x + px(5), c.y + px(10)}, light, px(2));
+                for (float s : {-1.f, 1.f}) d->AddCircleFilled({c.x + s * px(3.6f), c.y - px(1.5f)}, px(2.5f), dark, 12);
+                for (float s : {-1.f, 1.f}) d->AddLine({c.x + s * px(1.7f), c.y + px(6)}, {c.x + s * px(1.7f), c.y + px(10)}, dark, px(1.2f));
+            }
+            x += symbol;
+        }
+        d->AddText(m_body, size, {x, line}, col(k.news.empty() ? k.victimColor : IM_COL32(255, 215, 130, 255)), right.c_str());
+        if (k.team) text(d, m_body, px(15), {x1 - w - px(14), y + px(5)}, col(IM_COL32(255, 130, 120, 255)), "Team kill", 1);
+        y += h + px(5);
+    }
+    std::erase_if(m_kills, [](const KillEntry& k) { return k.age > kStays; });
+}
+
 void Ui::hud(const WorldView& v, const Input& in, float dt) {
     ImDrawList* d = ImGui::GetBackgroundDrawList();
     sideMasks(d);
@@ -847,30 +927,7 @@ void Ui::hud(const WorldView& v, const Input& in, float dt) {
     messages(d, v);
 
     connectionNews();
-    float y = px(20);
-    for (KillEntry& k : m_kills) {
-        k.age += dt;
-        float x = m_size.x - px(22);
-        if (!k.news.empty()) {
-            text(d, m_body, px(18), {x, y}, IM_COL32(255, 215, 130, 255), k.news, 1);
-            y += px(28);
-            continue;
-        }
-        if (k.killer.empty()) { // own spell, burning or the shrinking circle
-            text(d, m_body, px(17), {x, y + px(1)}, IM_COL32(200, 195, 220, 255), "fell", 1);
-            x -= m_body->CalcTextSizeA(px(17), FLT_MAX, 0, "fell").x + px(20);
-        }
-        text(d, m_body, px(19), {x, y}, k.victimColor, k.victim, 1);
-        x -= m_body->CalcTextSizeA(px(19), FLT_MAX, 0, k.victim.c_str()).x + px(20);
-        std::string mid = k.fell ? "pushed over the edge" : "defeated";
-        if (!k.killer.empty()) {
-            text(d, m_body, px(17), {x, y + px(1)}, IM_COL32(200, 195, 220, 255), mid, 1);
-            x -= m_body->CalcTextSizeA(px(17), FLT_MAX, 0, mid.c_str()).x + px(20);
-            text(d, m_body, px(19), {x, y}, k.killerColor, k.killer, 1);
-        }
-        y += px(28);
-    }
-    std::erase_if(m_kills, [](const KillEntry& k) { return k.age > 6; });
+    killFeed(d, dt);
 
     if (in.down(Action::Scoreboard) || (v.phase == Phase::MatchEnd && finale <= 0)) scoreboard(v);
     if (showDebug) debugOverlay(d);

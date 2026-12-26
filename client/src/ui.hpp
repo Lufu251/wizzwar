@@ -7,6 +7,7 @@
 #include "scene.hpp"
 #include "settings.hpp"
 #include "spectator.hpp"
+#include "trail.hpp"
 #include "tutorial.hpp"
 #include <imgui.h>
 
@@ -14,9 +15,12 @@ struct SDL_Window;
 
 namespace wz {
 
-enum class Screen { Main, Training, Connect, Settings, Spellbook, Magicks };
+namespace look { // the colours of the interface
+constexpr ImVec4 gold{1, 0.85f, 0.45f, 1}, bright{0.93f, 0.92f, 1, 1}, soft{0.75f, 0.75f, 0.85f, 1}, quiet{0.66f, 0.64f, 0.78f, 1};
+constexpr ImVec4 good{0.5f, 1, 0.55f, 1}, warn{1, 0.8f, 0.45f, 1}, bad{1, 0.5f, 0.45f, 1}, blue{0.5f, 0.68f, 1, 1}, red{1, 0.45f, 0.4f, 1};
+}
 
-struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; std::string news = {}; }; // news: only a message
+struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; std::string news = {}; bool team = false; int mine = 0; }; // news: only a message. mine: 1 we did it, -1 it was us
 
 class Ui {
 public:
@@ -32,6 +36,7 @@ public:
     void mapLoading(bool title);                   // instead of the scene, while its map is being made
     const Arena* nextMap();                        // that will probably be played next: null if unknown, or if the server has another version of it
     void pauseMenu();
+    void resume();                                 // closes the pause menu
     void lostConnection();                         // over the frozen match, while the session tries to come back
     void onEvent(const GameEvent& e, const Session& s);
     void onMatchStart();
@@ -45,7 +50,8 @@ public:
     bool wantsMouse() const;
     bool wantsKeyboard() const;
 
-    Screen screen = Screen::Main;
+    Trail trail;                                   // which screen is open
+    bool back();                                   // Esc and all buttons like "Back": one step. false: there is nothing to leave
     int mapDebug = 0; // 1 collision and water, 2 also spawns, camera and circle, 3 what can be seen from the cursor
     void mapOverlay();
     bool paused = false, showDebug = false;
@@ -64,7 +70,9 @@ private:
     void title(const char* text, float size);
     bool beginPanel(const char* id, float w, float h, float yCenter = 0.5f);
     void endPanel();
-    void note(const std::string& text, ImVec4 color = {0.75f, 0.75f, 0.85f, 1});
+    void note(const std::string& text, ImVec4 color = look::soft);
+    float feel();                                // for the item just made: a quiet tick when the mouse reaches it. Returns how much it shines, 0 to 1
+    std::string fit(ImFont* f, float size, const std::string& s, float width); // shortened with "..." if it is too long
     void text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, const std::string& s, float alignX = 0, bool outline = true);
     void icon(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1);
     void slot(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1); // icon on a dark tile
@@ -89,8 +97,11 @@ private:
     MagickSet taken();           // the chosen magicks for which there is a slot
     void chooseMagicks();
     bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
+    void join(std::string host, int port);
+    void recentServers();
     void magickRow(const char* label); // what is chosen, and the way to choose something else
     void lobby();
+    void lobbyRow(const RosterEntry& p, const std::string& state, ImVec4 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
     void runningMatch(); // the lobby, while others play
     void voting();
     void connecting();
@@ -103,6 +114,8 @@ private:
     void connectionNews();
     void scoreboard(const WorldView& v);
     void debugOverlay(ImDrawList* d);
+    void killFeed(ImDrawList* d, float dt);
+    void magickCards(ImDrawList* d, const GameData& gd, Magick match);
     void onElement(Element e, ElementSet& queue);
     void sideMasks(ImDrawList* d);
     void edges(ImDrawList* d, glm::vec3 color, float alpha, float width);
@@ -130,6 +143,9 @@ private:
     int m_lastMatch = 0;
     std::map<std::string, float> m_panelNeed; // height of what is in a panel, at scale 1
     std::string m_panel;                      // the open one
+    std::map<std::string, std::pair<int, float>> m_panelSeen; // the last frame it was open, and for how long: panels fade in
+    ImGuiID m_hovered = 0, m_hoveredBefore = 0; // the button under the mouse
+    bool m_menu = false, m_askLeave = false;    // a menu is open: the keyboard works in it. "Leave the match?" is open
     float m_wantedScale = 1;
     float m_scoreHeight = 0; // of the table of results, in the last frame
     float m_hurt = 0, m_lastHealth = 0, m_goTime = 10;
@@ -139,6 +155,7 @@ private:
     ElementSet m_cleared; // what the clear button threw away
     float m_clearAge = 10;
     float m_deny = 0, m_denyAge = 10;
+    float m_magickReady[kMagickCount]{}; // -1 while a magick cools down, then the seconds since it is ready
     float m_recoverFrom = 0; // length of the pause after the last cast
     Magick m_denyMagick = Magick::None;
     std::string m_denyText;
@@ -152,6 +169,9 @@ private:
     std::string m_lastBig;
     bool m_textInput = false, m_connectAttempted = false;
     int m_settingsTab = 0;
+    bool m_remembered = false; // this server is in the list of recent ones
+    bool m_askPassword = false;                   // the cursor goes to the password
+    std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
     std::string m_chosenMap; // for training
     std::unique_ptr<GameData> m_ownRules; // see rules()
     bool m_ownRulesRead = false;
