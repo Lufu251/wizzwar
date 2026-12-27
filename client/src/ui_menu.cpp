@@ -69,14 +69,14 @@ void Ui::mainMenu() {
     ImTextureData* hat = picture(m_pictureDir / "icon/256.png", px(170));
     const float beside = hat ? px(182) : 0, wide = beside + m_title->CalcTextSizeA(px(150), FLT_MAX, 0, "Wizzwar").x, left = (m_size.x - wide) / 2, top = m_size.y * 0.12f;
     if (hat) d->AddImage(hat->GetTexRef(), {left, top - px(8)}, {left + px(170), top + px(162)});
-    text(d, m_title, px(150), {left + beside, top}, IM_COL32(255, 212, 92, 255), "Wizzwar");
+    text(d, m_title, px(150), {left + beside, top}, look::gold, "Wizzwar");
     for (int i = 0; i < kBasicElementCount; ++i) slot(d, Element(i), {m_size.x / 2 + (float(i) - 3.5f) * px(66), m_size.y * 0.12f + px(190)}, px(26));
     if ((m_returnAge += ImGui::GetIO().DeltaTime) > 0.5f) {
         m_return = m_rejoin.find();
         m_returnAge = 0;
     }
     const float room = m_size.y * 0.12f + px(header), half = px(need) / 2;
-    if (beginPanel("##main", 440, 0, std::max(m_size.y * 0.66f, room + half) / m_size.y)) {
+    if (beginPanel("##main", 520, 0, std::max(m_size.y * 0.66f, room + half) / m_size.y)) {
         if (m_return) {
             bool go = false;
             if (m_return->place.password) {
@@ -115,20 +115,24 @@ void Ui::mainMenu() {
             }
             ImGui::Spacing();
         }
-        if (button("Play", {-1, 62}, !m_return && !(offerTutorial && !advice))) trail.open(Screen::Connect);
-        if (button("Tutorial", {-1, 52})) startTutorial();
-        if (button("Training", {-1, 52})) trail.open(Screen::Training);
-        if (button("Spellbook", {-1, 52})) trail.open(Screen::Spellbook);
-        if (button("Settings", {-1, 52})) trail.open(Screen::Settings);
-        if (button("Quit", {-1, 52})) quit = true;
-        if (!m_scene.missing.empty()) note(std::format("{} model file(s) are missing and shown as boxes. See ASSETS.md.", m_scene.missing.size()), {1, 0.75f, 0.4f, 1});
+        // What most players want is large, the rest stands two by two
+        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
+        if (button("Play", {-1, 74}, !m_return && !(offerTutorial && !advice))) trail.open(Screen::Connect);
+        if (button("Tutorial", {half, 56})) startTutorial();
+        ImGui::SameLine();
+        if (button("Training", {half, 56})) trail.open(Screen::Training);
+        if (button("Spellbook", {half, 56})) trail.open(Screen::Spellbook);
+        ImGui::SameLine();
+        if (button("Settings", {half, 56})) trail.open(Screen::Settings);
+        if (button("Quit", {-1, 46})) quit = true;
+        if (!m_scene.missing.empty()) note(std::format("{} model file(s) are missing and shown as boxes. See ASSETS.md.", m_scene.missing.size()), look::warn);
     }
     endPanel();
     if (m_scale != wanted) {
         m_scale = wanted;
         style();
     }
-    text(d, m_body, px(16), {m_size.x - px(20), m_size.y - px(36)}, IM_COL32(200, 192, 225, 200), "Version " WZ_VERSION, 1);
+    text(d, m_body, px(look::small), {m_size.x - px(20), m_size.y - px(38)}, look::soft, "Version " WZ_VERSION, 1);
 }
 
 void Ui::startTutorial() {
@@ -141,7 +145,7 @@ void Ui::startTutorial() {
 void Ui::tutorialMenu() {
     const bool end = tutorial.finished();
     if (beginPanel("##tutorial", end ? 560 : 440, 0)) {
-        title(end ? "You are ready!" : "Tutorial", 44);
+        title(end ? "You are ready!" : "Tutorial");
         auto leave = [&](Screen next) {
             tutorial.leave(m_training);
             m_training.stop();
@@ -150,7 +154,8 @@ void Ui::tutorialMenu() {
             trail.open(next);
         };
         if (end) {
-            note("That is all you need. The spellbook lists every mix, and the training lets you try them in peace.");
+            note("That is all you need. In the spellbook you can mix elements and see what comes out, and the training lets you try it in peace.");
+            keyNote("One more thing for a team: {ping} shows your friends a place, hold it for more. Hold {emote} to say hello, thanks or sorry.");
             ImGui::Spacing();
             if (button("Play with friends", {-1, 58}, true)) leave(Screen::Connect);
             if (button("Go on practising", {-1, 50})) leave(Screen::Training);
@@ -196,16 +201,18 @@ void Ui::recentServers() {
         const float h = px(46), w = ImGui::GetContentRegionAvail().x - h - px(8);
         if (ImGui::InvisibleButton("join", {w, h}, ImGuiButtonFlags_EnableNav)) go = &r;
         ImDrawList* d = ImGui::GetWindowDrawList();
-        d->AddRectFilled(corner, {corner.x + w, corner.y + h}, ImGui::GetColorU32(ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_Button), ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered), feel())), px(9));
+        const float shine = feel();
+        d->AddRectFilled(corner, {corner.x + w, corner.y + h}, look::mixed(look::raised, look::lit, shine), px(look::cornerSmall));
+        d->AddRect(corner, {corner.x + w, corner.y + h}, look::mixed(look::lineSoft, look::gold, shine), px(look::cornerSmall), px(1.4f));
         const std::string where = r.port == kDefaultPort ? r.address : std::format("{}:{}", r.address, r.port);
-        const std::string at = fit(m_body, px(16), where, w * 0.45f);
-        const float left = w - m_body->CalcTextSizeA(px(16), FLT_MAX, 0, at.c_str()).x - px(44);
-        text(d, m_title, px(22), {corner.x + px(14), corner.y + px(10)}, IM_COL32_WHITE, fit(m_title, px(22), r.name.empty() ? where : r.name, left), 0, false);
-        text(d, m_body, px(16), {corner.x + w - px(14), corner.y + px(14)}, IM_COL32(200, 194, 225, 255), at, 1, false);
+        const std::string at = fit(m_body, px(look::small), where, w * 0.45f);
+        const float left = w - wide(m_body, px(look::small), at) - px(44);
+        text(d, m_title, px(look::body), {corner.x + px(14), corner.y + px(11)}, look::white, fit(m_title, px(look::body), r.name.empty() ? where : r.name, left), 0, false);
+        text(d, m_body, px(look::small), {corner.x + w - px(14), corner.y + px(12)}, look::soft, at, 1, false);
         ImGui::SameLine(0, px(8));
         const ImVec2 x = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("forget", {h, h}, ImGuiButtonFlags_EnableNav)) forget = &r;
-        const ImU32 col = ImGui::GetColorU32(ImLerp(look::quiet, look::bad, feel()));
+        const ImU32 col = look::mixed(look::quiet, look::bad, feel());
         const ImVec2 mid{x.x + h / 2, x.y + h / 2};
         for (float side : {-1.f, 1.f}) d->AddLine({mid.x - px(7), mid.y - side * px(7)}, {mid.x + px(7), mid.y + side * px(7)}, col, px(3));
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forget this server");
@@ -222,13 +229,13 @@ void Ui::recentServers() {
 }
 
 void Ui::connectMenu() {
-    if (beginPanel("##connect", 620, 0)) {
-        title("Join a server", 44);
+    if (beginPanel("##connect", 680, 0)) {
+        title("Join a server");
         ImGui::Spacing();
         auto row = [&](const char* label) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(label);
-            ImGui::SameLine(px(210));
+            ImGui::SameLine(px(230));
             ImGui::SetNextItemWidth(-1);
         };
         row("Your name");
@@ -273,8 +280,8 @@ void Ui::connectMenu() {
 }
 
 void Ui::lostConnection() {
-    if (beginPanel("##lost", 460, 0)) {
-        title("Connection lost", 40);
+    if (beginPanel("##lost", 520, 0)) {
+        title("Connection lost");
         note("Trying to bring you back" + std::string(size_t(m_time * 3) % 4, '.'));
         note(std::format("Your place in the match is reserved for {:.0f} more seconds.", std::ceil(m_session.secondsLeft())));
         ImGui::Spacing();
@@ -290,7 +297,7 @@ void Ui::connecting() {
     if (m_session.state == Session::State::Lost) return lostConnection();
     if (beginPanel("##connecting", 460, 0)) {
         bool training = m_training.active();
-        title(tutorial.on() ? "Starting tutorial" : training ? "Starting training" : "Connecting", 40);
+        title(tutorial.on() ? "Starting tutorial" : training ? "Starting training" : "Connecting");
         note((training ? "One moment" : m_settings.address) + std::string(size_t(m_time * 3) % 4, '.'));
         if (button("Cancel", {-1, 52})) {
             m_training.stop();
@@ -302,15 +309,15 @@ void Ui::connecting() {
 
 // Which map to practise on. Also shown during training, to change it.
 void Ui::trainingMenu() {
-    if (beginPanel("##training", 1170, 0)) {
-        title("Training", 44);
+    if (beginPanel("##training", 1200, 0)) {
+        title("Training");
         note("Practise alone against dummies. This needs no server and no network.");
         ImGui::Spacing();
         const std::vector<std::string> maps = m_training.maps();
         if (std::find(maps.begin(), maps.end(), m_chosenMap) == maps.end()) m_chosenMap = maps.empty() ? "" : maps[0];
         constexpr int kColumns = 5;
         size_t rows = std::min<size_t>((maps.size() + kColumns - 1) / kColumns, 3); // more than that scroll
-        ImGui::BeginChild("maps", {0, px(float(std::max<size_t>(rows, 1)) * 198 + 4)}, ImGuiChildFlags_NavFlattened);
+        ImGui::BeginChild("maps", {0, px(float(std::max<size_t>(rows, 1)) * 208 + 4)}, ImGuiChildFlags_NavFlattened);
         for (size_t i = 0; i < maps.size(); ++i) {
             if (i % kColumns) ImGui::SameLine(0, px(10));
             ImGui::PushID(int(i));
@@ -344,7 +351,7 @@ void Ui::trainingPanel() {
     auto row = [&](const char* label) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
-        ImGui::SameLine(px(130));
+        ImGui::SameLine(px(140));
     };
     row("Dummies");
     ImGui::SetNextItemWidth(-1);
@@ -354,7 +361,7 @@ void Ui::trainingPanel() {
         const float w = (ImGui::GetContentRegionAvail().x - float(columns - 1) * ImGui::GetStyle().ItemSpacing.x) / float(columns) / m_scale;
         for (int i = 0; i < n; ++i) {
             if (i % columns) ImGui::SameLine();
-            else if (i) ImGui::SetCursorPosX(px(130));
+            else if (i) ImGui::SetCursorPosX(px(140));
             if (button(names[i], {w, 42}, now == i) && now != i) now = i, changed = true;
         }
         return now;
@@ -365,7 +372,7 @@ void Ui::trainingPanel() {
         row("Spell");
         static constexpr const char* spells[] = {"Beam", "Rock", "Spray", "Lightning", "Mixed"};
         o.spell = DummySpell(choice(spells, 5, 3, int(o.spell)));
-        ImGui::SetCursorPosX(px(130));
+        ImGui::SetCursorPosX(px(140));
         note("They cast when they see you and you are close enough.");
     }
     row("Cooldowns");
@@ -432,8 +439,8 @@ const Arena* Ui::nextMap() {
 
 void Ui::mapLoading(bool title) {
     ImDrawList* d = ImGui::GetBackgroundDrawList();
-    d->AddRectFilled({0, 0}, im(m_size), IM_COL32(14, 11, 28, 255));
-    if (title && m_scene.arena()) text(d, m_title, px(60), {m_size.x / 2, m_size.y * 0.45f}, IM_COL32(235, 230, 250, 255), m_scene.arena()->title, 0.5f);
+    d->AddRectFilled({0, 0}, im(m_size), look::ink);
+    if (title && m_scene.arena()) text(d, m_title, px(60), {m_size.x / 2, m_size.y * 0.45f}, look::bright, m_scene.arena()->title, 0.5f);
 }
 
 // How a map looks. Without a picture a small plan: walls light, low cover dark, water blue, spawns in the team colours.
@@ -442,14 +449,14 @@ void Ui::mapPreview(const std::string& id, glm::vec2 size) {
     glm::vec2 s{px(size.x), px(size.y)}, o{corner.x, corner.y};
     ImGui::Dummy(im(s));
     ImDrawList* d = ImGui::GetWindowDrawList();
-    d->AddRectFilled(im(o), im(o + s), IM_COL32(14, 11, 28, 255), px(8));
+    d->AddRectFilled(im(o), im(o + s), look::ink, px(8));
     const Arena* a = mapFile(id);
     if (ImTextureData* t = a ? mapPicture(id, s.x) : nullptr) { // fills the frame, cut at the sides that are too long
         float have = float(t->Width) / float(t->Height), want = s.x / s.y;
         glm::vec2 cut = have > want ? glm::vec2((1 - want / have) / 2, 0) : glm::vec2(0, (1 - have / want) / 2);
-        return d->AddImageRounded(t->GetTexRef(), im(o), im(o + s), im(cut), im(1.f - cut), IM_COL32_WHITE, px(8));
+        return d->AddImageRounded(t->GetTexRef(), im(o), im(o + s), im(cut), im(1.f - cut), look::white, px(8));
     }
-    if (!a) return text(d, m_body, px(18), o + s * 0.5f - glm::vec2(0, px(9)), IM_COL32(160, 155, 185, 255), "No preview", 0.5f);
+    if (!a) return text(d, m_body, px(look::small), o + s * 0.5f - glm::vec2(0, px(10)), look::quiet, "No preview", 0.5f);
     glm::vec2 mid = o + s * 0.5f;
     float k = std::min(s.x / a->half.x, s.y / a->half.y) * 0.47f;
     auto shape = [&](bool circle, const Obb& b, ImU32 c) {
@@ -467,25 +474,23 @@ void Ui::mapPreview(const std::string& id, glm::vec2 size) {
         if (!b.gap) shape(b.isCircle, b.box, b.low ? IM_COL32(112, 104, 140, 255) : IM_COL32(205, 198, 228, 255));
     for (vec2 p : a->points) d->AddCircle(im(mid + p * k), std::max(px(4), 3.5f * k), IM_COL32(255, 220, 120, 255), 20, px(2));
     for (int t = 0; t < 2; ++t)
-        for (const Spawn& p : a->teamSpawns[t]) d->AddCircleFilled(im(mid + p.pos * k), std::max(px(2.5f), 0.7f * k), t ? IM_COL32(255, 100, 90, 255) : IM_COL32(110, 155, 255, 255), 12);
+        for (const Spawn& p : a->teamSpawns[t]) d->AddCircleFilled(im(mid + p.pos * k), std::max(px(2.5f), 0.7f * k), look::team(t).text, 12);
 }
 
 // A picture with a name to click on. marked: filled and golden, mine: white frame
-static constexpr glm::vec2 kMapCard{212, 186};
+static constexpr glm::vec2 kMapCard{212, 196};
 bool Ui::mapCard(const std::string& id, const std::string& name, const std::string& info, bool marked, bool mine) {
     ImDrawList* c = ImGui::GetWindowDrawList();
     ImGui::BeginGroup();
-    ImVec2 corner = ImGui::GetCursorScreenPos();
-    glm::vec2 o{corner.x, corner.y}, s{px(kMapCard.x), px(kMapCard.y)};
-    bool clicked = ImGui::InvisibleButton("card", im(s), ImGuiButtonFlags_EnableNav);
-    if (clicked) m_audio.play(Sound::Click);
-    const float shine = feel();
-    c->AddRectFilled(im(o), im(o + s), marked ? IM_COL32(78, 60, 132, 255) : ImAlphaBlendColors(IM_COL32(36, 30, 62, 255), IM_COL32(70, 60, 112, int(255 * shine))), px(10));
-    ImGui::SetCursorScreenPos({corner.x + px(6), corner.y + px(6)});
-    mapPreview(id, {kMapCard.x - 12, 124});
-    c->AddRect(im(o + px(1)), im(o + s - px(1)), mine ? IM_COL32(255, 255, 255, 255) : marked ? IM_COL32(255, 205, 80, 255) : ImAlphaBlendColors(IM_COL32(80, 70, 120, 255), IM_COL32(150, 130, 215, int(255 * shine))), px(10), px(mine || marked ? 3.f : 1.f));
-    text(c, m_title, px(20), o + glm::vec2(px(10), px(133)), IM_COL32_WHITE, fit(m_title, px(20), name, s.x - px(20)), 0, false);
-    text(c, m_body, px(15), o + glm::vec2(px(10), px(159)), IM_COL32(190, 184, 215, 255), fit(m_body, px(15), info, s.x - px(20)), 0, false);
+    const ImVec2 corner = ImGui::GetCursorScreenPos();
+    const glm::vec2 o{corner.x, corner.y}, s{px(kMapCard.x), px(kMapCard.y)};
+    const bool clicked = card("card", kMapCard, marked, true, mine);
+    ImGui::SetCursorScreenPos({corner.x + px(7), corner.y + px(7)});
+    mapPreview(id, {kMapCard.x - 14, 124});
+    text(c, m_title, px(look::body), o + glm::vec2(px(11), px(137)), marked ? look::goldLit : look::white, fit(m_title, px(look::body), name, s.x - px(20)), 0, false);
+    text(c, m_body, px(look::small), o + glm::vec2(px(11), px(165)), look::soft, fit(m_body, px(look::small), info, s.x - px(20)), 0, false);
+    ImGui::SetCursorScreenPos(corner);
+    ImGui::Dummy(im(s));
     ImGui::EndGroup();
     return clicked;
 }
@@ -501,8 +506,8 @@ void Ui::voting() {
     auto dots = [&](ImDrawList* d, glm::vec2 at, auto&& votedForThis) { // from the right to the left
         for (const RosterEntry& p : r.players) {
             if (!votedForThis(p)) continue;
-            d->AddCircleFilled(im(at), px(7), toU32(glm::mix(playerColor(p.slot, p.team, r.mode), glm::vec3(1), 0.25f)), 16);
-            d->AddCircle(im(at), px(7), IM_COL32(12, 8, 24, 255), 16, px(1.5f));
+            d->AddCircleFilled(im(at), px(7), toU32(glm::mix(playerColor(p.slot, p.team, r.mode), glm::vec3(1), 0.28f)), 16);
+            d->AddCircle(im(at), px(7), look::ink, 16, px(1.5f));
             at.x -= px(17);
         }
     };
@@ -515,9 +520,9 @@ void Ui::voting() {
         ImGui::PushID(int(i));
         ImVec2 corner = ImGui::GetCursorScreenPos();
         const bool mine = m.id == myMap && bool(m.rematch) == myRematch, next = m.id == r.mapId && m.rematch == r.rematch;
-        const std::string info = m.rematch ? std::format("{}, {}", m.title, modeTitle(m.mode)) : std::format("{}, {} to {}", sizes[size_t(m.size)], std::max<int>(m.least, 2), m.most);
+        const std::string info = m.rematch ? std::string("Same map and mode") : std::format("{}, {} to {}", sizes[size_t(m.size)], std::max<int>(m.least, 2), m.most);
         if (mapCard(m.id, m.rematch ? "Rematch" : m.title, info, next, mine)) m_session.vote(mine ? "" : m.id, myMode, !mine && m.rematch);
-        dots(c, {corner.x + px(kMapCard.x - 16), corner.y + px(168)}, [&](const RosterEntry& p) { return p.mapVote == i; });
+        dots(c, {corner.x + px(kMapCard.x - 16), corner.y + px(178)}, [&](const RosterEntry& p) { return p.mapVote == i; });
         ImGui::PopID();
     }
     ImGui::EndChild();
@@ -527,38 +532,38 @@ void Ui::voting() {
         if (i > 1) ImGui::SameLine();
         ImVec2 corner = ImGui::GetCursorScreenPos();
         if (button(modeTitle(Mode(i)), {third, 46}, r.mode == Mode(i))) m_session.vote(myMap, myMode == i ? kNoVote : u8(i), myRematch);
-        if (myMode == i) d->AddRect(corner, {corner.x + px(third), corner.y + px(46)}, IM_COL32_WHITE, px(10), px(3));
+        if (myMode == i) d->AddRect(corner, {corner.x + px(third), corner.y + px(46)}, look::white, px(look::cornerSmall), px(3));
         dots(d, {corner.x + px(third - 14), corner.y + px(12)}, [&](const RosterEntry& p) { return p.modeVote == i; });
     }
 }
 
 // Somebody in the lobby: a tick or an empty circle, the name, and at the right how it stands with them
-void Ui::lobbyRow(const RosterEntry& p, const std::string& state, ImVec4 color, int ready) {
+void Ui::lobbyRow(const RosterEntry& p, const std::string& state, ImU32 color, int ready) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const ImVec2 o = ImGui::GetCursorScreenPos();
-    const float w = ImGui::GetContentRegionAvail().x - px(10), size = px(19), h = px(30), right = m_body->CalcTextSizeA(px(17), FLT_MAX, 0, state.c_str()).x;
-    if (p.slot == m_session.slot) d->AddRectFilled(o, {o.x + w, o.y + h}, IM_COL32(255, 255, 255, 18), px(7));
+    const float w = ImGui::GetContentRegionAvail().x - px(10), size = px(look::body), h = px(33), right = wide(m_body, px(look::small), state);
+    if (p.slot == m_session.slot) d->AddRectFilled(o, {o.x + w, o.y + h}, look::faded(look::gold, 0.14f), px(7));
     float x = o.x + px(8);
     if (ready >= 0) {
         const ImVec2 c{x + px(9), o.y + h / 2};
         if (ready) {
-            d->AddCircleFilled(c, px(9), ImGui::GetColorU32(look::good), 24);
+            d->AddCircleFilled(c, px(9), look::good, 24);
             const ImVec2 tick[] = {{c.x - px(4.5f), c.y}, {c.x - px(1), c.y + px(3.5f)}, {c.x + px(4.5f), c.y - px(3.5f)}};
-            d->AddPolyline(tick, 3, IM_COL32(20, 50, 25, 255), 0, px(2.5f));
-        } else d->AddCircle(c, px(8), ImGui::GetColorU32(look::quiet), 24, px(2));
+            d->AddPolyline(tick, 3, look::onGold, 0, px(2.5f));
+        } else d->AddCircle(c, px(8), look::quiet, 24, px(2));
         x += px(28);
     }
     const std::string name = p.name + (p.slot == m_session.slot ? " (you)" : "");
-    text(d, m_body, size, {x, o.y + px(4)}, toU32(glm::mix(playerColor(p.slot, p.team, m_session.roster.mode), glm::vec3(1), 0.25f)), fit(m_body, size, name, o.x + w - right - px(20) - x), 0, false);
-    text(d, m_body, px(17), {o.x + w - px(8), o.y + px(5)}, ImGui::GetColorU32(color), state, 1, false);
+    text(d, m_body, size, {x, o.y + px(4)}, toU32(glm::mix(playerColor(p.slot, p.team, m_session.roster.mode), glm::vec3(1), 0.28f)), fit(m_body, size, name, o.x + w - right - px(20) - x), 0, false);
+    text(d, m_body, px(look::small), {o.x + w - px(8), o.y + px(6)}, color, state, 1, false);
     ImGui::Dummy({w, h});
 }
 
 void Ui::runningMatch() {
     const RosterMsg& r = m_session.roster;
     const bool teams = isTeamMode(r.mode);
-    if (beginPanel("##running", 860, 0)) {
-        title(m_session.serverName.c_str(), 42);
+    if (beginPanel("##running", 900, 0)) {
+        title(m_session.serverName.c_str());
         note("A match is running. Join it now, or wait here for the next one.");
         ImGui::Spacing();
         mapPreview(r.mapId, {250, 165});
@@ -570,9 +575,9 @@ void Ui::runningMatch() {
         note(modeTitle(r.mode), look::bright);
         ImGui::PushFont(m_title, px(36));
         if (teams) {
-            ImGui::TextColored({0.5f, 0.68f, 1, 1}, "Blue %d", r.teamScore[0]);
+            ImGui::TextColored(vec(look::team(0).text), "%s %d", look::team(0).name, r.teamScore[0]);
             ImGui::SameLine(0, px(26));
-            ImGui::TextColored({1, 0.45f, 0.4f, 1}, "%d Red", r.teamScore[1]);
+            ImGui::TextColored(vec(look::team(1).text), "%d %s", r.teamScore[1], look::team(1).name);
         } else ImGui::Text("Round %d", r.round);
         ImGui::PopFont();
         if (teams && r.timeLeft > 0) note(std::format("{}:{:02} left", r.timeLeft / 60, r.timeLeft % 60));
@@ -615,13 +620,12 @@ void Ui::lobby() {
     if (r.inMatch && r.mode != Mode::Sandbox) return runningMatch();
     const RosterEntry* me = m_session.player(m_session.slot);
     bool vote = !r.candidates.empty();
-    if (beginPanel("##lobby", vote ? 960 : 860, 0)) {
-        const char* color = r.waitFor == 1 ? "red" : "blue";
+    if (beginPanel("##lobby", vote ? 1000 : 900, 0)) {
+        std::string color = look::team(r.waitFor == 1).name;
+        color[0] = char(std::tolower(color[0]));
         if (startsIn) {
-            ImGui::PushStyleColor(ImGuiCol_Text, {1, 0.84f, 0.36f, 1});
-            title(seconds > 0 ? std::format("The match starts in {}", seconds).c_str() : std::format("Waiting for the {} team", color).c_str(), 42);
-            ImGui::PopStyleColor();
-        } else title(m_session.serverName.c_str(), 42);
+            title(seconds > 0 ? std::format("The match starts in {}", seconds).c_str() : std::format("Waiting for the {} team", color).c_str());
+        } else title(m_session.serverName.c_str());
         bool alone = m_session.connected() < 2, teams = !alone && isTeamMode(r.mode);
         std::string mode = alone ? "Sandbox" : modeTitle(r.mode);
         if (vote) {
@@ -639,7 +643,7 @@ void Ui::lobby() {
                 const std::string t = std::format("{} of {} ready", ready, m_session.connected());
                 ImGui::SameLine();
                 ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - ImGui::CalcTextSize(t.c_str()).x);
-                ImGui::TextColored(ready * 2 > m_session.connected() ? look::good : look::soft, "%s", t.c_str());
+                ImGui::TextColored(vec(ready * 2 > m_session.connected() ? look::good : look::soft), "%s", t.c_str());
             }
         } else {
         ImGui::PushFont(m_title, px(32));
@@ -664,13 +668,16 @@ void Ui::lobby() {
             for (int t = 0; t < 2; ++t) {
                 ImGui::TableNextColumn();
                 if (teams) {
-                    ImGui::PushFont(m_title, px(28));
-                    ImGui::TextColored(t ? look::red : look::blue, t ? "Red team" : "Blue team");
+                    const ImVec2 o = ImGui::GetCursorScreenPos();
+                    teamSign(ImGui::GetWindowDrawList(), t, {o.x + px(14), o.y + px(16)}, px(13), look::team(t).text);
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(38));
+                    ImGui::PushFont(m_title, px(look::heading));
+                    ImGui::TextColored(vec(look::team(t).text), "%s team", look::team(t).name);
                     ImGui::PopFont();
                 }
                 int n = 0;
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(3)});
-                ImGui::BeginChild(t ? "red" : "blue", {0, px(teams && !vote ? 190 : teams ? 150 : 134)}, ImGuiChildFlags_NavFlattened);
+                ImGui::BeginChild(t ? "red" : "blue", {0, px(teams && !vote ? 200 : teams ? 158 : 146)}, ImGuiChildFlags_NavFlattened);
                 for (size_t i = 0; i < r.players.size(); ++i)
                     if (teams ? r.players[i].team == t : (i >= half) == (t == 1)) {
                         entry(r.players[i]);
@@ -681,7 +688,7 @@ void Ui::lobby() {
                 ImGui::PopStyleVar();
                 if (!teams) continue;
                 if (me && me->team != t) {
-                    if (button(t ? "Join red" : "Join blue", {-1, 46})) m_session.setTeam(t);
+                    if (button(std::format("Join the {} team", char(std::tolower(look::team(t).name[0])) + std::string(look::team(t).name + 1)).c_str(), {-1, 46})) m_session.setTeam(t);
                 } else ImGui::Dummy({1, px(46)});
                 ImGui::GetCurrentWindow()->DC.PrevLineTextBaseOffset = 0; // otherwise the button moves the heading of the next column
             }
@@ -734,7 +741,7 @@ void Ui::pauseMenu() {
     };
     if (m_askLeave) {
         if (beginPanel("##leave", 520, 0)) {
-            title("Leave the match?", 40);
+            title("Leave the match?");
             note("The others play on without you. You give up your place and what you have scored.");
             ImGui::Spacing();
             const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
@@ -744,8 +751,8 @@ void Ui::pauseMenu() {
         }
         return endPanel();
     }
-    if (beginPanel("##pause", training ? 620 : 440, 0)) {
-        title(training ? "Training" : "Menu", 44);
+    if (beginPanel("##pause", training ? 680 : 480, 0)) {
+        title(training ? "Training" : "Menu");
         if (training) {
             trainingPanel();
             ImGui::Spacing();
@@ -770,25 +777,19 @@ void Ui::pauseMenu() {
 }
 
 void Ui::settingsMenu() {
-    if (!beginPanel("##settings", 900, 1000)) return endPanel();
-    const std::optional<double> startsIn = m_session.state == Session::State::Lobby ? m_session.startsIn() : std::nullopt;
-    title(startsIn ? std::format("The match starts in {}", std::max(0, int(std::ceil(*startsIn)))).c_str() : "Settings", 44);
-    static constexpr const char* tabs[] = {"Game", "Graphics", "Sound", "Controls"};
-    float fourth = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4 / m_scale;
-    for (int i = 0; i < 4; ++i) {
-        if (i) ImGui::SameLine();
-        if (button(tabs[i], {fourth, 46}, m_settingsTab == i)) m_settingsTab = i, rebinding = -1;
-    }
-    ImGui::Spacing();
+    if (!beginPanel("##settings", 960, 1010)) return endPanel();
+    title(countdownTitle("Settings").c_str());
+    static constexpr const char* names[] = {"Game", "Graphics", "Sound", "Controls"};
+    if (tabs(names, 4, m_settingsTab)) rebinding = -1;
     const char* help = nullptr;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {px(14), px(7)});
-    ImGui::BeginChild("body", {0, -px(128)}, ImGuiChildFlags_NavFlattened);
+    ImGui::BeginChild("body", {0, -px(136)}, ImGuiChildFlags_NavFlattened);
     float rowTop = 0;
     auto row = [&](const char* label) {
         rowTop = ImGui::GetCursorScreenPos().y;
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
-        ImGui::SameLine(px(330));
+        ImGui::SameLine(px(350));
         ImGui::SetNextItemWidth(-px(6));
     };
     auto explain = [&](const char* t) { // for the row above, when the mouse or the keyboard is on it
@@ -797,8 +798,8 @@ void Ui::settingsMenu() {
     };
     auto heading = [&](const char* t) {
         if (ImGui::GetCursorPosY() > px(10)) ImGui::Dummy({1, px(4)});
-        ImGui::PushFont(m_title, px(22));
-        ImGui::TextColored(look::gold, "%s", t);
+        ImGui::PushFont(m_title, px(look::strong));
+        ImGui::TextColored(vec(look::gold), "%s", t);
         ImGui::PopFont();
     };
     bool gfx = false;
@@ -849,6 +850,22 @@ void Ui::settingsMenu() {
             s.uiScale = ui;
             settingsChanged = true;
         }
+        combo("Team colours", s.teamColours, {{look::teamColours[0].name, 0}, {look::teamColours[1].name, 1}, {look::teamColours[2].name, 2}}, "Blue and orange helps with red-green colour blindness, purple and yellow differ the most in brightness. A moon and a sun always stand for the teams as well.");
+        { // how they look
+            const float h = px(40), w = (ImGui::GetContentRegionAvail().x - px(356)) / 2;
+            const ImVec2 o{ImGui::GetCursorScreenPos().x + px(350), ImGui::GetCursorScreenPos().y};
+            ImDrawList* d = ImGui::GetWindowDrawList();
+            for (int t = 0; t < 2; ++t) {
+                const Box b{o.x + float(t) * (w + px(6)), o.y, o.x + float(t) * (w + px(6)) + w, o.y + h};
+                plate(d, b, look::team(t).fill, look::team(t).text, look::cornerSmall);
+                teamSign(d, t, {b.x0 + px(26), o.y + h / 2}, px(12), look::white);
+                text(d, m_title, px(look::body), {b.middle().x, o.y + px(9)}, look::white, std::string(look::team(t).name) + " team", 0.5f, false);
+            }
+            ImGui::Dummy({1, h});
+        }
+        settingsChanged |= check("Element keys on screen", s.showKeys, "The eight elements with their keys, at the lower left of a fight. Turn it off once you know them by heart.");
+        settingsChanged |= check("Pings of your team", s.showPings, "Places that others point out for you. Your own ones are always shown.");
+        settingsChanged |= check("Emotes of others", s.showEmotes, "Hello, thanks, sorry and so on, next to the wizard who says it.");
         settingsChanged |= percent("Camera follows cursor", s.cameraShift, 0, 1, "How far the picture moves towards your cursor. At 0 your wizard always stays in the middle.");
         settingsChanged |= percent("Camera shake", s.cameraShake, 0, 1, "How much big hits shake the picture. 0 turns it off.");
         settingsChanged |= percent("Flash intensity", s.flash, 0, 1, "How bright short flashes are, for example from lightning. Lower it if they bother your eyes.");
@@ -887,7 +904,7 @@ void Ui::settingsMenu() {
             for (int k = 0; k < kActionCount; ++k)
                 if (k != int(a) && s.keys[size_t(k)] == s.keys[i] && s.keys[i].code) other = actionName(Action(k));
             ImGui::PushID(int(a));
-            if (other) ImGui::PushStyleColor(ImGuiCol_Text, look::bad);
+            if (other) ImGui::PushStyleColor(ImGuiCol_Text, vec(look::bad));
             const std::string l = rebinding == int(a) ? "Press a key..." : bindingName(s.keys[i]) + (other && width < 0 ? std::format("  (also: {})", other) : "");
             if (ImGui::Button((l + "###key").c_str(), {width, 0})) rebinding = int(a), m_audio.play(Sound::Click);
             if (other) ImGui::PopStyleColor();
@@ -923,22 +940,25 @@ void Ui::settingsMenu() {
         heading("Other");
         line(Action::Move, "Your wizard walks towards the cursor as long as you hold it.");
         line(Action::Scoreboard, "Shows everybody's kills and deaths while you hold it.");
+        line(Action::Ping, "Shows your team the place at the cursor. Hold it to choose: danger, help me, attack or defend.");
+        line(Action::Emote, "Hold it to choose something to say to everyone: hello, thanks, sorry and so on.");
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
-    if (gfx) {
+    if (gfx && m_settingsTab == 0) settingsChanged = true; // the team colours: nothing to load again
+    else if (gfx) {
         s.gfx.fine = s.preset() != Settings::Low;
         graphicsChanged = settingsChanged = true;
     }
     // What the option does, always at the same place
-    ImGui::BeginChild("help", {0, px(46)}, 0, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar);
-    ImGui::PushFont(m_body, px(17));
+    ImGui::BeginChild("help", {0, px(54)}, 0, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar);
+    ImGui::PushFont(m_body, px(look::small));
     if (help) note(help);
     ImGui::PopFont();
     ImGui::EndChild();
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
     if (button("Restore defaults", {half, 56})) { // only what is on this page
-        if (m_settingsTab == 0) s.uiScale = standard.uiScale, s.cameraShift = standard.cameraShift, s.cameraShake = standard.cameraShake, s.flash = standard.flash;
+        if (m_settingsTab == 0) s.uiScale = standard.uiScale, s.teamColours = standard.teamColours, s.showKeys = standard.showKeys, s.showPings = standard.showPings, s.showEmotes = standard.showEmotes, s.learned = 0, s.cameraShift = standard.cameraShift, s.cameraShake = standard.cameraShake, s.flash = standard.flash;
         if (m_settingsTab == 1) s.gfx = standard.gfx, s.fpsLimit = standard.fpsLimit, graphicsChanged = true; // the window stays as it is
         if (m_settingsTab == 2) {
             s.masterVolume = standard.masterVolume, s.musicVolume = standard.musicVolume, s.effectsVolume = standard.effectsVolume, s.uiVolume = standard.uiVolume;
@@ -949,223 +969,6 @@ void Ui::settingsMenu() {
     }
     ImGui::SameLine();
     if (button("Done", {half, 56}, true)) back();
-    endPanel();
-}
-
-// In the order of Magick. For the spellbook and for choosing
-static constexpr const char* kMagickText[] = {
-    "jump towards the cursor",
-    "run faster for a few seconds",
-    "burning rocks rain down at the cursor, on you too",
-    "freezes everyone around you",
-    "trade places with the wizard at the cursor",
-    "after a moment, lightning strikes the cursor. Worst for the Wet",
-    "a cold storm that chills, and freezes the Wet. You too",
-    "makes everyone in it Wet and puts out fire",
-    "pulls everyone to its middle, then bursts. You too",
-    "throws everyone far away and breaks all walls, even from behind cover",
-    "heals you and your friends inside. Nothing throws or freezes you there",
-    "ends all walls, mines, storms and effects around you, good and bad",
-};
-static_assert(std::size(kMagickText) == size_t(kMagickCount));
-
-const GameData* Ui::rules() {
-    if (m_session.state != Session::State::Offline && m_session.rules) return m_session.rules.get();
-    if (!m_ownRulesRead) {
-        m_ownRulesRead = true;
-        try {
-            m_ownRules = std::make_unique<GameData>(parseGameData(loadBalanceText(m_mapDir.parent_path() / "balance")));
-        } catch (const std::exception& e) {
-            logInfo("the rules cannot be shown: {}", e.what());
-        }
-    }
-    return m_ownRules.get();
-}
-MagickSet Ui::taken() {
-    const GameData* gd = rules();
-    return gd ? gd->allowedMagicks(m_settings.magicks) : m_settings.magicks;
-}
-
-void Ui::magickRow(const char* label) {
-    const GameData* gd = rules();
-    if (!gd) return;
-    const float w = 170, top = ImGui::GetCursorPosY();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
-    // Its elements and its name, one magick after the other, in as many lines as it takes
-    const float x0 = std::max(px(130), ImGui::CalcTextSize(label).x + px(46)), x1 = ImGui::GetContentRegionMax().x - px(w + 14), line = px(32), r = px(12); // below the other rows of the training panel
-    const ImVec2 window = ImGui::GetWindowPos();
-    ImDrawList* d = ImGui::GetWindowDrawList();
-    float x = x0, y = top + px(5);
-    const MagickSet set = taken();
-    for (int i = 0; i < kMagickCount; ++i) {
-        if (!hasMagick(set, Magick(i))) continue;
-        const ElementSet& e = gd->magickElements[size_t(i)];
-        const float icons = float(e.n) * px(27), wide = icons + px(4) + m_body->CalcTextSizeA(px(19), FLT_MAX, 0, magickName(Magick(i))).x;
-        if (x > x0 && x + wide > x1) x = x0, y += line;
-        for (int k = 0; k < e.n; ++k) slot(d, e.e[size_t(k)], {window.x + x + r + float(k) * px(27), window.y - ImGui::GetScrollY() + y + px(14)}, r);
-        text(d, m_body, px(19), {window.x + x + icons + px(4), window.y - ImGui::GetScrollY() + y + px(3)}, ImGui::GetColorU32(look::gold), magickName(Magick(i)), 0, false);
-        x += wide + px(22);
-    }
-    if (!set) text(d, m_body, px(19), {window.x + x0, window.y - ImGui::GetScrollY() + y}, ImGui::GetColorU32(look::warn), "None", 0, false);
-    ImGui::SetCursorPosY(y + line);
-    const float end = ImGui::GetCursorPosY();
-    ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(w), top});
-    if (button("Change###magicks", {w, 42})) trail.open(Screen::Magicks);
-    ImGui::SetCursorPosY(std::max(end, ImGui::GetCursorPosY()));
-}
-
-constexpr glm::vec2 kMagickCard{272, 140};
-bool Ui::magickCard(Magick m, const GameData& gd, bool chosen, bool room) {
-    ImDrawList* d = ImGui::GetWindowDrawList();
-    const ImVec2 corner = ImGui::GetCursorScreenPos();
-    const glm::vec2 o{corner.x, corner.y}, s{px(kMagickCard.x), px(kMagickCard.y)};
-    const bool clicked = ImGui::InvisibleButton(magickName(m), im(s), ImGuiButtonFlags_EnableNav);
-    const float hover = chosen || room ? feel() : 0.f;
-    const float shine = chosen || room ? 1.f : 0.55f;
-    d->AddRectFilled(im(o), im(o + s), chosen ? IM_COL32(78, 60, 132, 255) : ImAlphaBlendColors(IM_COL32(36, 30, 62, 255), IM_COL32(70, 60, 112, int(255 * hover))), px(10));
-    d->AddRect(im(o + px(1)), im(o + s - px(1)), chosen ? IM_COL32(255, 205, 80, 255) : IM_COL32(80, 70, 120, 255), px(10), px(chosen ? 3.f : 1.f));
-    const ElementSet& e = gd.magickElements[size_t(m)];
-    for (int i = 0; i < e.n; ++i) slot(d, e.e[size_t(i)], o + glm::vec2(px(28 + 36 * float(i)), px(30)), px(16), shine);
-    text(d, m_body, px(16), o + glm::vec2(s.x - px(12), px(20)), IM_COL32(190, 184, 215, int(255 * shine)), std::format("{:.0f} s", gd.magickCooldown[size_t(m)]), 1, false);
-    text(d, m_title, px(24), o + glm::vec2(px(12), px(54)), chosen ? IM_COL32(255, 220, 120, 255) : IM_COL32(255, 255, 255, int(255 * shine)), magickName(m), 0, false);
-    std::string t = kMagickText[size_t(m)];
-    t[0] = char(std::toupper(t[0]));
-    d->AddText(m_body, px(16), im(o + glm::vec2(px(12), px(84))), IM_COL32(205, 200, 228, int(255 * shine)), t.c_str(), nullptr, s.x - px(24));
-    return clicked && (chosen || room);
-}
-
-// Before a fight: which magicks to take along
-void Ui::chooseMagicks() {
-    const GameData* gd = rules();
-    if (!gd) return void(back());
-    if (beginPanel("##magicks", 1190, 0)) {
-        const std::optional<double> startsIn = m_session.state == Session::State::Lobby ? m_session.startsIn() : std::nullopt;
-        title(startsIn ? std::format("The match starts in {}", std::max(0, int(std::ceil(*startsIn)))).c_str() : "Choose your magicks", 44);
-        MagickSet set = taken();
-        const int n = std::popcount(set), slots = gd->magickSlots;
-        note(std::format("{} of {} chosen. ", n, slots) + (n < slots ? "Click a magick to take it along." : "Click one of yours to make room for another.") + " In a fight you cast them with " + bindingName(m_settings.keys[size_t(Action::Magick)]) + ". The time is how long you wait until the next one.");
-        ImGui::Spacing();
-        for (int i = 0; i < kMagickCount; ++i) {
-            if (i % 4) ImGui::SameLine(0, px(12));
-            if (!magickCard(Magick(i), *gd, hasMagick(set, Magick(i)), n < slots)) continue;
-            m_audio.play(Sound::Click);
-            m_settings.magicks = MagickSet(set ^ magickBit(Magick(i)));
-            settingsChanged = true;
-        }
-        ImGui::Spacing();
-        if (m_session.state == Session::State::Match && m_session.matchInfo.mode != Mode::Sandbox) note("Counts from the next match on.");
-        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
-        if (button("Spellbook", {half, 56})) trail.open(Screen::Spellbook);
-        ImGui::SameLine();
-        if (button("Done", {half, 56}, true)) back();
-    }
-    endPanel();
-}
-
-void Ui::spellbook() {
-    if (!beginPanel("##book", 1180, 960)) return endPanel();
-    const std::optional<double> startsIn = m_session.state == Session::State::Lobby ? m_session.startsIn() : std::nullopt;
-    title(startsIn ? std::format("The match starts in {}", std::max(0, int(std::ceil(*startsIn)))).c_str() : "Spellbook", 44);
-    ImGui::BeginChild("body", {0, -px(72)}, ImGuiChildFlags_NavFlattened);
-    ImDrawList* d = ImGui::GetWindowDrawList();
-    auto heading = [&](const char* t) {
-        ImGui::Spacing();
-        ImGui::PushFont(m_title, px(28));
-        ImGui::TextColored({1, 0.82f, 0.36f, 1}, "%s", t);
-        ImGui::PopFont();
-    };
-    float base = 0; // where a line with symbols begins
-    auto words = [&](const char* t) { // next to symbols, at the height of their middle
-        ImGui::SetCursorPosY(base + px(4));
-        ImGui::TextUnformatted(t);
-    };
-    auto icons = [&](std::initializer_list<Element> l, const char* join = "") { // inline icons, then a cursor on the same line
-        float r = px(15);
-        base = ImGui::GetCursorPosY();
-        for (size_t i = 0; i < l.size(); ++i) {
-            ImGui::SetCursorPosY(base);
-            ImVec2 c = ImGui::GetCursorScreenPos();
-            slot(d, l.begin()[i], {c.x + r, c.y + r}, r);
-            ImGui::Dummy({r * 2, r * 2});
-            ImGui::SameLine(0, px(6));
-            if (*join && i + 1 < l.size()) {
-                words(join);
-                ImGui::SameLine(0, px(6));
-            }
-        }
-    };
-    auto key = [&](Action a) { return bindingName(m_settings.keys[size_t(a)]); };
-    using enum Element;
-
-    heading("Casting");
-    note(std::format("Queue up to three elements, then cast.\n{}: forward. Hold to charge projectiles or to keep beams and sprays going.\n{} + {}: burst around you.   {}: on yourself, with a small burst around you.   {}: magick.   {} (hold): walk.\n{}: clear all elements that are not cast yet.",
-                     key(Action::Cast), key(Action::AreaModifier), key(Action::Cast), key(Action::SelfCast), key(Action::Magick), key(Action::Move), key(Action::Clear)), look::bright);
-
-    heading("Elements");
-    if (ImGui::BeginTable("elements", 4)) {
-        for (int i = 0; i < kBasicElementCount; ++i) {
-            ImGui::TableNextColumn();
-            icons({Element(i)});
-            words(std::format("{}  {}", key(Action(i)), actionName(Action(i))).c_str());
-        }
-        ImGui::EndTable();
-    }
-    icons({Water, Fire}, "+"); words("="); ImGui::SameLine(); ImGui::SetCursorPosY(base); icons({Steam}); words("Steam"); ImGui::SameLine(px(480)); ImGui::SetCursorPosY(base);
-    icons({Water, Cold}, "+"); words("="); ImGui::SameLine(); ImGui::SetCursorPosY(base); icons({Ice}); words("Ice");
-    ImGui::SetCursorPosY(base + px(42));
-    note("These pairs cancel each other. Use that to fix a wrong key:");
-    for (auto [a, b] : {std::pair{Water, Lightning}, {Earth, Lightning}, {Life, Arcane}, {Cold, Fire}, {Shield, Shield}}) {
-        icons({a, b});
-        ImGui::Dummy({px(22), 1});
-        ImGui::SameLine();
-    }
-    ImGui::NewLine();
-
-    heading("Forward casts, strongest element first");
-    auto line = [&](std::initializer_list<Element> e, const char* t) {
-        icons(e);
-        ImGui::SameLine(px(190));
-        words(t);
-        ImGui::SetCursorPosY(base + px(38));
-    };
-    line({Shield}, "Barrier: only reflects beams, all else passes. With Earth or Ice a wall, otherwise a storm wall");
-    line({Earth, Ice}, "Projectile. Hold to charge: one heavy rock, or a spread of shards");
-    line({Arcane, Life}, "Beam. Arcane hurts, Life heals. Barriers reflect it, also back at you");
-    line({Lightning}, "Lightning that jumps between nearby wizards, friends included, never you. Longer pause after it");
-    line({Water, Fire, Cold, Steam}, "Spray. Short range cone, a bit longer with Water or Fire");
-    note("The other elements add their damage and effects. Repeating an element makes it stronger.\nOnly your newest shield stands: raising another one removes it. Mines do not count.");
-
-    heading("Mines: Shield with Arcane or Life, and a third element");
-    line({Shield, Arcane}, "Arcane: the hardest blast");
-    line({Shield, Life}, "Healing: waits for a hurt friend or you. Life mines never harm your side");
-    line({Shield, Arcane, Fire}, "Fire: leaves the ground burning");
-    line({Shield, Arcane, Water}, "Geyser: throws everyone far away and makes them Wet");
-    line({Shield, Arcane, Cold}, "Freezing: freezes at once, Wet or not");
-    line({Shield, Arcane, Lightning}, "Lightning: goes off from further away and strikes up to three others");
-    line({Shield, Arcane, Steam}, "Steam: a cloud that stays, makes Wet and scalds");
-
-    heading("Effects");
-    line({Water}, "Wet: Lightning hurts more. Dried by Fire");
-    line({Fire}, "Burning: damage over time. Put out by Water or Cold");
-    line({Cold}, "Chilled: slower. Cold on a Wet wizard freezes them: no walking, no casting, and Earth hurts more");
-    line({Shield}, "On yourself: absorbs damage, without a burst. With another element: resistance to that element");
-    line({Shield, Life}, "On yourself: a heal shield. Absorbs nothing, but heals for eight seconds");
-
-    heading("Magicks");
-    if (const GameData* gd = rules()) {
-        note(std::format("You can take {} of these into a fight. Choose them in the lobby, or before a training.", gd->magickSlots));
-        for (int i = 0; i < kMagickCount; ++i) {
-            const ElementSet& e = gd->magickElements[size_t(i)];
-            for (int k = 0; k < e.n; ++k) icons({e.e[size_t(k)]});
-            ImGui::SameLine(px(190));
-            words(std::format("{}: {}", magickName(Magick(i)), kMagickText[i]).c_str());
-            ImGui::SetCursorPosY(base + px(38));
-        }
-    }
-    ImGui::Dummy({1, 1});
-    ImGui::EndChild();
-    if (button("Close", {-1, 56}, true)) back();
     endPanel();
 }
 

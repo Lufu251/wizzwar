@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 1.4.0 LANGUAGES C CXX)
+project(Wizzwar VERSION 1.5.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -70,8 +70,9 @@ endif()
 
 if(WIZZWAR_TESTS)
     enable_testing()
-    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/stats.cpp tests/net.cpp tests/lobby.cpp tests/training.cpp tests/client.cpp
-        client/src/net/session.cpp client/src/net/training.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/spectator.cpp client/src/tutorial.cpp client/src/music.cpp client/src/conductor.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp)
+    add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/stats.cpp tests/net.cpp tests/lobby.cpp tests/training.cpp tests/client.cpp tests/ui.cpp
+        client/src/net/session.cpp client/src/net/training.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/spectator.cpp client/src/tutorial.cpp client/src/music.cpp client/src/conductor.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp
+        client/src/effects.cpp client/src/damage.cpp client/src/mixture.cpp)
     target_include_directories(wizzwar_tests PRIVATE client/src)
     target_compile_definitions(wizzwar_tests PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
     target_link_libraries(wizzwar_tests PRIVATE hosting)

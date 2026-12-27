@@ -73,6 +73,20 @@ A dummy is a wizard whose inputs come from a `Brain` (`shared/src/brain.cpp`) in
 
 The lessons are in `client/src/tutorial.cpp`: texts, dummies, and what counts as done. Only what the server confirms counts, except cancelling elements, which happens before anything is sent. The tutorial runs on the training server; the interface only draws it.
 
+### The interface
+
+Dear ImGui draws everything; there are no image files. The menus are ImGui windows, the display in a match is drawn by hand.
+
+| File in `client/src` | Content |
+| --- | --- |
+| `style.hpp` | the only place for colours, text sizes, spacing and the team colours. The tests check contrast and size |
+| `ui_widgets.cpp` | the shared parts: panels, cards, tabs, key signs, timer rings, symbols |
+| `hudlayout.hpp` | where everything in a match goes, for every screen and size. It draws nothing, so the tests can check that nothing overlaps |
+| `ui_hud.cpp`, `ui_match.cpp`, `ui_menu.cpp`, `ui_book.cpp` | the fight; messages, death, signals and results; menus; spellbook |
+| `effects.*`, `damage.*`, `mixture.*`, `news.hpp`, `wheel.hpp`, `keys.hpp` | what the interface says, without drawing: effects and their time, who hit you and with what, what a mix does, messages, the wheel for pings, keys |
+
+Each kind of message has a place of its own: the match in the banner at the top, things about you above the elements, everyone else in the upper right. Use `Lane` in `news.hpp` for new ones, then nothing replaces anything else.
+
 ### Libraries
 
 SDL3 (window, input), GLM, vk-bootstrap, VMA, ENet, cgltf, stb, miniaudio, Dear ImGui and nlohmann/json, plus two additions:
@@ -101,6 +115,7 @@ The icon is drawn in `icon/wizzwar.svg`, with a simpler drawing for the small si
 | preset `release` | fully optimised, for measuring |
 | `scripts/benchmark.sh NAME` | measures start, loading and drawing. `--compare A B` shows two results side by side |
 | `scripts/pictures.sh NAME` | takes the same pictures of all maps and the main spells every time. `--compare A B` counts the pixels that differ |
+| `scripts/ui_pictures.sh NAME [PART...]` | photographs every screen and busy fights, at 60, 100 and 160 %, with other keys and all team colours. `--side A B` puts two results next to each other |
 | `wizzwar_music OUT.wav SECONDS MOOD...` | writes the music into a file, to listen to it without playing: `calm`, `match0`, `match1`, `match2`, `won`, `lost` |
 | `wizzwar_stats FOLDER` | adds up the matches a server has recorded, see [hosting](hosting.md#match-statistics) |
 | `wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]` | fills a server with players who fight on their own. With `churn` they also leave, vanish and come back. With `lazy` they are often not ready, vote, mix the teams and join later |

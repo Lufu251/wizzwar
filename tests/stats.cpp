@@ -205,6 +205,9 @@ TEST(stats_add_up) {
         for (const PlayerRecord& p : m.record.players) {
             casts += p.casts, hits += p.hits, kills += p.kills, deaths += p.deaths, damage += p.damage;
             CHECK(p.kills == m.stats[p.slot].kills && p.deaths == m.stats[p.slot].deaths && p.longestLife <= p.seconds + 0.01f);
+            float bySpell = 0;
+            for (auto& [k, amount] : p.damageBy) bySpell += amount;
+            CHECK(std::abs(bySpell - p.damage) < 0.5f);
         }
         for (auto& s : m.stats) died += s.deaths;
         CHECK(casts == all.casts && casts > 100 && hits == all.hits && deaths == died);

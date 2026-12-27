@@ -92,6 +92,10 @@ public:
     RosterMsg roster;
     std::optional<double> startsIn() const { return m_startsAt < 0 ? std::nullopt : std::optional(std::max(0.0, m_startsAt - m_now)); } // seconds, while the lobby counts down
     std::vector<Award> awards;    // at the end of a match
+    std::vector<MatchLine> lines; // same: what everyone did
+    OwnTimes times() const { return m_snaps.empty() ? OwnTimes{} : m_snaps.back().times; } // of what is on our wizard
+    void signal(Signal kind, vec2 pos = {0, 0});  // to the others, or only to the team
+    std::vector<SignalMsg> takeSignals();         // from everyone, us included
     std::unique_ptr<GameData> rules; // the balance of this server, from the lobby on. For the interface
     std::unique_ptr<GameData> gd;    // of the match
     std::unique_ptr<Arena> arena; // set while in a match
@@ -152,6 +156,7 @@ private:
     std::deque<InputCmd> m_pending;
     std::deque<SnapshotMsg> m_snaps; // oldest first
     std::vector<GameEvent> m_events; // waiting for their tick
+    std::vector<SignalMsg> m_signals;
     struct Predicted { u32 castSeq, inputSeq; };
     std::vector<Predicted> m_predicted; // casts the server has not judged yet
     std::vector<u32> m_rejected;

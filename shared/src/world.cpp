@@ -143,6 +143,7 @@ void World::kill(u8 victim, u8 killer, u8 flags) {
     Actor& a = actors[victim];
     bool reflected = m_reflected;
     Cause cause = m_cause;
+    const bool own = killer == victim, outside = killer == kNoActor && !(flags & DeathFell);
     // A wizard who dies to their own spell (or the storm) still gives credit to whoever hurt them last.
     if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, reflected = a.lastHitReflected, cause = a.lastHitCause;
     a.health = 0;
@@ -159,7 +160,8 @@ void World::kill(u8 victim, u8 killer, u8 flags) {
     a.deadTime = 0;
     GameEvent& e = emit(EventType::Death, victim, a.core.pos);
     e.other = killer;
-    e.flags = u8(flags | (reflected ? DeathReflected : 0));
+    e.flags = u8(flags | (reflected ? DeathReflected : 0) | (m_burning ? DeathBurned : 0) | (own ? DeathOwn : 0) | (outside ? DeathOutside : 0));
+    if (e.other != kNoActor) e.value = packCause(cause), e.elems = cause.spell;
     deaths.push_back({victim, killer, reflected, (flags & DeathFell) != 0, cause});
 }
 
@@ -986,8 +988,9 @@ void World::stepActor(u8 id) {
         }
         m_reflected = a.burnReflected;
         m_cause = a.burnCause;
+        m_burning = true;
         damage(id, a.burnSource, amount);
-        m_reflected = false;
+        m_reflected = m_burning = false;
         m_cause = {};
     }
     if (a.core.alive && tick % 12 == id % 12) { // batch damage numbers to 5 per second

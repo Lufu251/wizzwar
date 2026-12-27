@@ -30,6 +30,32 @@ std::string spellGroup(const SpellKey& k) {
     }
 }
 
+u16 packCause(const Cause& c) { return c.id ? u16(0x8000 | int(c.way) << 8 | (int(c.magick) & 0xff)) : u16(0); }
+SpellName unpackCause(u16 v, const ElementSet& elems) {
+    if (!(v & 0x8000)) return {};
+    SpellName s{Way(v >> 8 & 3), Magick(v & 0xff), elems, true};
+    if (s.way == Way::Magick && int(s.magick) >= kMagickCount) return {};
+    if (s.way != Way::Magick) s.magick = Magick::None;
+    return s;
+}
+std::string spellTitle(const SpellName& s) {
+    if (!s.known) return "";
+    if (s.way == Way::Magick) return magickName(s.magick);
+    if (s.elems.empty()) return "";
+    if (s.elems.has(Element::Shield)) {
+        static constexpr const char* mines[kElementCount] = {"Geyser mine", "Healing mine", "", "Freezing mine", "Lightning mine", "Arcane mine", "", "Fire mine", "Steam mine", ""};
+        if (s.way == Way::Self) return "Shield on oneself";
+        static constexpr const char* n[] = {"Barrier", "Wall", "Storm wall"};
+        const StructureKind k = shieldStructure(s.elems);
+        return k == StructureKind::Mine ? mines[size_t(mineElement(s.elems))] : n[size_t(k)];
+    }
+    if (s.way == Way::Self) return "Burst"; // casting on oneself also strikes whoever is close
+    Cause c;
+    c.way = s.way;
+    c.spell = s.elems;
+    return spellGroup(SpellKey(c));
+}
+
 void MatchStats::join(u8 slot, u8 team) {
     if (slot >= kMaxPlayers) return;
     m_record[slot] = -1;
@@ -73,7 +99,7 @@ void MatchStats::damage(const Cause& c, const Blow& b, float amount) {
         if (p) p->friendDamage += amount;
     } else {
         s.damage += amount;
-        if (p) p->damage += amount;
+        if (p) p->damage += amount, p->damageBy[SpellKey(c)] += amount;
     }
     if (PlayerRecord* m = player(c.mirror); m && !b.friendsOfMirror) m->reflectedDamage += amount;
 }

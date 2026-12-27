@@ -1,0 +1,565 @@
+// The interface without a window: where things go, whether they can be read, what they say
+#include "test.hpp"
+#include "damage.hpp"
+#include "effects.hpp"
+#include "hudlayout.hpp"
+#include "keys.hpp"
+#include "match.hpp"
+#include "mixture.hpp"
+#include "news.hpp"
+#include "wheel.hpp"
+#include <map>
+#include <random>
+using namespace wz;
+using enum Element;
+
+// ---------------------------------------------------------------- layout
+
+struct Screen { float w, h; };
+static constexpr Screen kScreens[] = {{1920, 1080}, {1280, 720}, {2560, 1440}, {3840, 2160}, {1920, 1200}, {2560, 1080}, {3440, 1440}, {1280, 1024}, {1024, 768}, {800, 500}, {800, 1200}};
+static constexpr float kSizes[] = {0.6f, 0.8f, 1, 1.3f, 1.6f};
+
+template <class F> static void everyLayout(F&& f) {
+    for (Screen s : kScreens)
+        for (float size : kSizes)
+            for (int magicks : {0, 3, 5, kMagickCount})
+                for (int below = 0; below < 5; ++below)
+                    for (bool keys : {true, false}) {
+                        const float scale = std::max(std::min(s.h / 1080, s.w / 1500) * size, 0.4f); // as in Ui::begin
+                        HudWants w{magicks, keys, below < 4 ? below : 0, below == 4};
+                        f(HudLayout({s.w, s.h}, scale, w), s, w, size);
+                    }
+}
+
+TEST(hud_nothing_overlaps_or_leaves_the_screen) {
+    int bad = 0;
+    everyLayout([&](const HudLayout& l, Screen s, const HudWants& w, float size) {
+        std::vector<Box> all = l.zones();
+        all.push_back(l.news);
+        all.push_back(l.banner);
+        for (const Box& b : all) bad += b.x0 < -0.5f || b.y0 < -0.5f || b.x1 > s.w + 0.5f || b.y1 > s.h + 0.5f;
+        for (size_t i = 0; i < all.size(); ++i)
+            for (size_t k = i + 1; k < all.size(); ++k)
+                if (all[i].overlaps(all[k]) && w.magicks <= 5) { // more than that is a rule nobody has made yet
+                    if (++bad < 6) std::printf("    %gx%g at %g: %zu (%g %g %g %g) and %zu (%g %g %g %g)\n", double(s.w), double(s.h), double(size), i, double(all[i].x0), double(all[i].y0), double(all[i].x1), double(all[i].y1), k, double(all[k].x0), double(all[k].y0), double(all[k].x1), double(all[k].y1));
+                }
+        if (l.death.overlaps(l.magicks) || l.lesson.empty()) std::printf("    %gx%g at %g, %d magicks: death or lesson\n", double(s.w), double(s.h), double(size), w.magicks);
+        bad += l.death.overlaps(l.magicks) || l.lesson.overlaps(l.score) || l.lesson.overlaps(l.second) || l.lesson.overlaps(l.keys) || l.lesson.overlaps(l.feed);
+    });
+    CHECK(bad == 0);
+}
+TEST(hud_leaves_the_fight_free) {
+    // Around the wizard, who is near the middle, there is never anything that stays
+    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
+        if (w.magicks > 5) return;
+        const glm::vec2 c = l.frame.middle();
+        const Box fight{c.x - l.frame.width() * 0.25f, c.y - l.frame.height() * 0.11f, c.x + l.frame.width() * 0.25f, c.y + l.frame.height() * 0.14f};
+        for (const Box& b : l.zones()) CHECK(!b.overlaps(fight));
+    });
+}
+TEST(hud_has_room_for_the_effects_that_occur) {
+    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
+        if (w.magicks > 3) return;
+        const auto harm = l.cells(l.harm, 2, true), help = l.cells(l.help, 4, false);
+        CHECK(harm.at.size() == 2);
+        CHECK(help.at.size() >= (l.scale * 1920 / l.frame.width() > 1.31f ? 3u : 4u));
+        if (!l.compact) CHECK(harm.names && l.cells(l.help, 2, false).names);
+        for (const auto& c : {harm, help})
+            for (size_t i = 0; i < c.at.size(); ++i) {
+                for (size_t k = i + 1; k < c.at.size(); ++k) CHECK(!c.at[i].overlaps(c.at[k]));
+                for (const Box& z : {l.queue, l.health, l.magicks, l.keys, l.hint}) CHECK(!c.at[i].overlaps(z));
+            }
+    });
+}
+TEST(hud_arrows_never_lie_on_other_things) {
+    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
+        if (w.magicks > 5) return;
+        const float r = 22 * l.scale;
+        for (int i = 0; i < 72; ++i) {
+            const float a = 2 * kPi * float(i) / 72;
+            const glm::vec2 dir{std::cos(a), std::sin(a)}, p = l.atEdge(dir * 3.f, r);
+            CHECK(l.frame.holds(p));
+            for (const Box& b : l.zones()) CHECK(!b.holds(p));
+            CHECK(glm::dot(glm::normalize(p - l.frame.middle()), dir) > 0.999f); // still points the right way
+        }
+    });
+}
+TEST(hud_text_is_never_small_and_keeps_growing_with_the_setting) {
+    CHECK(look::small >= 20);
+    float before = 0;
+    for (float size : kSizes) {
+        const HudLayout l({1920, 1080}, size, {});
+        CHECK(l.scale > before && std::abs(l.scale - size) < 0.001f);
+        before = l.scale;
+    }
+}
+
+// ---------------------------------------------------------------- colours
+
+TEST(colours_can_be_read_on_every_map) {
+    using namespace look;
+    for (Colour ground : {rgba(255, 255, 255), rgba(0, 0, 0), rgba(230, 240, 255), rgba(214, 120, 40), rgba(120, 170, 80)}) { // snow, night, ice, roofs, grass
+        for (Colour under : {plate, plateSoft}) {
+            const Colour back = over(under, ground);
+            for (Colour t : {white, bright, soft, gold, good, warn, bad, strange, team(0).text, team(1).text}) CHECK(contrast(t, back) >= 4.5f);
+            for (Colour e : element) CHECK(contrast(e, back) >= 3);
+        }
+    }
+    for (Colour under : {night, ink, panel, card, raised}) {
+        for (Colour t : {white, bright, soft, gold, good, warn, bad}) CHECK(contrast(t, under) >= 4.5f);
+        for (Colour e : element) CHECK(contrast(e, under) >= 3);
+    }
+    for (Colour under : {panel, card}) CHECK(contrast(quiet, under) >= 4.5f);
+    CHECK(contrast(onGold, gold) >= 7);
+    for (const TeamColours& c : teamColours)
+        for (const Team& t : c.team) {
+            CHECK(contrast(white, t.fill) >= 4.5f);
+            for (Colour under : {panel, card, over(plateSoft, white)}) CHECK(contrast(t.text, under) >= 4.5f);
+        }
+}
+// How a colour looks to somebody with a colour blindness (Machado and others, 2009), linear light
+static glm::vec3 seenBy(int kind, glm::vec3 c) {
+    static const float m[3][9] = {{0.152286f, 1.052583f, -0.204868f, 0.114503f, 0.786281f, 0.099216f, -0.003882f, -0.048116f, 1.051998f},   // protanopia
+                                  {0.367322f, 0.860646f, -0.227968f, 0.280085f, 0.672501f, 0.047413f, -0.011820f, 0.042940f, 0.968881f},    // deuteranopia
+                                  {1.255528f, -0.076749f, -0.178779f, -0.078411f, 0.930809f, 0.147602f, 0.004733f, 0.691367f, 0.303900f}};  // tritanopia
+    const float* k = m[kind];
+    return glm::clamp(glm::vec3(k[0] * c.r + k[1] * c.g + k[2] * c.b, k[3] * c.r + k[4] * c.g + k[5] * c.b, k[6] * c.r + k[7] * c.g + k[8] * c.b), glm::vec3(0), glm::vec3(1));
+}
+static glm::vec3 lab(glm::vec3 c) {
+    const glm::vec3 xyz{(0.4124f * c.r + 0.3576f * c.g + 0.1805f * c.b) / 0.9505f, 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b, (0.0193f * c.r + 0.1192f * c.g + 0.9505f * c.b) / 1.089f};
+    auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116; };
+    return {116 * f(xyz.y) - 16, 500 * (f(xyz.x) - f(xyz.y)), 200 * (f(xyz.y) - f(xyz.z))};
+}
+TEST(colours_of_the_teams_stay_apart_for_the_colour_blind) {
+    auto apart = [](int set, int kind) {
+        const look::Team* t = look::teamColours[size_t(set)].team;
+        float least = 1000;
+        for (glm::vec3 a : t[0].robe)
+            for (glm::vec3 b : t[1].robe) least = std::min(least, glm::distance(lab(seenBy(kind, a)), lab(seenBy(kind, b))));
+        return least;
+    };
+    for (int kind : {0, 1}) CHECK(apart(1, kind) > 60); // blue and orange, for the most common kinds
+    CHECK(apart(0, 2) > 60);                            // blue and red already works for the rare third kind
+    for (glm::vec3 a : look::teamColours[2].team[0].robe) // purple and yellow: without any colour at all
+        for (glm::vec3 b : look::teamColours[2].team[1].robe) CHECK(lab(b).x - lab(a).x > 40);
+}
+
+// ---------------------------------------------------------------- messages
+
+TEST(news_never_replace_each_other) {
+    std::mt19937 rng(5);
+    for (int round = 0; round < 30; ++round) {
+        Lane lane(1 + rng() % 3, 1);
+        const int count = 12;
+        std::map<std::string, float> seen;
+        int told = 0;
+        for (float t = 0; t < 60; t += 1 / 60.f) {
+            if (told < count && rng() % 12 == 0) {
+                News n{"m" + std::to_string(told++)};
+                n.weight = int(rng() % 3);
+                lane.tell(n);
+            }
+            lane.update(1 / 60.f);
+            for (const News& n : lane.shown())
+                if (n.leaving < 0) seen[n.text] += 1 / 60.f;
+        }
+        CHECK(seen.size() == size_t(count) && lane.shown().empty() && lane.waiting() == 0);
+        for (const auto& [text, time] : seen) CHECK(time > 0.95f);
+    }
+}
+TEST(news_with_the_same_key_change_their_words) {
+    Lane lane(1, 1);
+    News a{"30 seconds"};
+    a.key = "time";
+    lane.tell(a);
+    lane.tell(News{"Point A is ours"});
+    lane.update(0.5f);
+    a.text = "29 seconds";
+    lane.tell(a);
+    REQUIRE(lane.shown().size() == 1);
+    CHECK(lane.shown()[0].text == "29 seconds" && lane.shown()[0].age <= 0.5f && lane.waiting() == 1);
+    News important{"The match is over"};
+    important.weight = 5;
+    lane.tell(important);
+    lane.forget("time");
+    for (int i = 0; i < 30; ++i) lane.update(1 / 60.f);
+    REQUIRE(lane.shown().size() == 1);
+    CHECK(lane.shown()[0].text == "The match is over"); // before the older one
+}
+
+// ---------------------------------------------------------------- the wheel behind a key
+
+TEST(wheel_a_short_press_and_a_choice) {
+    Wheel w(5);
+    const float dt = 1 / 60.f;
+    CHECK(!w.update(dt, false, false, {0, 0}, 50));
+    auto c = w.update(dt, true, false, {10, 10}, 50); // down and up again within one picture
+    CHECK(c && c->tap);
+    CHECK(!w.update(dt, true, true, {10, 10}, 50) && !w.visible());
+    for (int i = 0; i < 20; ++i) CHECK(!w.update(dt, false, true, {10, 10}, 50));
+    CHECK(w.visible());
+    for (int item = 0; item < 5; ++item) {
+        const glm::vec2 at = glm::vec2(10, 10) + Wheel::direction(item, 5) * 80.f;
+        w.update(dt, false, true, at, 50);
+        CHECK(w.item() == item);
+    }
+    c = w.update(dt, false, false, glm::vec2(10, 10) + Wheel::direction(2, 5) * 80.f, 50);
+    CHECK(c && !c->tap && c->item == 2 && !w.held());
+    // Back in the middle: nothing happens
+    w.update(dt, true, true, {0, 0}, 50);
+    for (int i = 0; i < 20; ++i) w.update(dt, false, true, {0, 0}, 50);
+    c = w.update(dt, false, false, {5, 0}, 50);
+    CHECK(c && !c->tap && c->item == -1);
+    // A quick flick is a choice too
+    w.update(dt, true, true, {0, 0}, 50);
+    c = w.update(dt, false, false, {0, -90}, 50);
+    CHECK(c && c->item == 0);
+    w.update(dt, true, true, {0, 0}, 50);
+    w.cancel();
+    CHECK(!w.update(dt, false, false, {0, 0}, 50));
+}
+
+// ---------------------------------------------------------------- what is on us, and what hurt us
+
+// A wizard at the origin, others where they are needed, and what their player would see
+struct Field {
+    Arena arena;
+    World w;
+    Effects effects;
+    DamageLog log;
+    GameEvent death;
+    u32 seq = 0;
+    std::array<InputCmd, kMaxPlayers> hold{};
+    static Arena empty() { Arena a; a.half = {40, 40}; return a; }
+    explicit Field(Arena a = empty()) : arena(std::move(a)), w(testData(), arena) { add({0, 0}); }
+    u8 add(vec2 pos, u8 team = 0) {
+        const u8 id = w.addActor(team, false);
+        w.spawn(id, {pos, angleOf(vec2(0.001f, 0) - pos)}); // looks at the middle
+        w.actors[id].protect = 0;
+        hold[id].aim = {0, 0};
+        return id;
+    }
+    void step() {
+        for (u8 i = 0; i < kMaxPlayers; ++i) {
+            if (!w.actors[i].used) continue;
+            hold[i].seq = ++seq;
+            hold[i].viewTick = w.tick;
+            w.applyInput(i, hold[i]);
+            hold[i].pressCount = 0;
+            hold[i].buttons &= BtnCast;
+        }
+        const bool burning = w.actors[0].burn > 0;
+        w.step();
+        for (const GameEvent& e : w.events) {
+            log.onEvent(e, 0, burning, false);
+            if (e.type == EventType::Death && e.actor == 0) death = e;
+        }
+        w.events.clear();
+        w.deaths.clear();
+        log.update(kDt);
+        const Actor& a = w.actors[0];
+        effects.update(a.core, {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect}, u16(a.resistMask | (a.regenTime > 0 ? 1 << int(Life) : 0)));
+    }
+    void run(float seconds) {
+        for (int i = 0; i < int(seconds * kTickRate + 0.5f); ++i) step();
+    }
+    void cast(u8 who, std::initializer_list<Element> e, u8 button, vec2 aim, float holdFor = 0) {
+        hold[who].aim = aim;
+        run(0.25f); // turns there
+        for (Element x : e) hold[who].presses[hold[who].pressCount++] = x;
+        step();
+        hold[who].buttons = button;
+        step();
+        if (holdFor > 0) run(holdFor);
+        hold[who].buttons = 0;
+        run(0.1f);
+    }
+    DeathStory story() const { return deathStory(death, 0, [](u8 id) { return "P" + std::to_string(id); }, false, false); }
+};
+
+TEST(effects_count_down_like_on_the_server) {
+    Field f;
+    f.w.actors[0].protect = 1;
+    f.step();
+    CHECK(f.effects.find(Effect::Kind::Safe));
+    f.run(1.1f);
+    CHECK(f.effects.all().empty());
+    f.cast(0, {Shield}, BtnSelf, {5, 0});
+    const Effect* ward = f.effects.find(Effect::Kind::Ward);
+    REQUIRE(ward);
+    CHECK(ward->left > testData().ward.duration - 0.3f && std::abs(ward->full - testData().ward.duration) < 0.1f);
+    f.run(4);
+    ward = f.effects.find(Effect::Kind::Ward);
+    CHECK(ward && std::abs(ward->left / ward->full - 0.5f) < 0.06f);
+    f.run(1);
+    f.cast(0, {Shield, Fire}, BtnSelf, {5, 0});
+    const Effect* resist = f.effects.find(Effect::Kind::Resist);
+    REQUIRE(resist);
+    CHECK(resist->mask == 1 << int(Fire));
+    f.run(1);
+    f.cast(0, {Shield, Life}, BtnSelf, {5, 0});
+    CHECK(f.effects.find(Effect::Kind::Healing));
+    // Bad things from somebody else
+    Field g;
+    const u8 foe = g.add({4, 0}, 1);
+    g.cast(foe, {Water}, BtnCast, {0, 0}, 0.2f);
+    const Effect* wet = g.effects.find(Effect::Kind::Wet);
+    REQUIRE(wet);
+    CHECK(std::abs(wet->full - testData().wet.duration) < 0.1f && !helps(wet->kind));
+    g.run(0.7f);
+    g.cast(foe, {Cold}, BtnCast, {0, 0}, 0.1f);
+    CHECK(g.effects.find(Effect::Kind::Frozen) && !g.effects.find(Effect::Kind::Wet) && !g.effects.find(Effect::Kind::Chilled));
+    g.w.actors[0].core.alive = false;
+    g.step();
+    CHECK(g.effects.all().empty());
+}
+TEST(effects_all_have_words) {
+    for (int i = 0; i < kEffects; ++i) CHECK(*effectName(Effect::Kind(i)) && *effectText(Effect::Kind(i)));
+}
+
+TEST(damage_arcs_point_at_the_attacker) {
+    for (vec2 from : {vec2(6, 0), vec2(-6, 0), vec2(0, 6), vec2(-4, -4)})
+        for (bool rock : {true, false}) {
+            Field f;
+            const u8 foe = f.add(from, 1);
+            if (rock) f.cast(foe, {Earth}, BtnCast, {0, 0});
+            else f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.4f);
+            if (rock) f.run(0.4f);
+            REQUIRE(!f.log.arcs().empty());
+            CHECK(f.log.arcs().size() == 1); // a beam is one arc, not one per hit
+            CHECK(std::abs(wrapAngle(f.log.arcs()[0].angle - angleOf(from))) < 0.3f);
+            CHECK(f.log.arcs()[0].element == (rock ? Earth : Arcane) && f.log.arcs()[0].amount > 3);
+            f.run(2);
+            CHECK(f.log.arcs().empty());
+        }
+}
+TEST(damage_what_we_do_to_ourselves_draws_no_arc) {
+    Field f;
+    f.cast(0, {Cold}, BtnSelf, {5, 0});
+    CHECK(f.w.actors[0].health < 100 && f.log.arcs().empty() && f.log.story(3).size() == 1);
+}
+TEST(damage_story_adds_up_to_what_was_lost) {
+    Field f;
+    const u8 a = f.add({5, 0}, 1), b = f.add({-5, 0}, 1);
+    f.cast(a, {Fire}, BtnCast, {0, 0}, 0.3f);
+    f.run(1);
+    f.cast(b, {Earth}, BtnCast, {0, 0});
+    f.run(0.7f);
+    float told = 0;
+    for (const Blow& x : f.log.story(10)) told += x.amount;
+    const float lost = testData().wizard.health - f.w.actors[0].health;
+    CHECK(lost > 15 && std::abs(told - lost) < 2);
+    const auto s = f.log.story(10);
+    CHECK(std::any_of(s.begin(), s.end(), [&](const Blow& x) { return x.way == Blow::Way::Burning && x.by == a; }));
+    CHECK(std::any_of(s.begin(), s.end(), [&](const Blow& x) { return x.way == Blow::Way::Spell && x.by == b && x.elems.has(Earth); }));
+    CHECK(f.log.story(1).size() == 1);
+}
+
+TEST(death_names_the_spell_in_every_case) {
+    struct { std::initializer_list<Element> e; u8 button; const char* name; float hold; } const cases[] = {
+        {{Earth}, BtnCast, "Rock", 0}, {{Arcane}, BtnCast, "Beam", 0.5f}, {{Lightning}, BtnCast, "Lightning", 0}, {{Water}, BtnCast, "Spray", 0.8f},
+        {{Water, Cold}, BtnCast, "Ice shards", 0}, {{Lightning}, BtnArea, "Burst", 0}, {{Shield, Lightning}, BtnCast, "Storm wall", 0}};
+    for (const auto& c : cases) {
+        Field f;
+        const u8 foe = f.add({2.8f, 0}, 1);
+        f.w.actors[0].health = 1;
+        f.cast(foe, c.e, c.button, {0, 0}, c.hold);
+        f.run(1);
+        REQUIRE(f.death.type == EventType::Death);
+        const DeathStory s = f.story();
+        CHECK(s.who == "P1" && !s.own && !s.tip.empty());
+        const bool right = s.how == std::string("defeated you with ") + c.name;
+        if (!right) std::printf("    %s: %s\n", c.name, s.how.c_str());
+        CHECK(right);
+    }
+}
+TEST(death_by_flames_mines_falls_magicks_and_oneself) {
+    { // flames that go on after the hit
+        Field f;
+        const u8 foe = f.add({4, 0}, 1);
+        f.cast(foe, {Fire}, BtnCast, {0, 0}, 0.1f);
+        f.w.actors[0].health = 3;
+        f.run(2);
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.death.flags & DeathBurned && f.story().how == "burned you down with Spray" && f.story().who == "P1");
+    }
+    { // a mine
+        Field f;
+        const u8 foe = f.add({5, 0}, 1);
+        f.cast(foe, {Shield, Arcane}, BtnCast, {0, 0});
+        f.run(1);
+        f.w.actors[0].health = 1;
+        f.w.actors[0].core.pos = {2.4f, 0};
+        f.run(0.5f);
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.story().how == "defeated you with Arcane mine");
+    }
+    { // a magick
+        Field f;
+        const u8 foe = f.add({5, 0}, 1);
+        f.w.actors[0].health = 1;
+        f.cast(foe, {Lightning, Lightning, Lightning}, BtnMagick, {0, 0});
+        f.run(1.2f);
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.story().how == "defeated you with Thunderbolt");
+    }
+    { // our own fire
+        Field f;
+        f.w.actors[0].health = 9;
+        f.cast(0, {Fire}, BtnSelf, {5, 0});
+        f.run(3);
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.story().own && f.death.other == 0 && f.story().how == "You burned in your own fire");
+    }
+    { // our own spell, but somebody had hurt us before
+        Field f;
+        const u8 foe = f.add({5, 0}, 1);
+        f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.2f);
+        f.w.actors[0].health = 1;
+        f.cast(0, {Cold}, BtnSelf, {5, 0});
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.death.flags & DeathOwn && f.story().who == "P1" && f.story().how == "hurt you with Beam, your own spell did the rest");
+    }
+    { // over the edge, alone and with help
+        for (bool pushed : {false, true}) {
+            Arena a = Field::empty();
+            a.gaps.push_back({{true, {{-4, 0}, 0, {2, 2}}}, GapFill::Void});
+            Field f(a);
+            const u8 foe = f.add({5, 0}, 1);
+            if (pushed) f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.1f);
+            f.w.actors[0].core.fell = true;
+            f.step();
+            REQUIRE(f.death.type == EventType::Death);
+            CHECK(f.story().own == !pushed && f.story().how == (pushed ? "pushed you over the edge with Beam" : "You fell over the edge"));
+        }
+    }
+    { // the shrinking circle
+        Field f;
+        f.w.damage(0, kNoActor, 200);
+        for (const GameEvent& e : f.w.events)
+            if (e.type == EventType::Death) f.death = e;
+        CHECK(f.death.flags & DeathOutside && f.story().how == "The shrinking circle got you" && f.story().own);
+    }
+}
+TEST(death_nonsense_from_the_network_is_harmless) {
+    std::mt19937 rng(3);
+    for (int i = 0; i < 20000; ++i) {
+        GameEvent e;
+        e.type = EventType::Death;
+        e.other = u8(rng() % 3 ? rng() % kMaxActors : kNoActor);
+        e.value = u16(rng());
+        e.flags = u8(rng());
+        for (int k = int(rng() % 4); k > 0; --k) e.elems.add(Element(rng() % kElementCount));
+        const DeathStory s = deathStory(e, 0, [](u8) { return std::string("x"); }, rng() % 2, rng() % 2);
+        CHECK(!s.how.empty());
+    }
+}
+
+// ---------------------------------------------------------------- the numbers in the spellbook
+
+static float lost(std::initializer_list<Element> e, u8 button, float distance, float hold, float wait, float* healed = nullptr) {
+    Field f;
+    const u8 caster = f.add({distance, 0}, 0);
+    f.w.teams = true;
+    f.w.actors[0].health = healed ? 20 : 100;
+    f.cast(caster, e, button, {0, 0}, hold);
+    f.run(wait);
+    if (healed) *healed = f.w.actors[0].health - 20;
+    return 100 - f.w.actors[0].health;
+}
+TEST(mixture_numbers_match_the_real_spells) {
+    const GameData& gd = testData();
+    auto near = [](float a, float b, float room) {
+        if (std::abs(a - b) <= room) return true;
+        std::printf("    %g is not %g\n", double(a), double(b));
+        return false;
+    };
+    ElementSet s = spell({Earth, Earth});
+    CHECK(near(castForward(s, gd).damageMost, lost({Earth, Earth}, BtnCast, 6, 1.3f, 0.6f), 1));
+    CHECK(near(castForward(s, gd).damage, lost({Earth, Earth}, BtnCast, 6, 0, 0.8f), 1.5f));
+    s = spell({Lightning, Arcane}); // a beam with lightning in it
+    CHECK(castForward(s, gd).sustained && near(castForward(s, gd).damage, lost({Lightning, Arcane}, BtnCast, 6, 1, 0), 3.5f));
+    s = spell({Lightning, Lightning});
+    CHECK(near(castForward(s, gd).damage, lost({Lightning, Lightning}, BtnCast, 5, 0, 0.1f), 0.5f));
+    s = spell({Cold, Cold});
+    CHECK(near(castForward(s, gd).damage, lost({Cold, Cold}, BtnCast, 5, 1, 0), 2.5f));
+    s = spell({Arcane, Cold});
+    const float rim = 1 - 0.5f * (1.2f - gd.wizard.radius) / gd.area.radius; // a little less than in the middle
+    CHECK(near(castAround(s, gd).damageMost * rim, lost({Arcane, Cold}, BtnArea, 1.2f, 0, 0.1f), 1.5f));
+    s = spell({Steam, Arcane});
+    CHECK(near(castAround(s, gd).damageMost * rim, lost({Water, Fire, Arcane}, BtnArea, 1.2f, 0, 0.1f), 1.5f));
+    float healed = 0;
+    lost({Life, Life}, BtnCast, 6, 1, 0, &healed);
+    CHECK(near(castForward(spell({Life, Life}), gd).healing, healed, 4));
+    { // on oneself
+        Field f;
+        f.w.actors[0].health = 20;
+        f.cast(0, {Life, Life}, BtnSelf, {5, 0});
+        CHECK(near(castOnSelf(spell({Life, Life}), gd).healing, f.w.actors[0].health - 20, 0.6f));
+        Field g;
+        g.cast(0, {Cold, Lightning}, BtnSelf, {5, 0});
+        CHECK(near(castOnSelf(spell({Cold, Lightning}), gd).damage, 100 - g.w.actors[0].health, 0.6f));
+        Field h;
+        h.w.actors[0].health = 20;
+        h.cast(0, {Shield, Life}, BtnSelf, {5, 0});
+        const float before = h.w.actors[0].health;
+        h.run(2);
+        CHECK(near(castOnSelf(spell({Shield, Life}), gd).healing, (h.w.actors[0].health - before) / 2, 0.5f));
+    }
+    { // a storm wall and a mine
+        const float a = lost({Shield, Lightning}, BtnCast, gd.stormWall.distance, 0, 1);
+        CHECK(near(castForward(spell({Shield, Lightning}), gd).damage, a, 3));
+    }
+}
+TEST(mixture_every_mix_says_something) {
+    const GameData& gd = testData();
+    int mixes = 0, magicks = 0;
+    for (int a = 0; a < 8; ++a)
+        for (int b = -1; b < 8; ++b)
+            for (int c = -1; c < 8; ++c) {
+                ElementSet s;
+                pushElement(s, Element(a));
+                if (b >= 0) pushElement(s, Element(b));
+                if (c >= 0) pushElement(s, Element(c));
+                if (s.empty()) continue;
+                ++mixes;
+                magicks += gd.findMagick(s) != Magick::None;
+                for (const Outcome& o : {castForward(s, gd), castAround(s, gd), castOnSelf(s, gd)}) {
+                    if (o.facts.empty()) std::printf("    %s: nothing\n", o.name.c_str());
+                    CHECK(o.shape != SpellShape::None && !o.name.empty() && !o.facts.empty() && o.facts.size() <= 5);
+                    for (const std::string& f : o.facts) CHECK(!f.empty() && f.size() < 60);
+                }
+                if (gd.findMagick(s) != Magick::None) {
+                    const auto near = magicksWith(s, gd);
+                    CHECK(std::find(near.begin(), near.end(), gd.findMagick(s)) != near.end());
+                }
+            }
+    CHECK(mixes > 500 && magicks >= kMagickCount);
+    CHECK(castForward({}, gd).shape == SpellShape::None && magicksWith({}, gd).size() == size_t(kMagickCount));
+    for (int i = 0; i < kMagickCount; ++i) CHECK(*magickText(Magick(i)) && magickFacts(Magick(i), gd).size() >= 2);
+}
+
+// ---------------------------------------------------------------- keys
+
+TEST(keys_a_new_action_never_takes_a_key_that_is_in_use) {
+    Bindings keys;
+    std::array<bool, kActionCount> stored{};
+    for (int i = 0; i < kActionCount; ++i) keys[size_t(i)] = {false, 10 + i};
+    for (int i = 0; i < int(Action::Ping); ++i) stored[size_t(i)] = true; // settings of 1.4
+    Bindings same = keys;
+    avoidClashes(same, stored);
+    CHECK(same == keys);
+    keys[size_t(Action::Water)] = keys[size_t(Action::Ping)]; // the player casts water with G
+    const Bindings before = keys;
+    avoidClashes(keys, stored);
+    CHECK(keys[size_t(Action::Ping)].code == 0 && keys[size_t(Action::Water)] == before[size_t(Action::Water)] && keys[size_t(Action::Emote)] == before[size_t(Action::Emote)]);
+    // Two that the player has set to the same key on purpose stay
+    stored.fill(true);
+    keys[0] = keys[1];
+    const Bindings chosen = keys;
+    avoidClashes(keys, stored);
+    CHECK(keys == chosen);
+}
+TEST(keys_short_names) {
+    for (auto [longer, shorter] : {std::pair{"Left mouse", "LMB"}, {"Right mouse", "RMB"}, {"Middle mouse", "MMB"}, {"Mouse 4", "M4"}, {"Left Shift", "L Shift"}, {"Keypad 7", "Num 7"}, {"Q", "Q"}, {"PageUp", "PgUp"}, {"", ""}}) CHECK(shortKey(longer) == shorter);
+}

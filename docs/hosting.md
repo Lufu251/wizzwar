@@ -28,6 +28,8 @@ The match starts at once when everybody in the lobby is ready. When more than ha
 
 Whoever joins a running Team Deathmatch or Capture first waits as long as after a death; in Last Wizard Standing they wait for the next round.
 
+Players can send **pings** to their team and **emotes** to everyone, never free text. The server passes on a few at once and then one every two seconds for each player; more are dropped without a penalty. There is nothing to set up.
+
 To practise alone you need no server: choose **Training** in the game.
 
 ## Match statistics

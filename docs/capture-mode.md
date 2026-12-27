@@ -16,9 +16,10 @@ The numbers are in the section `capture` of `data/balance/match.json`.
 
 ## What players see
 
-- On the ground: a ring in the colour of the owner that fills up while the point is being taken, and a floating crystal above it. Both turn yellow while the point is contested.
-- At the top of the screen: one symbol per point with owner and progress. A point out of sight gets an arrow at the edge of the screen.
+- On the ground: a ring in the colour of the owner (whatever team colours the player has chosen) that fills up while the point is being taken, and a floating crystal above it. Both turn yellow while the point is contested.
+- At the top of the screen: one symbol per point with owner and progress. The moon or sun on it tells the owner without colours. A point out of sight gets an arrow at the edge of the screen, never on top of other displays.
 - A message and a sound when a point is taken or lost.
+- After the match: how long each player stood on the points.
 
 ## Where it is
 

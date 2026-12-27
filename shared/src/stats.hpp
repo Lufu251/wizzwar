@@ -29,6 +29,17 @@ struct SpellKey { // the same mix in any order is the same spell
     auto operator<=>(const SpellKey&) const = default;
 };
 const char* wayName(Way w);
+
+// What a cause looks like on the wire: the way and the magick in one number, the elements next to it. 0 = no spell at all
+u16 packCause(const Cause& c);
+struct SpellName { // for the players: "Beam", "Fire mines", "Meteor Storm"
+    Way way{};
+    Magick magick = Magick::None;
+    ElementSet elems;
+    bool known = false;
+};
+SpellName unpackCause(u16 value, const ElementSet& elems);
+std::string spellTitle(const SpellName& s); // empty if it is not known
 std::string spellGroup(const SpellKey& k); // "Beam", "Rock", "Mines", ...
 constexpr const char* kSpellGroups[] = {"Barrier", "Wall", "Storm wall", "Mines", "Rock", "Ice shards", "Beam", "Lightning", "Spray", "Burst", "On oneself", "Shield on oneself"}; // and every magick by its name
 
@@ -53,6 +64,7 @@ struct PlayerRecord { // one stay on a place. Somebody who comes back after a lo
     int reflectedKills = 0;    // although the rules give nobody credit for that
     int freezes = 0, shields = 0;
     float onPoint = 0;     // Capture: seconds in a circle
+    std::map<SpellKey, float> damageBy; // to enemies, for the best spell of this player
 };
 
 struct PointRecord { float contested = 0, held[2] = {0, 0}; int taken[2] = {0, 0}; };

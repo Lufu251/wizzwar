@@ -15,6 +15,7 @@ namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
 //   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
+//   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
@@ -32,7 +33,7 @@ public:
 static std::optional<Action> actionFromName(const std::string& n) {
     static const std::pair<const char*, Action> names[] = {{"water", Action::Water}, {"life", Action::Life}, {"shield", Action::Shield}, {"cold", Action::Cold}, {"lightning", Action::Lightning},
         {"arcane", Action::Arcane}, {"earth", Action::Earth}, {"fire", Action::Fire}, {"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast},
-        {"magick", Action::Magick}, {"clear", Action::Clear}, {"scoreboard", Action::Scoreboard}};
+        {"magick", Action::Magick}, {"clear", Action::Clear}, {"scoreboard", Action::Scoreboard}, {"ping", Action::Ping}, {"emote", Action::Emote}};
     for (auto& [k, a] : names)
         if (n == k) return a;
     return {};
@@ -385,6 +386,23 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "aimrel") { vec2 p; l >> p.x >> p.y; script->aim = session.self.pos + p; }
                 else if (cmd == "shot") { l >> a; renderer.screenshot(a); script->wait = 0.05f; }
                 else if (cmd == "ui") { l >> settings.uiScale; }
+                else if (cmd == "palette") { l >> settings.teamColours; }
+                else if (cmd == "learned") { bool on = true; l >> on; settings.learned = on ? 255 : 0; }
+                else if (cmd == "tab") { int n = 0; l >> n; ui.showTab(n); }
+                else if (cmd == "book") {
+                    int tab = 0;
+                    l >> tab;
+                    ElementSet mix;
+                    while (l >> a) pushElement(mix, elementFromName(a));
+                    ui.showBook(tab, mix);
+                } else if (cmd == "bind") {
+                    l >> a;
+                    const auto act = actionFromName(a);
+                    std::string key;
+                    std::getline(l >> std::ws, key);
+                    if (!act) throw std::runtime_error("script: unknown action " + a);
+                    settings.keys[size_t(*act)] = {false, int(SDL_GetScancodeFromName(key.c_str()))};
+                }
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
@@ -490,7 +508,8 @@ int runApp(const AppOptions& opt) {
         acc = playing ? std::min(acc + double(dt), 0.25) : 0;
         while (acc >= double(kDt)) {
             acc -= double(kDt);
-            vec2 aim = script && script->aim ? *script->aim : scene.pickGround(mouse, {float(w), float(h)});
+            if (!ui.choosing()) ui.aim = script && script->aim ? *script->aim : scene.pickGround(mouse, {float(w), float(h)}); // while the mouse points at a wheel, the wizard goes on as before
+            const vec2 aim = ui.aim;
             InputCmd cmd = input.take(aim);
             ui.onElements(cmd);
             for (const CastEvent& c : session.step(cmd)) {
@@ -501,7 +520,7 @@ int runApp(const AppOptions& opt) {
 
         // The camera leans towards the cursor, but not while it is used for a menu or a script aims by coordinates
         bool lean = playing && !gallery && mouseSeen && focused && !ui.paused && !(script && script->aim);
-        scene.setCursor(lean ? std::optional(mouse) : std::nullopt, {float(w), float(h)}, settings.cameraShift);
+        if (!ui.choosing()) scene.setCursor(lean ? std::optional(mouse) : std::nullopt, {float(w), float(h)}, settings.cameraShift);
 
         // Draw
         auto sceneStart = Clock::now();

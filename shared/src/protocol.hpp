@@ -8,7 +8,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 11; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 12; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -33,7 +33,7 @@ struct Token {
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -109,6 +109,25 @@ struct InputsMsg { // the newest inputs, oldest first; repeats unacknowledged on
             a.en(c.pressCount, kMaxPressesPerInput + 1);
             for (int i = 0; i < c.pressCount; ++i) a.en(c.presses[i], kBasicElementCount);
         }
+    }
+};
+
+// What wizards can tell each other without a chat. Pings mark a place for the own team, emotes appear next to the wizard for everyone
+enum class Signal : u8 { Look, Danger, Help, Attack, Defend, Hello, Thanks, Sorry, WellPlayed, Laugh, NeedHelp, Count };
+constexpr int kPings = 5, kEmotes = int(Signal::Count) - kPings;
+constexpr bool isPing(Signal s) { return int(s) < kPings; }
+constexpr float kSignalBurst = 3, kSignalsPerSecond = 0.5f; // a few at once, then one every other second
+struct SignalMsg { // both ways. The server fills in who it is and leaves out whom it does not concern
+    static constexpr Msg kId = Msg::Signal;
+    u8 matchId = 0, slot = 0;
+    Signal kind{};
+    vec2 pos{0}; // of a ping
+    template <class A> void serialize(A& a) {
+        a.raw(matchId);
+        a.en(slot, kMaxPlayers);
+        a.en(kind, int(Signal::Count));
+        a.quant(pos.x, 256);
+        a.quant(pos.y, 256);
     }
 };
 
@@ -325,6 +344,13 @@ struct StructureState {
     }
 };
 
+struct OwnTimes { // seconds left of what is on our wizard. Haste, chill and freeze are part of PlayerCore
+    float wet = 0, burn = 0, ward = 0, resist = 0, regen = 0, protect = 0;
+    template <class A> void serialize(A& a) {
+        for (float* v : {&wet, &burn, &ward, &resist, &regen, &protect}) a.quant(*v, 100);
+    }
+};
+
 struct SnapshotMsg {
     static constexpr Msg kId = Msg::Snapshot;
     u8 matchId = 0;
@@ -335,6 +361,7 @@ struct SnapshotMsg {
     i16 teamScore[2]{};
     u32 ackSeq = 0;  // last input of the receiving client that is included in this state
     PlayerCore self; // exact state for prediction
+    OwnTimes times;
     float respawnIn = 0;
     std::vector<ActorState> actors;
     std::vector<ProjectileState> projectiles;
@@ -373,6 +400,7 @@ struct SnapshotMsg {
         a.f32(self.haste); a.f32(self.chill); a.f32(self.freeze);
         a.raw(self.castSeq);
         a.en(self.alive, 2);
+        times.serialize(a);
         a.f32(respawnIn);
         a.size(actors, kMaxActors);
         for (auto& x : actors) x.serialize(a);
@@ -417,10 +445,11 @@ struct EventsMsg {
     }
 };
 
-struct AwardsMsg { // at the end of a match
+struct AwardsMsg { // at the end of a match: what was remarkable, and what everyone did
     static constexpr Msg kId = Msg::Awards;
     u8 matchId = 0;
     std::vector<Award> awards;
+    std::vector<MatchLine> lines;
     template <class A> void serialize(A& a) {
         a.raw(matchId);
         a.size(awards, kMaxAwards);
@@ -428,6 +457,12 @@ struct AwardsMsg { // at the end of a match
             a.en(w.slot, kMaxPlayers);
             a.en(w.kind, int(AwardKind::Count));
             a.raw(w.value);
+        }
+        a.size(lines, kMaxPlayers);
+        for (MatchLine& l : lines) {
+            a.en(l.slot, kMaxPlayers);
+            for (u16* v : {&l.damage, &l.friendDamage, &l.healed, &l.casts, &l.hits, &l.freezes, &l.onPoint, &l.longestLife, &l.best, &l.bestDamage}) a.raw(*v);
+            serializeElements(a, l.bestElements);
         }
     }
 };

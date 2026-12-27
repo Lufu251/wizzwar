@@ -74,7 +74,7 @@ private:
         float budget = 0; // inputs this client may still run; grows by one per tick
         int starved = 0;  // ticks without any input
         vec2 lastAim{0};
-        Bucket control{20, 10, 20}, state{60, 130, 60};
+        Bucket control{20, 10, 20}, state{60, 130, 60}, signals{kSignalBurst, kSignalsPerSecond, kSignalBurst};
         int strikes = 0;
     };
 
@@ -103,6 +103,7 @@ private:
     u8 smallerTeam() const;
     void joinMatch(Client& c);
     void clearInputs(Client& c);
+    void passOn(Client& c, SignalMsg m);
     void shuffleTeams(Client& by);
     int shuffleIn() const; // seconds, kNoShuffle = not now
     bool votedFor(const Client& c, size_t map, bool rematch) const { return c.slot >= 0 && c.mapVote == m_maps[map].arena.id && c.rematch == rematch; }
@@ -145,6 +146,7 @@ private:
     u8 m_waitFor = kNoTeam;
     double m_shuffledAt = -1000;
     std::vector<Award> m_awards;
+    std::vector<MatchLine> m_lines;
     std::unique_ptr<Match> m_match;
     u8 m_matchId = 0;
     u32 m_tick = 0;

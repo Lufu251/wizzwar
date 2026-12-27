@@ -1,18 +1,20 @@
 #include "scene.hpp"
 #include "log.hpp"
 #include "parallel.hpp"
+#include "style.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 namespace wz {
 
 glm::vec3 playerColor(u8 slot, u8 team, Mode mode) {
-    // Linear colours. Teams stay clearly blue or red with small differences between members.
+    // Linear colours. The members of a team differ a little, see style.hpp
     static constexpr glm::vec3 ffa[kMaxPlayers] = {{0.10f, 0.30f, 1.0f}, {1.0f, 0.10f, 0.08f}, {0.12f, 0.75f, 0.15f}, {1.0f, 0.62f, 0.04f},
                                                    {0.60f, 0.12f, 0.95f}, {0.05f, 0.75f, 0.80f}, {1.0f, 0.25f, 0.55f}, {0.80f, 0.80f, 0.75f}};
     if (!isTeamMode(mode)) return ffa[slot % kMaxPlayers];
     float k = float(hatOf(slot % kLooks)) / 3; // differs within a team however the slots are spread
-    return team == 0 ? glm::mix(glm::vec3(0.04f, 0.16f, 1.0f), glm::vec3(0.06f, 0.48f, 1.0f), k) : glm::mix(glm::vec3(1.0f, 0.04f, 0.05f), glm::vec3(1.0f, 0.15f, 0.02f), k);
+    const look::Team& t = look::team(team);
+    return glm::mix(t.robe[0], t.robe[1], k);
 }
 
 // ---------------------------------------------------------------- loading
@@ -364,7 +366,7 @@ void Scene::drawPoints(const WorldView& v) {
         const PointState& p = v.points[i];
         vec2 at = m_arena->points[i];
         float r = gd->capture.radius, pulse = 0.85f + 0.15f * std::sin(m_time * (p.contested ? 9.f : 2.f));
-        glm::vec3 team = p.hold < 0 ? glm::vec3(0.10f, 0.35f, 1.6f) : glm::vec3(1.6f, 0.12f, 0.08f), neutral{0.9f, 0.85f, 0.7f};
+        glm::vec3 team = look::team(p.hold < 0 ? 0 : 1).mark, neutral{0.9f, 0.85f, 0.7f};
         glm::vec3 rim = p.contested ? glm::vec3(1.8f, 1.1f, 0.2f) : p.owner == kNoActor ? neutral : team;
         fxRing(frame, at, r - 0.14f, r, 3, glm::vec4(rim * pulse, 0.9f), 0.075f);
         if (float k = std::abs(p.hold); k > 0.01f) fxRing(frame, at, 0, (r - 0.2f) * k, 6, glm::vec4(team, p.owner == kNoActor ? 0.14f : 0.12f), 0.07f);

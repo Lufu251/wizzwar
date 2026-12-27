@@ -22,7 +22,7 @@ enum class EventType : u8 {
     Damage,      // value = amount * 10 for actor, other = attacker
     Heal,
     Freeze,
-    Death,       // actor died, other = killer (or kNoActor)
+    Death,       // actor died, other = killer (or kNoActor). elems and value = the spell that gets the credit, see unpackCause(). flags: DeathFlags
     Respawn,
     PointTaken,  // Capture: value = which point, flags = team it belongs to now
     PointLost,   // the same, flags = team that no longer has it
@@ -33,10 +33,16 @@ enum class EventType : u8 {
 enum HitFlags : u8 {
     HitLethal = 1,
     HitWarded = 2,    // the ward took all of it
-    DeathReflected = 1, // Death: by a beam that came off a barrier
-    DeathFell = 2,      // Death: over the edge of a gap
     HitSustained = 4, // sum of a spray, beam or storm wall since the last such event
     HitCracked = 8,   // Earth on a frozen wizard: extra damage
+};
+
+enum DeathFlags : u8 {
+    DeathReflected = 1, // by a beam that came off a barrier
+    DeathFell = 2,      // over the edge of a gap
+    DeathBurned = 4,    // the spell had set them on fire
+    DeathOwn = 8,       // the last blow was their own, whoever gets the credit
+    DeathOutside = 16,  // the same, but it was the shrinking circle
 };
 
 struct GameEvent {
@@ -194,6 +200,7 @@ private:
     u16 m_nextId = 1;
     bool m_noCooldowns = false;
     bool m_reflected = false; // the damage being dealt comes from a reflected beam
+    bool m_burning = false;   // from flames on the victim. Only told to the players
     Cause m_cause;            // and from this cast
     u32 m_casts = 0;
 };

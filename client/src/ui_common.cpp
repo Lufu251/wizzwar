@@ -42,48 +42,46 @@ Ui::~Ui() {
 }
 
 void Ui::style() {
+    using namespace look;
     ImGuiStyle s;
-    s.WindowRounding = 18;
-    s.FrameRounding = 9;
-    s.GrabRounding = 9;
-    s.PopupRounding = 9;
-    s.ScrollbarRounding = 9;
-    s.WindowBorderSize = 3;
-    s.FrameBorderSize = 0;
-    s.WindowPadding = {30, 26};
-    s.FramePadding = {14, 9};
+    s.WindowRounding = 16;
+    s.FrameRounding = s.GrabRounding = s.PopupRounding = s.ScrollbarRounding = cornerSmall;
+    s.WindowBorderSize = 0; // frame() draws it
+    s.FrameBorderSize = 1.3f;
+    s.PopupBorderSize = 1.5f;
+    s.WindowPadding = {34, 28};
+    s.FramePadding = {inside, 9};
     s.ItemSpacing = {12, 11};
     s.ScrollbarSize = 14;
     s.GrabMinSize = 18;
     s.ScaleAllSizes(m_scale);
-    ImVec4* c = s.Colors;
-    c[ImGuiCol_Text] = {0.96f, 0.95f, 1.0f, 1};
-    c[ImGuiCol_TextDisabled] = {0.66f, 0.64f, 0.78f, 1};
-    c[ImGuiCol_WindowBg] = {0.11f, 0.09f, 0.20f, 0.95f};
-    c[ImGuiCol_PopupBg] = {0.14f, 0.12f, 0.25f, 0.98f};
-    c[ImGuiCol_Border] = {0.42f, 0.34f, 0.72f, 0.9f};
-    c[ImGuiCol_FrameBg] = {0.20f, 0.17f, 0.34f, 1};
-    c[ImGuiCol_FrameBgHovered] = {0.27f, 0.23f, 0.45f, 1};
-    c[ImGuiCol_FrameBgActive] = {0.32f, 0.27f, 0.54f, 1};
-    c[ImGuiCol_Button] = {0.29f, 0.24f, 0.50f, 1};
-    c[ImGuiCol_ButtonHovered] = {0.38f, 0.32f, 0.65f, 1};
-    c[ImGuiCol_ButtonActive] = {0.24f, 0.20f, 0.42f, 1};
-    c[ImGuiCol_CheckMark] = {1.0f, 0.80f, 0.28f, 1};
-    c[ImGuiCol_SliderGrab] = {1.0f, 0.80f, 0.28f, 1};
-    c[ImGuiCol_SliderGrabActive] = {1.0f, 0.88f, 0.5f, 1};
-    c[ImGuiCol_Header] = {0.29f, 0.24f, 0.50f, 1};
-    c[ImGuiCol_HeaderHovered] = {0.38f, 0.32f, 0.65f, 1};
-    c[ImGuiCol_HeaderActive] = {0.38f, 0.32f, 0.65f, 1};
-    c[ImGuiCol_Separator] = {0.36f, 0.30f, 0.60f, 0.7f};
-    c[ImGuiCol_TableRowBgAlt] = {1, 1, 1, 0.04f};
-    c[ImGuiCol_NavCursor] = {1.0f, 0.80f, 0.28f, 1};
-    s.FontSizeBase = 20 * m_scale;
+    auto set = [&](std::initializer_list<ImGuiCol_> which, Colour c) {
+        for (ImGuiCol_ i : which) s.Colors[i] = vec(c);
+    };
+    set({ImGuiCol_Text}, bright);
+    set({ImGuiCol_TextDisabled}, quiet);
+    set({ImGuiCol_WindowBg}, 0);
+    set({ImGuiCol_PopupBg}, faded(ink, 0.98f));
+    set({ImGuiCol_Border}, faded(line, 0.7f));
+    set({ImGuiCol_FrameBg, ImGuiCol_ScrollbarBg}, ink);
+    set({ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive}, look::card);
+    set({ImGuiCol_Button, ImGuiCol_Header, ImGuiCol_ScrollbarGrab}, raised);
+    set({ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_ScrollbarGrabHovered, ImGuiCol_ScrollbarGrabActive}, lit);
+    set({ImGuiCol_ButtonActive}, look::card);
+    set({ImGuiCol_CheckMark, ImGuiCol_SliderGrab, ImGuiCol_NavCursor}, gold);
+    set({ImGuiCol_SliderGrabActive}, goldLit);
+    set({ImGuiCol_Separator}, faded(goldDeep, 0.45f));
+    set({ImGuiCol_TableBorderLight, ImGuiCol_TableBorderStrong}, faded(line, 0.4f));
+    set({ImGuiCol_TableRowBgAlt}, faded(white, 0.04f));
+    set({ImGuiCol_TextSelectedBg}, lit);
+    s.FontSizeBase = body * m_scale;
     ImGui::GetStyle() = s;
 }
 
 void Ui::begin(SDL_Window* window, glm::vec2 size, float dt) {
     ImGuiIO& io = ImGui::GetIO();
     m_size = glm::max(size, glm::vec2(1));
+    look::chosenTeamColours = m_settings.teamColours;
     m_scale = std::min(m_size.y / 1080, m_size.x / 1500) * m_settings.uiScale;
     m_scale = std::max(m_scale, 0.4f);
     io.DisplaySize = {m_size.x, m_size.y};
@@ -169,58 +167,7 @@ void Ui::handle(const SDL_Event& e, SDL_Window* window) {
 bool Ui::wantsMouse() const { return paused || m_session.state != Session::State::Match || ImGui::GetIO().WantCaptureMouse; }
 bool Ui::wantsKeyboard() const { return paused || m_session.state != Session::State::Match || rebinding >= 0 || ImGui::GetIO().WantTextInput; }
 
-// ---------------------------------------------------------------- widgets
-
-float Ui::feel() {
-    const ImGuiID id = ImGui::GetItemID();
-    const bool hover = ImGui::IsItemHovered();
-    if (hover) {
-        const ImVec2 moved = ImGui::GetIO().MouseDelta; // not for a menu that opens under a resting mouse
-        if (m_hoveredBefore != id && (moved.x != 0 || moved.y != 0)) m_audio.play(Sound::Click, 0.22f, 1.7f);
-        m_hovered = id;
-    }
-    float& shine = *ImGui::GetStateStorage()->GetFloatRef(id);
-    return shine += (float(hover) - shine) * std::min(1.f, ImGui::GetIO().DeltaTime * 18);
-}
-
-std::string Ui::fit(ImFont* f, float size, const std::string& s, float width) {
-    auto wide = [&](const std::string& t) { return f->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
-    if (wide(s) <= width) return s;
-    std::string t = s;
-    while (!t.empty() && wide(t + "...") > width) {
-        while (!t.empty() && (t.back() & 0xC0) == 0x80) t.pop_back(); // a whole letter, not half of an umlaut
-        if (!t.empty()) t.pop_back();
-    }
-    while (!t.empty() && t.back() == ' ') t.pop_back();
-    return t + "...";
-}
-
-bool Ui::button(const char* label, glm::vec2 size, bool primary) {
-    const float shine = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(label));
-    const ImVec4 rest = primary ? ImVec4(0.98f, 0.70f, 0.16f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Button), lit = primary ? ImVec4(1.0f, 0.82f, 0.38f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered);
-    const ImVec4 now{glm::mix(rest.x, lit.x, shine), glm::mix(rest.y, lit.y, shine), glm::mix(rest.z, lit.z, shine), 1};
-    ImGui::PushStyleColor(ImGuiCol_Button, now);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, now);
-    if (primary) {
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, {0.85f, 0.58f, 0.10f, 1});
-        ImGui::PushStyleColor(ImGuiCol_Text, {0.16f, 0.09f, 0.02f, 1});
-    }
-    ImGui::PushFont(m_title, px(24));
-    bool hit = ImGui::Button(label, {size.x > 0 ? px(size.x) : size.x, px(size.y)});
-    ImGui::PopFont();
-    ImGui::PopStyleColor(primary ? 4 : 2);
-    feel();
-    if (hit) m_audio.play(Sound::Click);
-    return hit;
-}
-
-void Ui::title(const char* t, float size) {
-    ImGui::PushFont(m_title, px(size));
-    float w = ImGui::CalcTextSize(t).x;
-    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - w) * 0.5f);
-    ImGui::TextUnformatted(t);
-    ImGui::PopFont();
-}
+// ---------------------------------------------------------------- panels
 
 // h = 0: as high as its content. If that does not fit on the screen, everything in it gets smaller.
 bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
@@ -231,22 +178,29 @@ bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
     m_wantedScale = m_scale;
     float most = m_size.x * 0.98f / w;
     if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);
+    if (h > 0) most = std::min(most, std::max(m_size.y * 0.97f / h, 0.8f * m_scale)); // what does not fit then scrolls
     if (most < m_scale) {
         m_scale = std::floor(most * 100) / 100; // in steps, so that it does not tremble
         style();
     }
     ImGui::SetNextWindowPos({m_size.x * 0.5f, m_size.y * yCenter}, ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({px(w), h > 0 ? std::min(px(h), m_size.y * 0.96f) : 0}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({px(w), h > 0 ? std::min(px(h), m_size.y * 0.97f) : 0}, ImGuiCond_Always);
     ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
     if (h <= 0) f |= ImGuiWindowFlags_AlwaysAutoResize;
-    ImGui::PushFont(m_body, px(20));
-    return ImGui::Begin(id, nullptr, f);
+    ImGui::PushFont(m_body, px(look::body));
+    const bool shown = ImGui::Begin(id, nullptr, f);
+    const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    d->PushClipRectFullScreen(); // it glows a little
+    frame(d, {p.x, p.y, p.x + s.x, p.y + s.y});
+    d->PopClipRect();
+    return shown;
 }
 void Ui::endPanel() {
     m_panelNeed[m_panel] = (ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + ImGui::GetStyle().WindowPadding.y) / m_scale;
     if (const float fade = m_panelSeen[m_panel].second / 0.12f; fade < 1) { // everything in it at once, also what is drawn by hand
         auto dim = [&](auto&& self, ImGuiWindow* w) -> void {
-            for (ImDrawVert& v : w->DrawList->VtxBuffer) v.col = (v.col & ~IM_COL32_A_MASK) | (ImU32(float(v.col >> IM_COL32_A_SHIFT) * fade) << IM_COL32_A_SHIFT);
+            for (ImDrawVert& v : w->DrawList->VtxBuffer) v.col = look::faded(v.col, fade);
             for (ImGuiWindow* c : w->DC.ChildWindows)
                 if (c->Active && !(c->Flags & ImGuiWindowFlags_Popup)) self(self, c);
         };
@@ -257,87 +211,6 @@ void Ui::endPanel() {
     if (m_scale == m_wantedScale) return;
     m_scale = m_wantedScale;
     style();
-}
-void Ui::note(const std::string& t, ImVec4 color) {
-    ImGui::PushStyleColor(ImGuiCol_Text, color);
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted(t.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-}
-
-void Ui::text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, const std::string& s, float alignX, bool outline) {
-    ImVec2 e = f->CalcTextSizeA(size, FLT_MAX, 0, s.c_str());
-    ImVec2 p{std::round(pos.x - e.x * alignX), std::round(pos.y)};
-    if (outline) {
-        ImU32 dark = IM_COL32(15, 8, 30, (col >> IM_COL32_A_SHIFT) * (size < px(24) ? 150 : 200) / 255);
-        float o = std::max(1.f, size / 14);
-        if (size < px(24)) { // small text turns muddy with a full outline: use a soft plate instead
-            d->AddRectFilled({p.x - px(7), p.y - px(1)}, {p.x + e.x + px(7), p.y + e.y + px(1)}, dark, px(7));
-        } else
-            for (ImVec2 k : {ImVec2(-o, 0), ImVec2(o, 0), ImVec2(0, -o), ImVec2(0, o), ImVec2(o * 0.7f, o * 0.9f), ImVec2(-o * 0.7f, o * 0.9f)}) d->AddText(f, size, {p.x + k.x, p.y + k.y}, dark, s.c_str());
-    }
-    d->AddText(f, size, p, col, s.c_str());
-}
-
-// Same silhouettes as in particle.frag.
-void Ui::icon(ImDrawList* d, Element e, glm::vec2 c, float r, float alpha) {
-    ImU32 col = toU32(elementColor(e), alpha);
-    auto P = [&](float x, float y) { return ImVec2(c.x + x * r, c.y - y * r); };
-    auto thick = [&](float w) { return std::max(1.5f, w * r); };
-    switch (e) {
-    case Element::Water:
-        d->AddCircleFilled(P(0, -0.25f), 0.55f * r, col, 20);
-        d->AddTriangleFilled(P(-0.5f, -0.03f), P(0, 0.9f), P(0.5f, -0.03f), col);
-        break;
-    case Element::Life:
-        d->AddRectFilled(P(-0.24f, 0.8f), P(0.24f, -0.8f), col, r * 0.1f);
-        d->AddRectFilled(P(-0.8f, 0.24f), P(0.8f, -0.24f), col, r * 0.1f);
-        break;
-    case Element::Shield: d->AddNgon({c.x, c.y}, 0.72f * r, col, 6, thick(0.3f)); break;
-    case Element::Cold:
-        for (int i = 0; i < 3; ++i) {
-            float a = float(i) * kPi / 3 + kPi / 6;
-            d->AddLine(P(std::cos(a) * 0.85f, std::sin(a) * 0.85f), P(-std::cos(a) * 0.85f, -std::sin(a) * 0.85f), col, thick(0.22f));
-        }
-        break;
-    case Element::Lightning: {
-        ImVec2 z[] = {P(0.3f, 0.9f), P(-0.32f, 0.02f), P(0.28f, 0.1f), P(-0.3f, -0.9f)};
-        d->AddPolyline(z, 4, col, thick(0.27f));
-        break;
-    }
-    case Element::Arcane: {
-        ImVec2 s[8];
-        for (int i = 0; i < 8; ++i) {
-            float a = kPi / 2 - float(i) * kPi / 4, k = i % 2 ? 0.3f : 0.95f;
-            s[i] = P(std::cos(a) * k, std::sin(a) * k);
-        }
-        d->AddConcavePolyFilled(s, 8, col);
-        break;
-    }
-    case Element::Earth: d->AddNgonFilled({c.x, c.y}, 0.78f * r, col, 5); break;
-    case Element::Fire:
-        d->AddCircleFilled(P(0, -0.32f), 0.52f * r, col, 20);
-        d->AddTriangleFilled(P(-0.5f, -0.2f), P(0.18f, 0.95f), P(0.5f, -0.2f), col);
-        d->AddTriangleFilled(P(-0.52f, -0.25f), P(-0.38f, 0.45f), P(0.1f, -0.2f), col);
-        break;
-    case Element::Steam: d->AddCircle({c.x, c.y}, 0.58f * r, col, 20, thick(0.34f)); break;
-    case Element::Ice: {
-        ImVec2 q[] = {P(0, 0.95f), P(0.42f, 0), P(0, -0.95f), P(-0.42f, 0)};
-        d->AddConvexPolyFilled(q, 4, col);
-        break;
-    }
-    default: break;
-    }
-}
-void Ui::slot(ImDrawList* d, Element e, glm::vec2 c, float r, float alpha) {
-    d->AddRectFilled({c.x - r, c.y - r}, {c.x + r, c.y + r}, IM_COL32(24, 18, 44, int(225 * alpha)), r * 0.35f);
-    if (e == Element::None) {
-        d->AddRect({c.x - r, c.y - r}, {c.x + r, c.y + r}, IM_COL32(120, 110, 160, int(120 * alpha)), r * 0.35f, std::max(1.f, r * 0.06f));
-        return;
-    }
-    d->AddRect({c.x - r, c.y - r}, {c.x + r, c.y + r}, toU32(elementColor(e), alpha), r * 0.35f, std::max(1.f, r * 0.1f));
-    icon(d, e, c, r * 0.68f, alpha);
 }
 
 } // namespace wz

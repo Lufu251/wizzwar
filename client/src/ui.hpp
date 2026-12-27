@@ -1,26 +1,47 @@
 // All screens and the HUD, drawn with Dear ImGui.
 #pragma once
+#include "damage.hpp"
+#include "effects.hpp"
+#include "hudlayout.hpp"
 #include "input.hpp"
+#include "mixture.hpp"
+#include "news.hpp"
 #include "net/rejoin.hpp"
 #include "net/session.hpp"
 #include "net/training.hpp"
 #include "scene.hpp"
 #include "settings.hpp"
 #include "spectator.hpp"
+#include "style.hpp"
 #include "trail.hpp"
 #include "tutorial.hpp"
+#include "wheel.hpp"
+#include <functional>
 #include <imgui.h>
 
 struct SDL_Window;
 
 namespace wz {
 
-namespace look { // the colours of the interface
-constexpr ImVec4 gold{1, 0.85f, 0.45f, 1}, bright{0.93f, 0.92f, 1, 1}, soft{0.75f, 0.75f, 0.85f, 1}, quiet{0.66f, 0.64f, 0.78f, 1};
-constexpr ImVec4 good{0.5f, 1, 0.55f, 1}, warn{1, 0.8f, 0.45f, 1}, bad{1, 0.5f, 0.45f, 1}, blue{0.5f, 0.68f, 1, 1}, red{1, 0.45f, 0.4f, 1};
-}
+inline ImVec2 im(glm::vec2 v) { return {v.x, v.y}; }
+inline ImVec4 vec(look::Colour c) { return ImGui::ColorConvertU32ToFloat4(c); }
+ImU32 toU32(glm::vec3 linear, float alpha = 1); // linear colour to ImGui
 
-struct KillEntry { std::string killer, victim; ImU32 killerColor, victimColor; float age = 0; bool fell = false; std::string news = {}; bool team = false; int mine = 0; }; // news: only a message. mine: 1 we did it, -1 it was us
+struct KillEntry { // one line at the upper right
+    std::string killer, victim;
+    ImU32 killerColor = 0, victimColor = 0;
+    float age = 0;
+    bool fell = false, team = false;
+    int mine = 0;          // 1 we did it, -1 it was us
+    SpellName spell = {};
+    std::string news = {}; // only a message
+    ImU32 newsColor = 0;   // 0 = the usual one
+};
+constexpr float kPingStays = 5, kEmoteStays = 3, kCardStays = 7; // seconds
+const char* signalText(Signal s);
+std::string clock(float seconds); // 1:05
+struct PingMark { u8 by = 0; Signal kind{}; vec2 pos{0}; float age = 0; };
+struct EmoteMark { Signal kind{}; float age = 0; };
 
 class Ui {
 public:
@@ -32,7 +53,9 @@ public:
     void handle(const union SDL_Event& e, SDL_Window* window);
 
     void menus();                                  // everything outside of a match
-    void hud(const WorldView& v, const Input& in, float dt);
+    void hud(const WorldView& v, Input& in, float dt);
+    bool choosing() const { return m_pingWheel.held() || m_emoteWheel.held(); } // the mouse points at a wheel, not into the fight
+    vec2 aim{0};                                   // where the player points at, set by the app
     void mapLoading(bool title);                   // instead of the scene, while its map is being made
     const Arena* nextMap();                        // that will probably be played next: null if unknown, or if the server has another version of it
     void pauseMenu();
@@ -50,6 +73,8 @@ public:
     bool wantsMouse() const;
     bool wantsKeyboard() const;
 
+    void showTab(int settings) { m_settingsTab = glm::clamp(settings, 0, 3); }
+    void showBook(int tab, const ElementSet& mix) { m_bookTab = glm::clamp(tab, 0, 4), m_bookMix = mix; }
     Trail trail;                                   // which screen is open
     bool back();                                   // Esc and all buttons like "Back": one step. false: there is nothing to leave
     int mapDebug = 0; // 1 collision and water, 2 also spawns, camera and circle, 3 what can be seen from the cursor
@@ -66,25 +91,69 @@ private:
     std::map<std::string, std::pair<std::unique_ptr<Arena>, u64>> m_mapFiles; // our own copies, with their checksums
     // ui_common.cpp
     void style();
-    bool button(const char* label, glm::vec2 size, bool primary = false);
-    void title(const char* text, float size);
     bool beginPanel(const char* id, float w, float h, float yCenter = 0.5f);
     void endPanel();
-    void note(const std::string& text, ImVec4 color = look::soft);
+    float px(float v) const { return v * m_scale; }
+    // ui_widgets.cpp: everything menus and HUD are made of
+    bool button(const char* label, glm::vec2 size, bool primary = false);
+    void title(const char* text, float size = look::title);
+    void heading(const char* text);
+    void note(const std::string& text, ImU32 color = look::soft);
+    bool tabs(const char* const* names, int count, int& now); // true: another one
+    void toRight(float width, float height, bool down = false); // moves the cursor so that something of this size ends at the right
     float feel();                                // for the item just made: a quiet tick when the mouse reaches it. Returns how much it shines, 0 to 1
+    bool card(const char* id, glm::vec2 size, bool chosen, bool room = true, bool mine = false); // the ground of something to click on. room: it can be chosen
     std::string fit(ImFont* f, float size, const std::string& s, float width); // shortened with "..." if it is too long
+    float wide(ImFont* f, float size, const std::string& s) const { return f->CalcTextSizeA(size, FLT_MAX, 0, s.c_str()).x; }
     void text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, const std::string& s, float alignX = 0, bool outline = true);
+    float keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s); // with the player's keys for {names}. Returns the height; d may be null
+    void keyNote(const std::string& s, ImU32 col = look::soft); // the same in a menu
+    std::string keyName(Action a) const { return shortKey(bindingName(m_settings.keys[size_t(a)])); }
+    void plate(ImDrawList* d, const Box& b, ImU32 fill = look::plate, ImU32 edge = look::faded(look::lineSoft, 0.8f), float corner = look::corner);
+    void frame(ImDrawList* d, const Box& b);     // of a panel: ink, a fine golden line and a rune in every corner
     void icon(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1);
     void slot(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1); // icon on a dark tile
-    float px(float v) const { return v * m_scale; }
+    float mix(ImDrawList* d, const ElementSet& s, glm::vec2 left, float r, float alpha = 1, bool magick = false); // tiles in a row. Returns the width; d may be null
+    void ring(ImDrawList* d, glm::vec2 c, float r, float part, ImU32 col, float thick); // runs out clockwise
+    void teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col); // a moon or a sun
+    void effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r);
+    void pingSign(ImDrawList* d, Signal s, glm::vec2 c, float r);
+    void shapeSign(ImDrawList* d, SpellShape s, const ElementSet& e, glm::vec2 c, float r, bool around = false); // how a spell looks, as a small drawing
+    // ui_match.cpp
+    void scoreboard(const WorldView& v);
+    void summary(const WorldView& v);
+    void playerTable(const WorldView& v, bool details);
+    void killFeed(ImDrawList* d, float dt);
+    void tellKill(const KillEntry& k);
+    void deathCard(ImDrawList* d, const WorldView& v, const ActorState& me);
+    void banner(ImDrawList* d, const WorldView& v, float dt);
+    void personal(ImDrawList* d, const WorldView& v, float dt);
+    void matchNews(const WorldView& v);          // what changes while the clock runs
+    void connectionNews();
+    void signals(ImDrawList* d, const WorldView& v, Input& in, float dt);
+    void wheel(ImDrawList* d, const Wheel& w, bool pings);
+    void sendSignal(Signal s);
+    void deny(const std::string& why, Magick m = Magick::None);
+    // ui_book.cpp
+    void spellbook();
+    void bookMix(const GameData& gd);
+    void bookElements(const GameData& gd);
+    void bookMagicks(const GameData& gd);
+    void bookEffects(const GameData& gd);
+    void bookBasics();
+    void outcomeCard(const Outcome& o, const ElementSet& s, const char* how, glm::vec2 size, bool around = false);
+    const GameData* rules();     // of the server we are on, otherwise of the files next to the game. null = damaged
+    MagickSet taken();           // the chosen magicks for which there is a slot
+    void chooseMagicks();
+    bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
+    void magickRow(const char* label); // what is chosen, and the way to choose something else
+    std::string countdownTitle(const char* otherwise) const; // of screens that can be open while the lobby counts down
     // ui_menu.cpp
     void mainMenu();
     void trainingMenu();
     void trainingPanel();
     void startTutorial();
     void tutorialMenu();                         // while paused
-    void lesson(ImDrawList* d); // what to do now
-    float keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s); // with the player's keys for {names}. Returns the height; d may be null
     bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine); // true: clicked
     const Arena* mapFile(const std::string& id);
     void mapPreview(const std::string& id, glm::vec2 size);
@@ -92,34 +161,32 @@ private:
     ImTextureData* mapPicture(const std::string& id, float width) { return picture(m_pictureDir / "maps" / (id + ".jpg"), width); } // made by scripts/map_pictures.sh. Maps made by players have none
     void connectMenu();
     void settingsMenu();
-    void spellbook();
-    const GameData* rules();     // of the server we are on, otherwise of the files next to the game. null = damaged
-    MagickSet taken();           // the chosen magicks for which there is a slot
-    void chooseMagicks();
-    bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
     void join(std::string host, int port);
     void recentServers();
-    void magickRow(const char* label); // what is chosen, and the way to choose something else
     void lobby();
-    void lobbyRow(const RosterEntry& p, const std::string& state, ImVec4 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
+    void lobbyRow(const RosterEntry& p, const std::string& state, ImU32 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
     void runningMatch(); // the lobby, while others play
     void voting();
     void connecting();
     // ui_hud.cpp
     void overhead(ImDrawList* d, const WorldView& v);
     void scoreHeader(ImDrawList* d, const WorldView& v);
-    void points(ImDrawList* d, const WorldView& v, glm::vec2 mid);
-    void playerPanel(ImDrawList* d, const WorldView& v);
-    void messages(ImDrawList* d, const WorldView& v);
-    void connectionNews();
-    void scoreboard(const WorldView& v);
+    void points(ImDrawList* d, const WorldView& v);
+    void playerPanel(ImDrawList* d, const ActorState& me);
+    void effectChips(ImDrawList* d);
+    void elementKeys(ImDrawList* d);
+    void magickCards(ImDrawList* d, const GameData& gd);
+    void damageArcs(ImDrawList* d, const ActorState& me);
+    void watching(ImDrawList* d, const WorldView& v);
+    void lesson(ImDrawList* d);  // of the tutorial: what to do now
     void debugOverlay(ImDrawList* d);
-    void killFeed(ImDrawList* d, float dt);
-    void magickCards(ImDrawList* d, const GameData& gd, Magick match);
     void onElement(Element e, ElementSet& queue);
     void sideMasks(ImDrawList* d);
+    bool offScreen(ImDrawList* d, vec2 place, float r, const std::function<void(glm::vec2, float)>& symbol, ImU32 col); // false: it can be seen
+    void groundRing(ImDrawList* d, vec2 place, float radius, ImU32 col, ImU32 fill = 0);
     void edges(ImDrawList* d, glm::vec3 color, float alpha, float width);
     void feedback(ImDrawList* d, const WorldView& v, float dt);
+    void learned(int what); // a hint is not needed any more
 public:
     FrameTimes times; // for the overlay
     float cpuGame = 0, cpuScene = 0;
@@ -147,8 +214,8 @@ private:
     ImGuiID m_hovered = 0, m_hoveredBefore = 0; // the button under the mouse
     bool m_menu = false, m_askLeave = false;    // a menu is open: the keyboard works in it. "Leave the match?" is open
     float m_wantedScale = 1;
-    float m_scoreHeight = 0; // of the table of results, in the last frame
-    float m_hurt = 0, m_lastHealth = 0, m_goTime = 10;
+    HudLayout m_hud;         // of this frame
+    std::array<float, 4> m_veil{}; // how far each part of the HUD has made way for our wizard: top, middle, keys, magicks
     // Element queue: how fresh each slot is, a merge or cancel that is still visible, a refused cast
     float m_pop[kQueueSize]{};
     struct { Element a = Element::None, b = Element::None; float age = 10; int slot = 0; bool merged = false; } m_mix;
@@ -158,12 +225,33 @@ private:
     float m_magickReady[kMagickCount]{}; // -1 while a magick cools down, then the seconds since it is ready
     float m_recoverFrom = 0; // length of the pause after the last cast
     Magick m_denyMagick = Magick::None;
-    std::string m_denyText;
-    // Moments
-    std::string m_moment, m_momentSmall, m_killer;
-    ImU32 m_momentColor = 0;
-    float m_momentAge = 10, m_sinceKill = 100, m_beat = 0, m_spawnGlow = 0, m_healthTrail = 0, m_bigAge = 10;
+    // What has happened to us and to the match
+    Effects m_effects;
+    DamageLog m_damage;
+    Lane m_banner{1, 1.2f}, m_personal{3, 0.9f};
+    DeathStory m_death;
+    SpellName m_deathSpell;
+    u8 m_deathBy = kNoActor;
+    float m_respawnFull = 0;         // how long we were to wait
+    std::vector<Blow> m_blows;       // the last ones before we died
+    float m_deadFor = 0, m_cardTop = 0; // m_cardTop: of the card about our death, in pixels
+    bool m_castDown = false;
+    bool m_burning = false, m_outside = false, m_wet = false, m_frozen = false; // in the newest state
+    float m_sinceKill = 100, m_beat = 0, m_spawnGlow = 0, m_healthTrail = 0, m_lastHealth = 0, m_sinceHurt = 10, m_bigAge = 10;
     int m_series = 0;
+    int m_leader = -1;               // team, once somebody was ahead
+    float m_sinceLead = 100, m_lastTimer = 0;
+    int m_lastAlive = 0;
+    bool m_toldPoint = false, m_toldShrink = false;
+    // Signals
+    Wheel m_pingWheel{kPings - 1}, m_emoteWheel{kEmotes};
+    vec2 m_pingAt{0};
+    std::vector<PingMark> m_pings;
+    std::map<u8, EmoteMark> m_emotes;
+    float m_signalTokens = kSignalBurst;
+    // Spellbook
+    int m_bookTab = 0;
+    ElementSet m_bookMix;
     bool m_lived = false; // have we been on the field in this match?
     std::map<u8, std::string> m_lost; // whose connection is lost, by slot
     std::string m_lastBig;
@@ -179,8 +267,5 @@ private:
     std::optional<RejoinFile::Found> m_return; // a match to go back to
     float m_returnAge = 100; // since we looked for it
 };
-
-inline ImVec2 im(glm::vec2 v) { return {v.x, v.y}; }
-ImU32 toU32(glm::vec3 linear, float alpha = 1); // linear colour to ImGui
 
 } // namespace wz

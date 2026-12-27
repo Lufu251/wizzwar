@@ -1,5 +1,6 @@
 #pragma once
 #include "gfx/renderer.hpp"
+#include "keys.hpp"
 #include "recent.hpp"
 #include "types.hpp"
 #include <filesystem>
@@ -7,21 +8,10 @@
 
 namespace wz {
 
-enum class Action {
-    Water, Life, Shield, Cold, Lightning, Arcane, Earth, Fire, // same order as Element
-    Move, Cast, AreaModifier, SelfCast, Magick, Clear, Scoreboard, Count
-};
-constexpr int kActionCount = int(Action::Count);
 const char* actionName(Action a);
 
-struct Binding {
-    bool mouse = false;
-    int code = 0; // SDL scancode or SDL mouse button. 0 = unbound
-    bool operator==(const Binding&) const = default;
-};
 std::string bindingName(const Binding& b); // uses the player's keyboard layout
 
-using Bindings = std::array<Binding, kActionCount>;
 Bindings defaultBindings();
 
 struct Settings {
@@ -33,6 +23,11 @@ struct Settings {
     int fpsLimit = 0; // 0 = none
     float flash = 1; // brightness of short flashes
     float uiScale = 1, cameraShake = 1, cameraShift = 1, masterVolume = 0.7f, effectsVolume = 1, uiVolume = 0.8f, musicVolume = 0.6f;
+    int teamColours = 0;     // look::teamColours
+    bool showKeys = true;    // the elements with their keys, at the lower left
+    bool showPings = true, showEmotes = true; // of the others
+    enum Learned { Clearing = 1, Magicks = 2 };
+    int learned = 0;         // what the player has done before: the hints for it are gone
     Bindings keys = defaultBindings();
     MagickSet magicks = kDefaultMagicks; // taken into a fight, as far as the server has room for them
     bool simulateLag = false;

@@ -59,6 +59,7 @@ void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq) {
     const Actor& a = m.world.actors[slot];
     s.self = a.core;
     s.ackSeq = ackSeq;
+    s.times = {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect};
     s.respawnIn = a.used && !a.core.alive && m.mode != Mode::LastWizardStanding ? std::max(0.f, m.respawnDelay() - a.deadTime) : 0;
 }
 

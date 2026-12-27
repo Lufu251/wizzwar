@@ -2,15 +2,16 @@
 #include "elements.hpp"
 #include "json_util.hpp"
 #include "log.hpp"
+#include "style.hpp"
 #include <SDL3/SDL.h>
 
 namespace wz {
 
 static constexpr const char* kActionKeys[kActionCount] = {"water", "life", "shield", "cold", "lightning", "arcane", "earth", "fire",
-                                                          "move", "cast", "areaModifier", "selfCast", "magick", "clear", "scoreboard"};
+                                                          "move", "cast", "areaModifier", "selfCast", "magick", "clear", "scoreboard", "ping", "emote"};
 const char* actionName(Action a) {
     static constexpr const char* n[kActionCount] = {"Water", "Life", "Shield", "Cold", "Lightning", "Arcane", "Earth", "Fire",
-                                                    "Move (hold)", "Cast forward (hold)", "Cast around you (hold + cast)", "Cast on yourself", "Cast a magick", "Clear all elements", "Scoreboard (hold)"};
+                                                    "Move (hold)", "Cast forward (hold)", "Cast around you (hold + cast)", "Cast on yourself", "Cast a magick", "Clear all elements", "Scoreboard (hold)", "Ping for your team", "Emotes (hold)"};
     return n[int(a)];
 }
 
@@ -34,7 +35,7 @@ Bindings defaultBindings() {
     auto k = [](SDL_Scancode c) { return Binding{false, int(c)}; };
     auto m = [](int b) { return Binding{true, b}; };
     return {k(SDL_SCANCODE_Q), k(SDL_SCANCODE_W), k(SDL_SCANCODE_E), k(SDL_SCANCODE_R), k(SDL_SCANCODE_A), k(SDL_SCANCODE_S), k(SDL_SCANCODE_D), k(SDL_SCANCODE_F),
-            m(SDL_BUTTON_LEFT), m(SDL_BUTTON_RIGHT), k(SDL_SCANCODE_LSHIFT), m(SDL_BUTTON_MIDDLE), k(SDL_SCANCODE_SPACE), k(SDL_SCANCODE_C), k(SDL_SCANCODE_TAB)};
+            m(SDL_BUTTON_LEFT), m(SDL_BUTTON_RIGHT), k(SDL_SCANCODE_LSHIFT), m(SDL_BUTTON_MIDDLE), k(SDL_SCANCODE_SPACE), k(SDL_SCANCODE_C), k(SDL_SCANCODE_TAB), k(SDL_SCANCODE_G), k(SDL_SCANCODE_T)};
 }
 
 // Everything that is stored, listed once for both loading and saving.
@@ -57,6 +58,11 @@ template <class S, class F> static void fields(S& s, F&& f) {
     f("fullscreen", s.fullscreen);
     f("fpsLimit", s.fpsLimit);
     f("uiScale", s.uiScale);
+    f("teamColours", s.teamColours);
+    f("showKeys", s.showKeys);
+    f("showPings", s.showPings);
+    f("showEmotes", s.showEmotes);
+    f("learned", s.learned);
     f("cameraShake", s.cameraShake);
     f("cameraShift", s.cameraShift);
     f("masterVolume", s.masterVolume);
@@ -115,10 +121,15 @@ void Settings::load(const std::filesystem::path& file) {
                 if (it->is_object()) try {
                     rememberServer(servers, {it->value("name", "").substr(0, 64), it->value("address", "").substr(0, 255), wholeNumber(it->at("port"))});
                 } catch (const std::exception&) {}
-        if (j.contains("keys"))
+        if (j.contains("keys")) {
+            std::array<bool, kActionCount> stored{};
             for (int i = 0; i < kActionCount; ++i)
-                if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2)
+                if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2) {
                     keys[size_t(i)] = {b[0].get<bool>(), glm::clamp(wholeNumber(b[1]), 0, 511)};
+                    stored[size_t(i)] = true;
+                }
+            avoidClashes(keys, stored);
+        }
     } catch (const std::exception& e) {
         logInfo("settings: {}", e.what());
     }
@@ -134,6 +145,7 @@ void Settings::load(const std::filesystem::path& file) {
     flash = glm::clamp(flash, 0.f, 1.f);
     fpsLimit = glm::clamp(fpsLimit, 0, 1000);
     uiScale = glm::clamp(uiScale, 0.6f, 1.6f);
+    teamColours = glm::clamp(teamColours, 0, look::kTeamColours - 1);
     for (float* v : {&cameraShake, &cameraShift, &masterVolume, &effectsVolume, &uiVolume, &musicVolume}) *v = glm::clamp(*v, 0.f, 1.f);
     simLatency = glm::clamp(simLatency, 0, 1000);
     simJitter = glm::clamp(simJitter, 0, 200);

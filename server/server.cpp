@@ -114,7 +114,7 @@ void Server::pump(int waitMs) {
             c = {};
             c.peer = ev.peer;
             c.connectedAt = c.heardAt = m_now;
-            c.control.last = c.state.last = m_now;
+            c.control.last = c.state.last = c.signals.last = m_now;
             if (m_cfg.localOnly) enet_peer_timeout(ev.peer, 0, kLocalTimeout, kLocalTimeout);
             else enet_peer_timeout(ev.peer, 32, 3000, 8000);
             enet_peer_throttle_configure(ev.peer, 5000, 32, 0); // never drop snapshots on purpose
@@ -250,6 +250,9 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
             return;
         }
         break;
+    case Msg::Signal:
+        if (auto m = decode<SignalMsg>(data, n)) return passOn(c, *m);
+        break;
     case Msg::LeaveSandbox:
         if (decode<LeaveSandboxMsg>(data, n)) {
             if (m_match && m_match->mode == Mode::Sandbox) m_match->finish();
@@ -267,6 +270,20 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
     default: break;
     }
     strike(c, 20, "invalid packets");
+}
+
+// Pings are for the own team, emotes for everyone in the match
+void Server::passOn(Client& c, SignalMsg m) {
+    if (!m_match || !seat(c).playing || m.matchId != m_matchId) return; // too late
+    const bool ping = isPing(m.kind), alone = m_match->mode == Mode::Sandbox;
+    if (ping && !alone && !isTeamMode(m_match->mode)) return;
+    if (!c.signals.take(m_now)) return; // no reason to be angry: the key is easily pressed too often
+    m.slot = u8(c.slot);
+    const Arena& a = m_match->arena;
+    if (ping) a.clampInside(m.pos, 0);
+    else m.pos = {0, 0};
+    for (Client& o : m_clients)
+        if (o.slot >= 0 && seat(o).playing && (!ping || &o == &c || (!alone && seat(o).team == seat(c).team))) send(o, m, kChEvents, true);
 }
 
 void Server::onHello(Client& c, const u8* data, size_t n) {
@@ -457,10 +474,11 @@ void Server::sendMatchStart(Client& c) {
 }
 
 void Server::sendAwards(Client* only) {
-    if (m_awards.empty()) return;
+    if (m_lines.empty()) return;
     AwardsMsg m;
     m.matchId = m_matchId;
     m.awards = m_awards;
+    m.lines = m_lines;
     for (Client& c : m_clients)
         if (c.slot >= 0 && seat(c).playing && (!only || only == &c)) send(c, m, kChControl, true);
 }
@@ -608,6 +626,7 @@ void Server::startMatch() {
     m_startsAt = 0;
     m_waitFor = kNoTeam;
     m_awards.clear();
+    m_lines.clear();
     const Arena& arena = m_maps[m_mapIndex].arena;
     Mode mode = players.size() == 1 ? Mode::Sandbox : nextMode();
     m_match = std::make_unique<Match>(m_gd, arena, mode, m_cfg.limits, players, m_seed++);
@@ -720,6 +739,7 @@ void Server::tick() {
         if (m_tick % kSnapshotInterval == 0) sendState();
         if (before != Phase::MatchEnd && m_match->phase == Phase::MatchEnd) {
             m_awards = awardsFor(m_match->record);
+            m_lines = linesFor(m_match->record);
             sendAwards();
         }
         if (m_match->phase == Phase::MatchEnd || m_match->finished()) recordMatch(false);

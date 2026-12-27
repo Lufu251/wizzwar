@@ -1,4 +1,5 @@
 #include "awards.hpp"
+#include <cmath>
 #include <format>
 
 namespace wz {
@@ -57,6 +58,33 @@ std::vector<Award> awardsFor(MatchStats& stats) {
                 if (float v = rule.value(*p); v >= most && (best < 0 || v > most)) most = v, best = i;
         if (best < 0 || std::any_of(r.begin(), r.end(), [&](const Award& a) { return a.slot == best; })) continue;
         r.push_back({u8(best), AwardKind(k), u16(std::min(most, 65535.f))});
+    }
+    return r;
+}
+
+std::vector<MatchLine> linesFor(MatchStats& stats) {
+    auto whole = [](float v) { return u16(glm::clamp(std::round(v), 0.f, 65535.f)); };
+    std::vector<MatchLine> r;
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        const PlayerRecord* p = stats.player(i);
+        if (!p) continue;
+        MatchLine l;
+        l.slot = i;
+        l.damage = whole(p->damage), l.friendDamage = whole(p->friendDamage), l.healed = whole(p->healedFriends);
+        l.casts = whole(float(p->casts)), l.hits = whole(float(p->hits)), l.freezes = whole(float(p->freezes));
+        l.onPoint = whole(p->onPoint), l.longestLife = whole(std::max(p->longestLife, p->life));
+        const auto best = std::max_element(p->damageBy.begin(), p->damageBy.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+        if (best != p->damageBy.end() && best->second >= 1) {
+            Cause c;
+            c.id = 1;
+            c.way = best->first.way;
+            c.magick = best->first.magick;
+            for (Element e : best->first.elements)
+                if (e != Element::None) l.bestElements.add(e);
+            l.best = packCause(c);
+            l.bestDamage = whole(best->second);
+        }
+        r.push_back(l);
     }
     return r;
 }

@@ -32,6 +32,7 @@ void Input::press(Action a, bool down) {
     bool before = m_down[size_t(a)];
     m_down[size_t(a)] = down;
     if (!down || before) return;
+    m_tapped[size_t(a)] = true;
     if (int(a) < kBasicElementCount) {
         if (m_presses.size() < 16) m_presses.push_back(Element(int(a)));
     } else if (a == Action::Cast) {
@@ -47,7 +48,7 @@ void Input::press(Action a, bool down) {
 }
 
 void Input::releaseAll() {
-    m_down = {};
+    m_down = m_tapped = {};
     m_presses.clear();
     m_pulses = 0;
     m_castTicks = 0;

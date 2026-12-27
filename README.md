@@ -70,7 +70,7 @@ Some mixes are also **magicks**, cast with `Space`. There are twelve, and you ta
 | **Sanctuary** `W W E` | heals your side, and nothing can throw or freeze them there |
 | **Nullify** `S S E` | ends all walls, mines, storms and effects around you |
 
-The full rules are in the game, under **Spellbook**.
+The full rules are in the game, under **Spellbook**. Its **mixing table** shows what any three elements do, with real numbers, before you try them on your friends.
 
 ## The maps
 
@@ -114,7 +114,9 @@ Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies th
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match with **Join match**.
 - **Rematch** is one of the cards in the vote, and **Mix teams** deals out new ones.
 - **Fallen?** Watch the others until you are back. The mouse buttons for casting and walking choose whom.
-- **Awards** after the match for the most memorable deeds, not only the good ones.
+- **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
+- **You know what hit you.** An arc around your wizard points at the attacker, and after a death a small card names the spell, your last hits and what helps against it.
+- **After the match** you see your own numbers, your best spell and awards for the most memorable deeds, not only the good ones.
 - **Music** that gets more intense when it matters. It has its own volume, down to silent.
 
 ## Start playing
@@ -129,7 +131,7 @@ Everybody needs the same version of the game. If you lose the connection during 
 
 ## Controls
 
-Everything can be rebound under Settings > Controls.
+Everything can be rebound under Settings > Controls. The game always shows the keys you have chosen. If you already use `G` or `T` for something else, ping or emotes start without a key.
 
 | Input | Action |
 | --- | --- |
@@ -140,6 +142,8 @@ Everything can be rebound under Settings > Controls.
 | Middle mouse | cast on yourself |
 | Space | cast a magick, if the queue matches one that you took along |
 | C | clear all elements that are not cast yet |
+| G | ping for your team: tap for "look here", hold for danger, help, attack or defend |
+| T | hold for emotes. Everyone sees them |
 | Tab | scoreboard |
 | Mouse wheel | zoom |
 | Esc, F3, F11 | menu or one step back, network statistics, fullscreen |
@@ -159,6 +163,9 @@ Under Settings > Graphics and Settings > Game. The game explains each setting wh
 | Flash intensity | turn it down if flashes bother you; at 0 lightning fades instead of flickering |
 | Camera shake | at 0 the camera stays calm |
 | Interface size | menus, names and the display in a match, 60 to 160 % |
+| Team colours | blue and red, blue and orange, or purple and yellow. Each team also has a sign, moon or sun, so you never need the colour alone |
+| Element keys on screen | the eight elements with their keys at the lower left. Switch them off once you know them |
+| Pings of your team, emotes of others | switch them off if they distract you |
 | Camera follows cursor | how far the picture leans towards the cursor, 0 to 100 % |
 | Render resolution | the quickest way to more frames on a weak graphics card |
 

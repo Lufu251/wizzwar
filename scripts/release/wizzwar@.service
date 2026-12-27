@@ -1,0 +1,49 @@
+# Runs Wizzwar servers with systemd: they start with the computer and again after a crash.
+# The name after the @ chooses the settings: wizzwar@main reads /etc/wizzwar/main.json.
+# The game is expected in /opt/wizzwar. How to install it: docs/hosting.md
+
+[Unit]
+Description=Wizzwar server (%i)
+Documentation=https://github.com/Lufu251/wizzwar/blob/main/docs/hosting.md
+Wants=network-online.target
+After=network-online.target
+# Give up after 5 failed starts within a minute, for example because of a mistake in the settings
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+# The service has a user of its own that only exists while it runs. systemd hands it the settings, so
+# the file with the password can belong to root alone
+DynamicUser=yes
+LoadCredential=server.json:/etc/wizzwar/%i.json
+# The match files go next to the data, so every server gets a folder with a link to the data:
+# /var/lib/wizzwar/main/matches
+StateDirectory=wizzwar/%i
+WorkingDirectory=%S/wizzwar/%i
+ExecStartPre=ln -sfn /opt/wizzwar/data data
+ExecStart=/opt/wizzwar/wizzwar_server --data data --config ${CREDENTIALS_DIRECTORY}/server.json
+Restart=on-failure
+RestartSec=5
+
+# The server needs the network and its own folder, nothing else
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

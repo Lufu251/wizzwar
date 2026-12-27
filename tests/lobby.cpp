@@ -350,6 +350,10 @@ TEST(damaged_lobby_messages_are_refused) {
     std::mt19937 rng(11);
     AwardsMsg a;
     a.awards = {{1, AwardKind::Pushy, 2}, {2, AwardKind::IceAge, 9}};
+    MatchLine line;
+    line.slot = 3, line.damage = 210, line.bestDamage = 90, line.best = 0x8000;
+    line.bestElements.add(Element::Fire);
+    a.lines = {line, line};
     auto good = encode(a);
     REQUIRE(decode<AwardsMsg>(good.data(), good.size()));
     for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<AwardsMsg>(good.data(), cut));
@@ -363,6 +367,8 @@ TEST(damaged_lobby_messages_are_refused) {
         std::vector<u8> d(rng() % 60 + 1);
         for (u8& b : d) b = u8(rng());
         d[0] = u8(Msg::Awards); decode<AwardsMsg>(d.data(), d.size());
+        d[0] = u8(Msg::Signal);
+        if (auto m = decode<SignalMsg>(d.data(), d.size())) CHECK(m->kind < Signal::Count && m->slot < kMaxPlayers);
         d[0] = u8(Msg::Shuffle); CHECK(bool(decode<ShuffleMsg>(d.data(), d.size())) == (d.size() == 1));
         d[0] = u8(Msg::SetReady);
         if (auto m = decode<SetReadyMsg>(d.data(), d.size())) CHECK(m->ready <= kJoinMatch);
@@ -479,4 +485,94 @@ TEST(net_magicks_swap_is_predicted_like_on_the_server) {
     // In the sandbox another choice counts at once
     s.setMagicks(magickBit(Magick::Nullify));
     CHECK(l.until(1, [&] { return s.self.magicks == magickBit(Magick::Nullify); }));
+}
+
+// ---------------------------------------------------------------- pings and emotes
+
+struct Heard { // what every client has received
+    Lobby& l;
+    std::vector<std::vector<SignalMsg>> got;
+    explicit Heard(Lobby& lobby) : l(lobby), got(lobby.all.size()) {}
+    void listen(float seconds) {
+        for (auto& g : got) g.clear();
+        l.run(seconds, [&] {
+            for (size_t i = 0; i < got.size(); ++i)
+                for (const SignalMsg& s : l.all[i]->takeSignals()) got[i].push_back(s);
+            return false;
+        });
+    }
+};
+static void startMatch(Lobby& l) {
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(6, [&] { return std::all_of(l.all.begin(), l.all.end(), [](Session* s) { return s->state == S::Match; }); }));
+}
+TEST(net_signals_pings_reach_the_team_and_emotes_everyone) {
+    Lobby l(counting(0.3f), 4);
+    startMatch(l);
+    Heard h(l);
+    l.all[0]->signal(Signal::Danger, {3, -2});
+    h.listen(0.4f);
+    for (size_t i = 0; i < 4; ++i) {
+        const bool friends = entry(l, i).team == entry(l, 0).team;
+        REQUIRE(h.got[i].size() == (friends ? 1u : 0u));
+        if (friends) CHECK(h.got[i][0].slot == l.all[0]->slot && h.got[i][0].kind == Signal::Danger && glm::distance(h.got[i][0].pos, vec2(3, -2)) < 0.02f);
+    }
+    l.all[1]->signal(Signal::Sorry);
+    l.all[2]->signal(Signal::Look, {120, -127}); // far outside
+    h.listen(0.4f);
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(std::count_if(h.got[i].begin(), h.got[i].end(), [&](const SignalMsg& s) { return s.kind == Signal::Sorry && s.slot == l.all[1]->slot; }) == 1);
+        for (const SignalMsg& s : h.got[i])
+            if (s.kind == Signal::Look) CHECK(std::abs(s.pos.x) <= l.server.match()->arena.half.x && std::abs(s.pos.y) <= l.server.match()->arena.half.y);
+    }
+}
+TEST(net_signals_a_flood_is_ignored_and_nobody_is_thrown_out) {
+    Lobby l(counting(0.3f), 2);
+    startMatch(l);
+    Heard h(l);
+    for (int i = 0; i < 12; ++i) l.all[0]->signal(Signal::Laugh); // many more would be too many packets of any kind
+    h.listen(1);
+    CHECK(h.got[1].size() >= size_t(kSignalBurst) && h.got[1].size() <= size_t(kSignalBurst) + 1);
+    CHECK(l.all[0]->state == S::Match);
+    h.listen(2.2f);
+    l.all[0]->signal(Signal::Hello);
+    h.listen(0.3f);
+    CHECK(h.got[1].size() == 1); // after a moment it works again
+}
+TEST(net_signals_pings_are_not_for_those_who_fight_alone) {
+    Lobby l(counting(0.3f, "lws"), 2);
+    startMatch(l);
+    Heard h(l);
+    l.all[0]->signal(Signal::Attack, {0, 0});
+    l.all[0]->signal(Signal::WellPlayed);
+    h.listen(0.4f);
+    CHECK(h.got[0].size() == 1 && h.got[1].size() == 1 && h.got[1][0].kind == Signal::WellPlayed);
+}
+TEST(net_the_summary_has_a_line_for_everyone_who_played) {
+    Lobby l(counting(0.3f), 3);
+    startMatch(l);
+    REQUIRE(l.until(6, [&] { return l.server.match()->phase == Phase::Playing; }));
+    PlayerRecord& p = *l.server.match()->record.player(l.all[1]->slot);
+    Cause c;
+    c.id = 1;
+    c.way = Way::Forward;
+    c.spell.add(Element::Arcane), c.spell.add(Element::Fire);
+    p.damageBy[SpellKey(c)] = 77;
+    p.damage = 80;
+    l.server.match()->timer = 0.01f;
+    REQUIRE(l.until(2, [&] { return !l.all[0]->lines.empty(); }));
+    REQUIRE(l.all[0]->lines.size() == 3);
+    for (const MatchLine& m : l.all[0]->lines)
+        if (m.slot == l.all[1]->slot) CHECK(m.damage == 80 && m.bestDamage == 77 && spellTitle(unpackCause(m.best, m.bestElements)) == "Beam");
+        else CHECK(m.damage == 0 && m.best == 0);
+}
+TEST(net_the_times_of_effects_are_only_for_oneself) {
+    Lobby l(counting(0.3f), 2);
+    startMatch(l);
+    REQUIRE(l.until(6, [&] { return l.server.match()->phase == Phase::Playing; }));
+    Actor& a = l.server.match()->world.actors[l.all[0]->slot];
+    a.protect = 0;
+    a.wet = 5;
+    wait(l, 0.3f);
+    CHECK(std::abs(l.all[0]->times().wet - a.wet) < 0.15f && l.all[1]->times().wet == 0);
 }

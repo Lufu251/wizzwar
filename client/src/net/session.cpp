@@ -140,6 +140,8 @@ void Session::close() {
     roster = {};
     rules.reset();
     awards.clear();
+    lines.clear();
+    m_signals.clear();
     m_startsAt = -1;
 }
 
@@ -292,7 +294,10 @@ void Session::onPacket(const u8* data, size_t n) {
         }
         break;
     case Msg::Awards:
-        if (auto m = decode<AwardsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) awards = std::move(m->awards);
+        if (auto m = decode<AwardsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) awards = std::move(m->awards), lines = std::move(m->lines);
+        break;
+    case Msg::Signal:
+        if (auto m = decode<SignalMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId && m_signals.size() < 64) m_signals.push_back(*m);
         break;
     default: break;
     }
@@ -312,6 +317,8 @@ void Session::onMatchStart(MatchStartMsg&& m) {
     matchInfo = std::move(m);
     ++matchCounter;
     awards.clear();
+    lines.clear();
+    m_signals.clear();
     m_startsAt = -1;
     state = State::Match;
     m_snaps.clear();
@@ -646,6 +653,14 @@ void Session::joinMatch() {
     send(m, kChControl, true);
 }
 void Session::shuffleTeams() { send(ShuffleMsg{}, kChControl, true); }
+void Session::signal(Signal kind, vec2 pos) {
+    SignalMsg m;
+    m.matchId = matchInfo.matchId;
+    m.kind = kind;
+    m.pos = pos;
+    send(m, kChControl, true);
+}
+std::vector<SignalMsg> Session::takeSignals() { return std::exchange(m_signals, {}); }
 void Session::leaveSandbox() { send(LeaveSandboxMsg{}, kChControl, true); }
 void Session::training(const TrainingOptions& o, int reset) {
     TrainingMsg m;
