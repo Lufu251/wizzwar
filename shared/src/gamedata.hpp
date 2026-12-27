@@ -3,6 +3,7 @@
 #include "types.hpp"
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace wz {
 
@@ -24,9 +25,9 @@ struct GameData {
     struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale, cooldown; } lightning;
     struct { float range, fireWaterRange, cone, maxDuration, damageScale, turnRate, moveSpeedScale, knockbackPerSecond; } spray;
     struct { float radius, damageScale, cooldown; } area;
-    struct { float damageScale, healScale, cooldown, burstRadius, burstScale; } self; // burst: radius in units, scale like area.damageScale
+    struct { float damageScale, healScale, cooldown, burstRadius, burstScale, healReserve, healRecovery; } self; // burst: radius in units, scale like area.damageScale
     struct { float absorb, duration, resistance, resistanceDuration, healPerSecondScale, healDuration; } ward;
-    struct StructureData { float health, duration, distance, halfLength, halfThickness, ringRadius, damageScale, touchReach; }; // touchReach: how far the elements in a solid wall reach
+    struct StructureData { float health, duration, distance, halfLength, halfThickness, ringRadius, damageScale, touchReach, frailty = 1; }; // touchReach: how far the elements in a solid wall reach. frailty: a barrier against beams, a solid wall against everything but Earth
     StructureData barrier, solidWall, stormWall, mine;
     struct { int count; float spacing, healScale; } mines;
     struct MineType { float triggerRadius, armTime, blastRadius, damageScale, knockback, freeze, fieldRadius, fieldDuration, fieldScale; int bolts; };
@@ -60,6 +61,25 @@ struct GameData {
     struct { int scoreToWin, scoreToWinOnePoint; float timeLimit, respawnDelay, radius, time, timeTogether, neutralizeScale, decayTime; } capture;
     struct { int dummies; float dummyHealth, dummyRespawnDelay, dummyRegenDelay, dummyRegen, respawnDelay; } sandbox;
     float countdown, matchEndDelay;
+    struct BotSkill { float reaction, aimError, pressTime, pause; int elements; float lead, combos, magicks, dodge, choice; }; // aimError in radians
+    std::array<BotSkill, int(BotLevel::Count)> bots; // by BotLevel
+
+
+    // The Long Night, see data/balance/night.json
+    struct FoeData { float health = 1, speed = 1, turn = 1, size = 1, warning = 1, pauseMin = 1, pauseMax = 1, lead = 0; }; // shares of a wizard's; seconds
+    std::array<FoeData, kFoeCount> foes; // None: the same as a wizard
+    struct Head { int one = 0; float more = 0; int with(int wizards) const { return one + int(more * float(std::max(0, wizards - 1)) + 0.001f); } }; // for one wizard, and for each further one
+    struct Wave { std::array<Head, kFoeCount> foes; int phases = 1; }; // phases: of the Lich
+    struct {
+        float pause, rise;
+        vec2 between{1}; // for one wizard, for eight
+        Head atOnce;
+        std::vector<Wave> waves;
+        float lichHealthMore; // for each further wizard, as a share of what the balance data say
+        float raiseTime, raisePause, raiseBreak; // raiseBreak: share of the health that has to be taken to stop it
+        Head raise;
+    } night;
+    const FoeData& foe(Foe f) const { return foes[size_t(f)]; }
 
     float stack(int copies) const { return copies <= 0 ? 0.f : stacking[std::min(copies, 3) - 1]; }
     Magick findMagick(const ElementSet& queue) const; // of all there are

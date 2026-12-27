@@ -26,13 +26,14 @@ template <class M> void Session::send(const M& m, u8 channel, bool reliable) {
     if (enet_peer_send(m_peer, channel, p) < 0) enet_packet_destroy(p);
 }
 
-void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local) {
+void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local, Token hostKey) {
     disconnect();
     error.clear();
     wrongPassword = false;
     m_name = name;
     m_password = password;
     m_local = local;
+    m_hostKey = hostKey;
     m_simulateLag = simulateLag;
     m_address = host;
     m_port = port;
@@ -212,6 +213,8 @@ void Session::update(double now) {
             h.password = m_password;
             h.token = place.token;
             h.magicks = m_knownMagicks = m_magicks;
+            h.look = m_knownLook = m_look;
+            h.hostKey = m_hostKey;
             send(h, kChControl, true);
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
             m_heardAt = now;
@@ -224,9 +227,10 @@ void Session::update(double now) {
             else fail(!error.empty() ? error : state == State::Connecting ? kNoAnswer : "Lost the connection to the server.");
         }
     }
-    if (m_magicks != m_knownMagicks && (state == State::Lobby || state == State::Match)) {
+    if ((m_magicks != m_knownMagicks || m_look != m_knownLook) && (state == State::Lobby || state == State::Match)) {
         MagicksMsg m;
         m.magicks = m_knownMagicks = m_magicks;
+        m.look = m_knownLook = m_look;
         send(m, kChControl, true);
     }
     if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail(kNoAnswer);
@@ -294,7 +298,7 @@ void Session::onPacket(const u8* data, size_t n) {
         }
         break;
     case Msg::Awards:
-        if (auto m = decode<AwardsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) awards = std::move(m->awards), lines = std::move(m->lines);
+        if (auto m = decode<AwardsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) awards = std::move(m->awards), lines = std::move(m->lines), fought = m->seconds;
         break;
     case Msg::Signal:
         if (auto m = decode<SignalMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId && m_signals.size() < 64) m_signals.push_back(*m);
@@ -308,12 +312,13 @@ void Session::onMatchStart(MatchStartMsg&& m) {
         if (mapChecksum(m.mapJson) != m.mapSum) throw std::runtime_error("the map \"" + m.mapId + "\" arrived damaged");
         gd = std::make_unique<GameData>(parseGameData(m.balance));
         rules = std::make_unique<GameData>(*gd); // the files on the server may have changed since we joined
-        arena = std::make_unique<Arena>(parseArena(m.mapId, m.mapJson));
+        arena = std::make_shared<Arena>(parseArena(m.mapId, m.mapJson));
     } catch (const std::exception& e) {
         return fail(std::string("The server sent data this version cannot use: ") + e.what());
     }
     m.mapJson.clear();
     m.balance.clear();
+    slot = m.slot; // another one if we took over from a bot
     matchInfo = std::move(m);
     ++matchCounter;
     awards.clear();
@@ -473,7 +478,7 @@ void Session::predictStructure(const CastEvent& c, u32 inputSeq) {
 void Session::predictLightning(const CastEvent& c) {
     std::vector<LightningTarget> targets;
     for (const ActorState& a : view(1).actors)
-        if (a.id != slot && (a.status & StAlive)) targets.push_back({a.id, a.pos});
+        if (a.id != slot && (a.status & StAlive)) targets.push_back({a.id, a.pos, gd->foe(a.foe).size});
     for (const LightningBolt& b : planLightning(c, *gd, *arena, walls(), targets)) {
         GameEvent e;
         e.type = EventType::Bolt;
@@ -503,7 +508,7 @@ void Session::stepGhosts() {
         bool hit = g.life <= 0 || arena->hitsTall(g.pos, g.radius * 0.5f) || arena->raycast(g.pos, glm::normalize(g.vel), 0.05f) <= 0;
         for (const Obb& b : w) hit = hit || distanceTo(b, g.pos) < g.radius;
         for (const ActorState& a : v.actors)
-            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius) hit = g.atWizard = true;
+            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius * gd->foe(a.foe).size) hit = g.atWizard = true;
         g.hidden = hit;
         if (hit && !g.atWizard) { // walls do not move, so there is no need to wait: burst right away
             GameEvent e;
@@ -549,6 +554,7 @@ WorldView Session::view(float alpha) const {
     v.respawnIn = now.respawnIn;
     v.round = now.round;
     v.winner = now.winner;
+    v.foesLeft = now.foesLeft;
     v.teamScore[0] = now.teamScore[0];
     v.teamScore[1] = now.teamScore[1];
     v.points = now.points;
@@ -596,8 +602,13 @@ WorldView Session::view(float alpha) const {
             v.projectiles.push_back(p);
         }
     // Our own walls: the newest state, and as old as they look here. Everyone else's: together with their wizards.
-    for (const StructureState& s : a->structures)
-        if (s.owner != slot) v.structures.push_back(s);
+    for (StructureState s : a->structures) {
+        if (s.owner == slot) continue;
+        if (b && s.kind == StructureKind::Barrier) // a Bulwark carries theirs along
+            for (const StructureState& y : b->structures)
+                if (y.id == s.id) s.box.pos = glm::mix(s.box.pos, y.box.pos, t), s.box.angle += wrapAngle(y.box.angle - s.box.angle) * t;
+        v.structures.push_back(s);
+    }
     auto own = [&](StructureState s) {
         if (auto it = m_wallBorn.find(s.castSeq); it != m_wallBorn.end()) s.age = float(m_now - it->second);
         s.id = u16(50000 + s.castSeq % 900 * 16 + s.index); // the same before and after the server has confirmed it
@@ -652,6 +663,17 @@ void Session::joinMatch() {
     m.ready = kJoinMatch;
     send(m, kChControl, true);
 }
+void Session::toLobby() {
+    SetReadyMsg m;
+    m.ready = kToLobby;
+    send(m, kChControl, true);
+}
+void Session::kick(u8 id) {
+    KickMsg m;
+    m.slot = id;
+    send(m, kChControl, true);
+}
+void Session::setup(const SetupMsg& m) { send(m, kChControl, true); }
 void Session::shuffleTeams() { send(ShuffleMsg{}, kChControl, true); }
 void Session::signal(Signal kind, vec2 pos) {
     SignalMsg m;
@@ -669,6 +691,7 @@ void Session::training(const TrainingOptions& o, int reset) {
     m.cooldowns = o.cooldowns;
     m.spell = o.spell;
     m.comeBack = o.comeBack;
+    m.foe = o.foe;
     m.reset = u8(reset);
     send(m, kChControl, true);
 }

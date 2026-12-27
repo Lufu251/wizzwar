@@ -23,10 +23,10 @@ template <class F> static void everyLayout(F&& f) {
     for (Screen s : kScreens)
         for (float size : kSizes)
             for (int magicks : {0, 3, 5, kMagickCount})
-                for (int below = 0; below < 5; ++below)
+                for (int below = 0; below < 7; ++below) // up to three points, everybody with rounds, everybody in the night, the same with the Lich
                     for (bool keys : {true, false}) {
                         const float scale = std::max(std::min(s.h / 1080, s.w / 1500) * size, 0.4f); // as in Ui::begin
-                        HudWants w{magicks, keys, below < 4 ? below : 0, below == 4};
+                        HudWants w{magicks, keys, below < 4 ? below : 0, below >= 4, below == 4, below == 6};
                         f(HudLayout({s.w, s.h}, scale, w), s, w, size);
                     }
 }
@@ -44,7 +44,7 @@ TEST(hud_nothing_overlaps_or_leaves_the_screen) {
                     if (++bad < 6) std::printf("    %gx%g at %g: %zu (%g %g %g %g) and %zu (%g %g %g %g)\n", double(s.w), double(s.h), double(size), i, double(all[i].x0), double(all[i].y0), double(all[i].x1), double(all[i].y1), k, double(all[k].x0), double(all[k].y0), double(all[k].x1), double(all[k].y1));
                 }
         if (l.death.overlaps(l.magicks) || l.lesson.empty()) std::printf("    %gx%g at %g, %d magicks: death or lesson\n", double(s.w), double(s.h), double(size), w.magicks);
-        bad += l.death.overlaps(l.magicks) || l.lesson.overlaps(l.score) || l.lesson.overlaps(l.second) || l.lesson.overlaps(l.keys) || l.lesson.overlaps(l.feed);
+        bad += l.death.overlaps(l.magicks) || l.lesson.overlaps(l.queue) || l.lesson.overlaps(l.keys) || l.lesson.overlaps(l.feed);
     });
     CHECK(bad == 0);
 }
@@ -79,7 +79,7 @@ TEST(hud_arrows_never_lie_on_other_things) {
             const float a = 2 * kPi * float(i) / 72;
             const glm::vec2 dir{std::cos(a), std::sin(a)}, p = l.atEdge(dir * 3.f, r);
             CHECK(l.frame.holds(p));
-            for (const Box& b : l.zones()) CHECK(!b.holds(p));
+            for (const Box& b : l.taken()) CHECK(!b.holds(p));
             CHECK(glm::dot(glm::normalize(p - l.frame.middle()), dir) > 0.999f); // still points the right way
         }
     });
@@ -258,7 +258,7 @@ struct Field {
         w.deaths.clear();
         log.update(kDt);
         const Actor& a = w.actors[0];
-        effects.update(a.core, {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect}, u16(a.resistMask | (a.regenTime > 0 ? 1 << int(Life) : 0)));
+        effects.update(a.core, {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect, a.tired / testData().self.healReserve * testData().self.healRecovery}, u16(a.resistMask | (a.regenTime > 0 ? 1 << int(Life) : 0)));
     }
     void run(float seconds) {
         for (int i = 0; i < int(seconds * kTickRate + 0.5f); ++i) step();

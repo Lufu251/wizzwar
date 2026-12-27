@@ -10,11 +10,12 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 #include <stdexcept>
+#include <thread>
 
 namespace wz {
 
 static constexpr VkFormat kFineHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kSmallHdr = VK_FORMAT_B10G11R11_UFLOAT_PACK32, kDepth = VK_FORMAT_D32_SFLOAT;
-static constexpr uint32_t kMaxTextures = 64, kGroundTexture = kMaxTextures - 1; // the last one is the painted ground
+static constexpr uint32_t kMaxTextures = 64, kGroundTexture = kMaxTextures - 1, kFieldTexture = kMaxTextures - 2; // the last two belong to the map: the painted ground, and how it shines
 static constexpr int kBloomLevels = 5;
 static constexpr int kTilesX = 48, kTilesY = 27;
 static constexpr uint32_t kLightShadowTile = 512;
@@ -29,7 +30,7 @@ struct SceneUniform { // layout matches common.glsl
     glm::mat4 viewProj, lightViewProj, invViewProj;
     glm::vec4 camPos, camRight, camUp, sunDir, sunColor, ambient, skyTop, skyBottom, params, viewport, safeZone, fog, fog2, grid, character;
     glm::vec4 peek[kMaxPeeks];
-    glm::vec4 ground, movers[kMaxMovers];
+    glm::vec4 ground, movers[kMaxMovers], ripples[kMaxRipples], bodies[kMaxBodies];
 };
 struct GpuInstance {
     glm::mat4 model;
@@ -52,7 +53,7 @@ struct Renderer::PipelineDesc {
     bool nearer = false;                 // only what is really nearer is drawn, not what is at the same depth
 };
 // What needs different parts of mesh.frag. Only Cut and Any can leave out pixels, which slows down everything behind them.
-enum MeshKind { Scenery, Cut, Any, TheGround, PlantsKind, MeshKinds };
+enum MeshKind { Scenery, Cut, Any, TheGround, PlantsKind, Below, MeshKinds };
 struct GpuLight { glm::vec4 posRadius, color; };
 
 Renderer::Renderer(SDL_Window* window, VkExtent2D headlessSize, const GraphicsOptions& opt, const std::filesystem::path& shaderDir, bool validation)
@@ -304,11 +305,12 @@ void Renderer::createPipelines() {
         {&m_pointShadowPipe, {.vert = "shadow_point.vert", .frag = nullptr, .input = Layout::Mesh, .depth = true, .depthWrite = true, .shadow = true}},
         {&m_aoPipe, {.vert = "fullscreen.vert", .frag = "ao.frag", .color = kSingle}},
         {&m_aoBlurPipe, {.vert = "fullscreen.vert", .frag = "ao_blur.frag", .color = kSingle}},
-        {&m_meshPipes[Scenery], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = 0}},
-        {&m_meshPipes[Cut], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = MeshProp}},
+        {&m_meshPipes[Scenery], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = kMaterials}},
+        {&m_meshPipes[Cut], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = MeshProp | kMaterials}},
         {&m_meshPipes[Any], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms}},
         {&m_meshPipes[TheGround], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = 0, .always = MeshGround, .nearer = true}}, // it comes last, but what lies on it wins
         {&m_meshPipes[PlantsKind], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = false, .samples = ms, .possible = 0, .always = MeshPainted | MeshFoliage}}, // no depth, so that they get no outlines
+        {&m_meshPipes[Below], {.vert = "mesh.vert", .frag = "mesh.frag", .input = Layout::Mesh, .depth = true, .depthWrite = true, .samples = ms, .possible = MeshPainted | MeshAbyss | MeshWater, .always = MeshBelow}}, // leaves nothing out, so the card can skip all of it that the ground covers
         {&m_skyPipe, {.vert = "fullscreen.vert", .frag = "sky.frag", .depth = true, .samples = ms}},
         {&m_outlinePipe, {.vert = "fullscreen.vert", .frag = "outline.frag", .depth = true, .blend = Blend::Premultiplied}},
         {&m_particlePipe, {.vert = "particle.vert", .frag = "particle.frag", .depth = true, .blend = Blend::Premultiplied}},
@@ -336,7 +338,7 @@ Renderer::Memory Renderer::memory() const {
     return {s.total.statistics.allocationBytes, s.total.statistics.allocationCount, m_sets, m_dev.swapchains};
 }
 void Renderer::destroyPipelines() {
-    for (VkPipeline* p : {&m_pointShadowPipe, &m_aoPipe, &m_aoBlurPipe, &m_shadowPipe, &m_meshPipes[0], &m_meshPipes[1], &m_meshPipes[2], &m_meshPipes[3], &m_meshPipes[4], &m_skyPipe, &m_outlinePipe, &m_particlePipe, &m_fxPipe, &m_downPipe, &m_upPipe, &m_postPipe, &m_uiPipe}) {
+    for (VkPipeline* p : {&m_pointShadowPipe, &m_aoPipe, &m_aoBlurPipe, &m_shadowPipe, &m_meshPipes[0], &m_meshPipes[1], &m_meshPipes[2], &m_meshPipes[3], &m_meshPipes[4], &m_meshPipes[5], &m_skyPipe, &m_outlinePipe, &m_particlePipe, &m_fxPipe, &m_downPipe, &m_upPipe, &m_postPipe, &m_uiPipe}) {
         vkDestroyPipeline(m_dev.device, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -422,7 +424,7 @@ void Renderer::setOptions(const GraphicsOptions& o) {
 
 uint32_t Renderer::addTexture(const ImageData& img) {
     if (auto it = m_textureById.find(img.id); it != m_textureById.end()) return it->second;
-    if (m_textures.size() >= kGroundTexture) {
+    if (m_textures.size() >= kFieldTexture) {
         logInfo("too many textures; using white");
         return 0;
     }
@@ -468,27 +470,69 @@ uint32_t Renderer::addMesh(const std::vector<Vertex>& v, const std::vector<uint3
 
 struct MapOnCard {
     Buffer vertices, indices;
-    Image ground;
+    Image ground, field;
     glm::vec2 half{1};
     std::vector<MapMeshes::Part> parts;
 };
 
-std::shared_ptr<const MapOnCard> Renderer::addMap(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half, const MapMeshes& m) {
+constexpr VkDeviceSize kPieceOfMap = 4 << 20;
+
+std::function<std::shared_ptr<const MapOnCard>()> Renderer::addMap(const Picture& ground, const Picture& field, glm::vec2 half, const MapMeshes& m) {
     // Frames keep the map they show until they are finished, so the last owner can always destroy it at once
     std::shared_ptr<MapOnCard> c(new MapOnCard, [this](MapOnCard* c) {
         m_dev.destroy(c->vertices);
         m_dev.destroy(c->indices);
         m_dev.destroy(c->ground);
+        m_dev.destroy(c->field);
         delete c;
     });
     c->half = half;
     c->parts = m.parts;
-    c->ground = m_dev.createTexture(rgba, w, h, true);
-    if (!m.vertices.empty()) {
-        c->vertices = m_dev.createFilled(m.vertices.data(), m.vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        c->indices = m_dev.createFilled(m.indices.data(), m.indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    // The card reads the data from buffers that are filled here. They are small, because the driver lets nobody draw while it makes or frees one
+    struct Piece { Buffer buf; int what; VkDeviceSize to, size; };
+    std::shared_ptr<std::vector<Piece>> pieces(new std::vector<Piece>, [this](std::vector<Piece>* v) {
+        for (Piece& p : *v) m_dev.destroy(p.buf), std::this_thread::sleep_for(std::chrono::microseconds(200));
+        delete v;
+    });
+    struct Source { const void* data; VkDeviceSize size, unit; }; // only whole units (rows of a picture) go into a piece
+    const Source sources[4] = {{ground.rgba, VkDeviceSize(ground.w) * ground.h * 4, VkDeviceSize(ground.w) * 4}, {field.rgba, VkDeviceSize(field.w) * field.h * 4, VkDeviceSize(field.w) * 4},
+                               {m.vertices.data(), m.vertices.size() * sizeof(Vertex), sizeof(Vertex)}, {m.indices.data(), m.indices.size() * sizeof(uint32_t), sizeof(uint32_t)}};
+    for (int i = 0; i < 4; ++i) {
+        const Source& from = sources[i];
+        const VkDeviceSize most = std::max<VkDeviceSize>(kPieceOfMap / from.unit, 1) * from.unit;
+        for (VkDeviceSize at = 0; at < from.size; at += most) {
+            const VkDeviceSize n = std::min(most, from.size - at);
+            pieces->push_back({m_dev.createBuffer(n, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true), i, at, n});
+            std::memcpy(pieces->back().buf.mapped, static_cast<const char*>(from.data) + at, n);
+        }
     }
-    return c;
+    const auto picture = [&](const Picture& p, VkFormat f) { return m_dev.createImage({uint32_t(p.w), uint32_t(p.h)}, f, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT); };
+    c->ground = picture(ground, VK_FORMAT_R8G8B8A8_SRGB);
+    c->field = picture(field, VK_FORMAT_R8G8B8A8_UNORM);
+    if (!m.vertices.empty()) {
+        c->vertices = m_dev.createBuffer(sources[2].size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+        c->indices = m_dev.createBuffer(sources[3].size, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
+    }
+    return [this, c, pieces]() -> std::shared_ptr<const MapOnCard> {
+        m_dev.immediate([&](VkCommandBuffer cb) {
+            for (Image* i : {&c->ground, &c->field}) transition(cb, i->handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            for (const Piece& p : *pieces)
+                if (p.what < 2) {
+                    const Image& i = p.what ? c->field : c->ground;
+                    const uint32_t row = i.extent.width * 4;
+                    VkBufferImageCopy r{};
+                    r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                    r.imageOffset = {0, int32_t(p.to / row), 0};
+                    r.imageExtent = {i.extent.width, uint32_t(p.size / row), 1};
+                    vkCmdCopyBufferToImage(cb, p.buf.handle, i.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+                } else {
+                    const VkBufferCopy r{0, p.to, p.size};
+                    vkCmdCopyBuffer(cb, p.buf.handle, (p.what == 2 ? c->vertices : c->indices).handle, 1, &r);
+                }
+            for (Image* i : {&c->ground, &c->field}) transition(cb, i->handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        });
+        return c;
+    };
 }
 
 void Renderer::uploadMeshes() {
@@ -609,14 +653,14 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     if (f.map != s.map) { // this frame's last use of the old one is over
         f.map = s.map;
         if (f.map) {
-            VkDescriptorImageInfo ii{m_linear, f.map->ground.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkDescriptorImageInfo ii[2] = {{m_linear, f.map->field.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {m_linear, f.map->ground.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
             VkWriteDescriptorSet d{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             d.dstSet = f.set;
             d.dstBinding = 3;
-            d.dstArrayElement = kGroundTexture;
-            d.descriptorCount = 1;
+            d.dstArrayElement = kFieldTexture; // and the ground after it
+            d.descriptorCount = 2;
             d.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            d.pImageInfo = &ii;
+            d.pImageInfo = ii;
             vkUpdateDescriptorSets(m_dev.device, 1, &d, 0, nullptr);
         }
     }
@@ -658,8 +702,15 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     u.character = s.character;
     for (size_t i = 0; i < std::min(s.peeks.size(), size_t(kMaxPeeks)); ++i) u.peek[i] = glm::vec4(s.peeks[i].pos, s.peeks[i].radius);
     u.safeZone.y = float(std::min(s.peeks.size(), size_t(kMaxPeeks)));
+    for (size_t i = 0, n = 0; i < s.bodies.size() && n < size_t(kMaxBodies); ++i) {
+        const glm::vec4 p = u.viewProj * glm::vec4(s.bodies[i].pos, 1);
+        if (p.w < s.nearZ || std::abs(p.x) > p.w * 1.3f || std::abs(p.y) > p.w * 1.3f) continue;
+        const float metre = std::abs(s.proj[1][1]) * 0.5f * u.viewport.y / p.w * s.bodies[i].radius;
+        u.bodies[n++] = {(p.x / p.w * 0.5f + 0.5f) * u.viewport.x, (p.y / p.w * 0.5f + 0.5f) * u.viewport.y, 0.66f * metre, 1.05f * metre};
+    }
     u.ground = {f.map ? f.map->half : glm::vec2(1), s.lava, float(std::min(s.movers.size(), size_t(kMaxMovers)))};
     for (size_t i = 0; i < std::min(s.movers.size(), size_t(kMaxMovers)); ++i) u.movers[i] = glm::vec4(s.movers[i].pos, s.movers[i].radius);
+    for (size_t i = 0; i < std::min(s.ripples.size(), size_t(kMaxRipples)); ++i) u.ripples[i] = s.ripples[i];
     LightView lv = chooseLights(s);
     u.grid = {kTilesX, kTilesY, float(lv.chosen.size()), 0};
     std::memcpy(f.scene.mapped, &u, sizeof u);
@@ -716,7 +767,7 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
         // The ground comes after what stands on it, and then what lies below its holes: hidden pixels are not computed that way.
         // Plants are last because they leave no depth. They were sorted from north to south when they were made, the camera never turns
         const MeshInstance& m = s.meshes[i];
-        uint64_t rank = m.flags & MeshFoliage ? 3 : m.flags & (MeshAbyss | MeshPainted) ? 2 : m.flags & MeshGround ? 1 : 0;
+        uint64_t rank = m.flags & MeshFoliage ? 3 : m.flags & (MeshBelow | MeshPainted) ? 2 : m.flags & MeshGround ? 1 : 0;
         m_sorted.push_back({rank << 40 | uint64_t(m.prim) << 1 | uint64_t(!m.shadow), uint32_t(i)});
     }
     std::sort(m_sorted.begin(), m_sorted.end());
@@ -767,7 +818,7 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
             glm::vec3 at(balls[k]);
             if (!view.sees(at, balls[k].w)) continue;
             const uint32_t flags = group[k].misc.z;
-            int kind = flags & MeshFoliage ? PlantsKind : flags & MeshGround ? TheGround : flags & ~uint32_t(MeshProp) ? Any : flags && inTheWay(at, balls[k].w) ? Cut : Scenery;
+            int kind = flags & MeshFoliage ? PlantsKind : flags & MeshGround ? TheGround : flags & MeshBelow ? Below : flags & ~(MeshProp | kMaterials) ? Any : flags & MeshProp && inTheWay(at, balls[k].w) ? Cut : Scenery;
             if (seen.empty() || seen.back().prim != id || seen.back().kind != kind) seen.push_back({id, uint32_t(gpu.size()), 0, kind});
             ++seen.back().count;
             gpu.push_back(group[k]);

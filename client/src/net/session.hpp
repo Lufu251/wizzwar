@@ -38,6 +38,7 @@ struct WorldView { // what to draw this frame
     float timer = 0, safeRadius = 0, respawnIn = 0;
     int round = 0, teamScore[2]{};
     u8 winner = kNoActor;
+    int foesLeft = 0; // The Long Night
     std::vector<PointState> points;
 };
 
@@ -59,7 +60,7 @@ public:
     ~Session();
     Session(const Session&) = delete;
 
-    void connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local = false); // local: a training server in this program
+    void connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local = false, Token hostKey = {}); // local: a server in this program. hostKey: shows it that we started it
     void comeBack(const Place& p, const std::string& password, double secondsLeft); // for after a crash
     void disconnect(); // on purpose: a reserved place is given up
     void update(double now); // call every frame, before step()
@@ -69,10 +70,14 @@ public:
     std::vector<CastEvent> step(InputCmd in);
 
     void setTeam(int team);
-    void setReady(bool ready);
+    void setReady(bool ready);       // during the results: for the next match already
+    void toLobby();                  // seen enough of the results
+    void kick(u8 slot);              // same
+    void setup(const SetupMsg& m);   // what is played next. Only for whoever started the server
     void joinMatch(); // from the lobby into the running match
     void shuffleTeams();
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
+    void setLook(u16 code) { m_look = code; } // see looks.hpp. The others see it at once
     void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in the sandbox at once. The server hears of it in update()
     void leaveSandbox();
     void training(const TrainingOptions& o, int reset = 0); // 1: health, cooldowns and dummies, 2: also the spells
@@ -93,12 +98,13 @@ public:
     std::optional<double> startsIn() const { return m_startsAt < 0 ? std::nullopt : std::optional(std::max(0.0, m_startsAt - m_now)); } // seconds, while the lobby counts down
     std::vector<Award> awards;    // at the end of a match
     std::vector<MatchLine> lines; // same: what everyone did
+    int fought = 0;               // same: seconds
     OwnTimes times() const { return m_snaps.empty() ? OwnTimes{} : m_snaps.back().times; } // of what is on our wizard
     void signal(Signal kind, vec2 pos = {0, 0});  // to the others, or only to the team
     std::vector<SignalMsg> takeSignals();         // from everyone, us included
     std::unique_ptr<GameData> rules; // the balance of this server, from the lobby on. For the interface
     std::unique_ptr<GameData> gd;    // of the match
-    std::unique_ptr<Arena> arena; // set while in a match
+    std::shared_ptr<Arena> arena; // set while in a match. The picture holds on to it until it shows something else
     MatchStartMsg matchInfo;      // the JSON fields are cleared after use
     int matchCounter = 0;         // changes whenever a new match starts
     PlayerCore self;              // predicted
@@ -144,6 +150,7 @@ private:
     std::future<Resolved> m_resolving;
     std::string m_name, m_password;
     bool m_local = false, m_simulateLag = false;
+    Token m_hostKey;
     std::string m_address;
     u16 m_port = 0;
     ENetAddress m_resolved{}; // port 0 = not looked up yet
@@ -164,6 +171,7 @@ private:
     std::vector<u32> m_shownBolts;                  // our lightning casts that were already drawn here
     std::map<u32, double> m_wallBorn;               // castSeq of our own walls: when they appeared on this screen
     PlayerCore m_prevSelf;
+    u16 m_look = 0, m_knownLook = 0;
     MagickSet m_magicks = kDefaultMagicks, m_knownMagicks = 0; // what the player wants, and what the server knows
     std::vector<vec2> m_others; // where the other wizards stand for the prediction: after our own Swap already at their new place
     vec2 m_smooth{0}; // remaining visual correction

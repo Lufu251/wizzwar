@@ -1,7 +1,7 @@
 // Spell gallery: fires any spell at any strength on repeat in a private copy of the sandbox, with slow motion and a free camera.
 // It runs the real simulation inside the client, so what you see is what a server would do. F4 opens and closes it.
 #pragma once
-#include "bot.hpp"
+#include "dicebot.hpp"
 #include "match.hpp"
 #include "scene.hpp"
 #include "settings.hpp"
@@ -32,7 +32,8 @@ public:
     bool shields = false;  // shows every shield on oneself instead of the training
     bool victory = false;     // our wizard celebrates
     int walls = 0;            // scripted: stone walls in a circle around the target
-    int look = 0;             // hat, emblem and colour
+    int look = 0;             // the place in the game, which gives hat, emblem, robe, staff and colour
+    std::optional<WizardLook> wear; // another look with the same colour
     float circle = 0;         // preview of the shrinking circle, 0 = off
     std::string otherArena;   // set when the player picks another arena
     std::vector<PointState> points; // shown as in Capture
@@ -50,7 +51,7 @@ private:
 
     Scene& m_scene;
     Match m_match;
-    std::vector<Bot> m_bots;
+    std::vector<DiceBot> m_bots;
     std::vector<RosterEntry> m_fighters;
     std::array<bool, kMaxPlayers> m_down{};
     vec2 m_ring{0}; // the middle of the fight

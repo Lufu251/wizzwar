@@ -12,10 +12,10 @@ void Spectator::update(const WorldView& v, u8 me, Mode mode, bool next, bool pre
     const ActorState *self = nullptr, *seen = nullptr;
     for (const ActorState& a : v.actors) {
         if (a.id == me) self = &a;
-        else if (a.status & StAlive) others.push_back(&a);
+        else if ((a.status & StAlive) && a.id < kMaxPlayers) others.push_back(&a); // friends, not the dead
     }
     const bool was = m_on;
-    m_on = mode == Mode::LastWizardStanding && (v.phase == Phase::Playing || v.phase == Phase::RoundEnd) && self && !(self->status & StAlive);
+    m_on = (mode == Mode::LastWizardStanding || isNight(mode)) && (v.phase == Phase::Playing || v.phase == Phase::RoundEnd) && self && !(self->status & StAlive);
     if (!m_on) {
         m_id = kNoActor;
         return;

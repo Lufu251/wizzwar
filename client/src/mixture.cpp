@@ -43,11 +43,11 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool ring) {
     switch (kind) {
     case StructureKind::Barrier:
         o.shape = SpellShape::Barrier;
-        o.facts = {"Sends beams back, all else passes", std::format("{}, {:.0f} s", where, d.duration)};
+        o.facts = {"Sends beams back, all else passes", std::format("{}, {:.0f} s", where, d.duration), "Outlasts any single beam"};
         break;
     case StructureKind::SolidWall: {
         o.shape = SpellShape::Wall;
-        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration)};
+        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration), "Only rocks need long to break it"};
         ElementSet extra;
         for (int i = 0; i < rest.n; ++i)
             if (rest.e[size_t(i)] != Earth && rest.e[size_t(i)] != Ice) extra.add(rest.e[size_t(i)]);
@@ -183,6 +183,7 @@ Outcome castOnSelf(const ElementSet& s, const GameData& gd) {
     o.name = s.has(Life) ? "Heal yourself" : "On yourself";
     o.healing = healOf(s, gd, gd.self.healScale);
     o.damage = o.damageMost = damageOf(s, gd, gd.self.damageScale);
+    if (s.has(Life)) o.facts.push_back("Weaker each time, until you have rested");
     if (s.has(Water) || s.has(Cold)) o.facts.push_back("Puts out flames");
     if (s.has(Fire)) o.facts.push_back("Dries you if you are wet, otherwise burns you");
     if (s.has(Water) || s.has(Steam)) o.facts.push_back("Makes you wet");

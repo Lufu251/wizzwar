@@ -14,6 +14,8 @@ constexpr float kGapRange = 4; // the alpha of the ground picture holds the dist
 struct GroundPicture {
     int w = 0, h = 0;
     std::vector<unsigned char> rgba; // sRGB. Alpha 0.5 = the edge of a hole, more = solid ground
+    int fw = 0, fh = 0;
+    std::vector<unsigned char> field; // coarser and linear. Red: how much the ground shines, green: distance to the edge of the water, like alpha above
     vec2 half{1};                    // the part of the world it covers, around the origin
 };
 struct Patch { // plants of one part of the map. Vertex: normal = colour, uv = how far it bends, phase of the wind
@@ -46,7 +48,7 @@ private:
         enum { All, Box, Circle, Ring, Line } shape = All;
         std::vector<vec2> line;
         Obb box;
-        float width = 1, rough = 0.25f, noise = -1, noiseScale = 0.1f;
+        float width = 1, rough = 0.25f, gloss = 0, noise = -1, noiseScale = 0.1f;
         enum { Anywhere, Walls, Water, Gaps, Edge } near_ = Anywhere;
         float within = 1;
         int copies = 1;

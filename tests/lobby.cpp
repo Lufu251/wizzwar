@@ -371,7 +371,7 @@ TEST(damaged_lobby_messages_are_refused) {
         if (auto m = decode<SignalMsg>(d.data(), d.size())) CHECK(m->kind < Signal::Count && m->slot < kMaxPlayers);
         d[0] = u8(Msg::Shuffle); CHECK(bool(decode<ShuffleMsg>(d.data(), d.size())) == (d.size() == 1));
         d[0] = u8(Msg::SetReady);
-        if (auto m = decode<SetReadyMsg>(d.data(), d.size())) CHECK(m->ready <= kJoinMatch);
+        if (auto m = decode<SetReadyMsg>(d.data(), d.size())) CHECK(m->ready <= kToLobby);
         d[0] = u8(Msg::Vote); decode<VoteMsg>(d.data(), d.size());
     }
 }
@@ -431,6 +431,27 @@ TEST(net_magicks_are_chosen_before_a_fight_and_stay_until_it_ends) {
     l.all[0]->setReady(true), l.all[1]->setReady(true);
     REQUIRE(l.until(6, [&] { return l.server.match() && l.all[0]->state == S::Match && l.all[0]->self.alive; }));
     CHECK(body(l, 0).core.magicks == magickBit(Magick::Vortex));
+}
+TEST(net_looks_are_seen_by_the_others_at_once) {
+    Lobby l(counting(0), 2);
+    const u16 tall = packLook({1, 5, 2, 3}), broad = packLook({2, 0, 0, 1});
+    auto seen = [&](size_t who, size_t of) { const RosterEntry* p = l.all[who]->player(l.all[of]->slot); return p ? int(p->look) : -1; };
+    CHECK(seen(0, 1) == 0); // did not choose
+    l.all[1]->setLook(tall);
+    REQUIRE(l.until(2, [&] { return seen(0, 1) == tall && seen(1, 1) == tall; }));
+    CHECK(seen(1, 0) == 0);
+    Session& late = l.add("Late");
+    l.all.push_back(&late);
+    late.setLook(broad); // before the server knows them at all
+    REQUIRE(l.until(3, [&] { return late.state == S::Lobby && seen(0, 2) == broad; }));
+    l.all[1]->setLook(0);
+    CHECK(l.until(2, [&] { return seen(2, 1) == 0; }));
+    // In a match as well, and it changes nothing about the magicks
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(6, [&] { return l.server.match() && l.all[0]->state == S::Match && l.all[0]->self.alive; }));
+    l.all[0]->setLook(tall);
+    REQUIRE(l.until(2, [&] { return seen(1, 0) == tall; }));
+    CHECK(body(l, 0).core.magicks == kDefaultMagicks);
 }
 TEST(net_magicks_come_along_when_joining_later) {
     Lobby l(counting(0), 2);

@@ -7,6 +7,7 @@
 #include <enet/enet.h>
 #include <filesystem>
 #include <memory>
+#include <random>
 
 namespace wz {
 
@@ -15,19 +16,26 @@ struct ServerConfig {
     u16 port = kDefaultPort;
     std::string password;
     int maxPlayers = 8;
-    std::string mode = "map"; // map, tdm, lws, capture
+    std::string mode = "map"; // map, tdm, lws, capture, night
     std::vector<std::string> rotation;
     bool voting = true;     // players choose the map and, unless "mode" forces one, the mode
     bool fitPlayers = true; // skip maps that are too small or too large for the number of players
     MatchLimits limits;
     float reconnectSeconds = 60; // how long the place of a player with a lost connection is reserved, 0 = not at all
     float lobbyCountdown = 30;   // seconds, once more than half of the players are ready. 0 = the match waits for everyone
+    int botPlaces = 0;           // bots fill up to this many places, 0 = no bots
+    BotLevel bots = BotLevel::Normal;
     std::filesystem::path matchLog; // folder for one file per match, empty = none
     // Not in the settings file, only for the training that a client starts for its own player:
     bool localOnly = false;                  // cannot be reached from other computers
     std::optional<TrainingOptions> training; // the player may change the sandbox
+    Token hostKey;                           // whoever knows it decides what is played. None on a server program
+    std::string map;                         // what the host has chosen, empty = by vote or rotation
+    bool patient = false;                    // the results stay until the player goes on
 };
 ServerConfig loadServerConfig(const std::filesystem::path& file);
+
+std::vector<std::string> mapFiles(const std::filesystem::path& dataDir); // ids, sorted
 
 class Server {
 public:
@@ -47,6 +55,7 @@ public:
     int playerCount() const;
 
 private:
+    struct Map { std::string json; Arena arena; u64 checksum; };
     struct Bucket { // token bucket rate limiter
         float tokens, rate, burst;
         bool take(double now) {
@@ -65,6 +74,8 @@ private:
         u32 receiveTime = 0;   // the same in the time of ENet, to notice changes
         int slot = -1; // -1 until the Hello was accepted
         bool ready = false;
+        bool host = false;
+        u8 next = 0;            // during the results: 0 = still looks at them, 1 = ready for the next match, kToLobby
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
         bool rematch = false;   // mapVote means the card for the rematch
@@ -80,12 +91,15 @@ private:
 
     struct Seat { // what stays while the connection is lost
         bool used = false;
+        BotLevel bot = BotLevel::None; // nobody sits here
+        bool standIn = false; // a bot plays for somebody who may still come back
         std::string name;
         u8 team = 0;
         Token token;
         Token before;      // the one used to come back. Works until the new connection has proved itself, in case that one is lost right away
         bool playing = false; // has a wizard in the match that is running or was the last one
         MagickSet magicks = 0; // chosen for the next match. The one that runs has its own copy
+        u16 look = 0;
         double until = 0;  // > 0: nobody is connected, and at this time the place is free again
     };
 
@@ -102,6 +116,17 @@ private:
     Client* bySlot(int slot);
     u8 smallerTeam() const;
     void joinMatch(Client& c);
+    void takeOver(Client& c); // the wizard of a bot, on the same place
+    bool botsWanted() const { return m_cfg.botPlaces > 0 && !m_cfg.training; }
+    int people() const;       // places that are theirs, connected or not
+    int filled() const;       // with bots
+    int openBot() const;      // the best one to take over in the running match, -1 = none
+    void seatBot(int slot, u8 team);
+    void dealBots();          // in the lobby: as many as are wanted, on even teams
+    void setup(const SetupMsg& m);
+    void kick(int slot);
+    static int onForeign(ENetHost* host, ENetEvent*); // packets that are no connection: somebody looks for games
+    void answer();
     void clearInputs(Client& c);
     void passOn(Client& c, SignalMsg m);
     void shuffleTeams(Client& by);
@@ -116,6 +141,11 @@ private:
     bool fits(const Arena& a, int players) const { return players >= a.minPlayers && players <= a.maxPlayers; }
     void pickMap(); // the map with the most votes, or the next one in the rotation that fits the number of players
     void findCandidates();
+    bool hasNight() const { return std::any_of(m_maps.begin(), m_maps.end(), [](const Map& m) { return isNight(m.arena.defaultMode); }); }
+    u8 votedMode() const;       // Mode, or kNoVote
+    bool nightNext() const { return m_cfg.mode == "night" || (m_cfg.mode == "map" && hasNight() && votedMode() == u8(Mode::LongNight)); } // it has maps of its own
+    bool suits(const Map& m) const { return isNight(m.arena.defaultMode) == nightNext(); }
+    u8 teamIn(const Seat& s) const { return m_match && isNight(m_match->mode) ? u8(0) : s.team; } // in the running match
     Mode nextMode() const; // by votes, the server settings or the map; for two or more players
     void startMatch();
     void endMatch();
@@ -132,7 +162,6 @@ private:
     double m_matchOver = -1000; // when the last real match ended
     std::string m_balance;
     GameData m_gd{};
-    struct Map { std::string json; Arena arena; u64 checksum; };
     std::vector<Map> m_maps;
     size_t m_mapIndex = 0, m_nextMap = 0; // shown in the lobby or played; where the rotation goes on
     std::vector<size_t> m_candidates;     // maps to vote on, in the order of the rotation
@@ -150,6 +179,8 @@ private:
     std::unique_ptr<Match> m_match;
     u8 m_matchId = 0;
     u32 m_tick = 0;
+    Bucket m_answers{10, 10, 30};
+    u32 m_id = std::random_device{}();
     double m_now = 0;
     std::unique_ptr<MatchLog> m_log;
     std::time_t m_matchStarted = 0;

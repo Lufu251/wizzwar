@@ -27,8 +27,13 @@ bool Ui::button(const char* label, glm::vec2 size, bool primary) {
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, now);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, primary ? goldDeep : look::card);
     ImGui::PushStyleColor(ImGuiCol_Text, primary ? onGold : white);
-    ImGui::PushFont(m_title, px(strong));
+    // A long text gets smaller instead of being cut off
+    const char* end = ImGui::FindRenderedTextEnd(label);
+    const float room = (size.x > 0 ? px(size.x) : size.x < 0 ? ImGui::GetContentRegionAvail().x + size.x : 1e6f) - px(20), needs = wide(m_title, px(strong), std::string(label, end));
+    ImGui::PushFont(m_title, px(strong) * glm::clamp(room / std::max(needs, 1.f), 0.6f, 1.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {px(8), ImGui::GetStyle().FramePadding.y});
     const bool hit = ImGui::Button(label, {size.x > 0 ? px(size.x) : size.x, px(size.y)});
+    ImGui::PopStyleVar();
     ImGui::PopFont();
     ImGui::PopStyleColor(4);
     const float alpha = ImGui::GetStyle().Alpha;
@@ -83,6 +88,20 @@ void Ui::toRight(float w, float h, bool down) {
 }
 
 // ---------------------------------------------------------------- text
+
+int Ui::choice(const char* id, const char* const* names, int n, int now, float width) {
+    ImGui::PushID(id);
+    const float room = ((width < 0 ? ImGui::GetContentRegionAvail().x : px(width)) - float(n - 1) * ImGui::GetStyle().ItemSpacing.x) / m_scale;
+    float longest = 0, all = 0; // where they are too narrow for the longest name, a short one gives it room
+    for (int i = 0; i < n; ++i) longest = std::max(longest, wide(m_title, px(look::strong), names[i]) / m_scale), all += wide(m_title, px(look::strong), names[i]) / m_scale;
+    for (int i = 0; i < n; ++i) {
+        if (i) ImGui::SameLine();
+        const float w = longest + 24 < room / float(n) ? room / float(n) : wide(m_title, px(look::strong), names[i]) / m_scale + (room - all) / float(n);
+        if (button(names[i], {w, 46}, now == i)) now = i;
+    }
+    ImGui::PopID();
+    return now;
+}
 
 void Ui::title(const char* t, float size) {
     ImGui::PushFont(m_title, px(size));
@@ -142,7 +161,7 @@ void Ui::text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, co
     d->AddText(f, size, p, col, s.c_str());
 }
 
-float Ui::keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s) {
+float Ui::keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s, bool measure) {
     static constexpr std::pair<const char*, Action> names[] = {{"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast}, {"magick", Action::Magick}, {"clear", Action::Clear}, {"ping", Action::Ping}, {"emote", Action::Emote}, {"board", Action::Scoreboard}};
     struct Part { std::string text; bool key = false; Element element = Element::None; float width = 0; };
     const float space = size * 0.28f, line = size * 1.62f, pad = size * 0.36f, sign = size * 0.62f, alpha = float(col >> IM_COL32_A_SHIFT) / 255;
@@ -193,7 +212,11 @@ float Ui::keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 c
         }
         at.x += space;
     }
-    return at.y + line;
+    return measure ? std::max(0.f, at.x - space) : at.y + line;
+}
+void Ui::tick(ImDrawList* d, glm::vec2 c, float r) {
+    const ImVec2 p[] = {{c.x - r * 0.6f, c.y}, {c.x - r * 0.1f, c.y + r * 0.5f}, {c.x + r * 0.7f, c.y - r * 0.6f}};
+    d->AddPolyline(p, 3, good, 0, r * 0.34f);
 }
 void Ui::keyNote(const std::string& s, ImU32 col) {
     const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -342,6 +365,11 @@ void Ui::effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r) {
             const ImVec2 p[] = {P(x - 0.2f, -0.65f), P(x + 0.35f, 0), P(x - 0.2f, 0.65f)};
             d->AddPolyline(p, 3, gold, 0, r * 0.32f);
         }
+        break;
+    case Effect::Kind::Tired: // Life, crossed out
+        icon(d, Element::Life, c, r);
+        d->AddLine(P(-0.85f, 0.85f), P(0.85f, -0.85f), ink, r * 0.62f);
+        d->AddLine(P(-0.85f, 0.85f), P(0.85f, -0.85f), bad, r * 0.28f);
         break;
     case Effect::Kind::Safe: // a bubble
         d->AddCircle(im(c), r * 0.75f, team(0).text, 24, r * 0.2f);

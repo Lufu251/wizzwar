@@ -32,6 +32,7 @@ public:
 private:
     int tension(const WorldView& v, const Stage& s) const;
     int m_match = -1, m_round = 0, m_level = 0;
+    bool m_boss = false;  // the Lich has come
     int m_started = 0;    // wizards at the beginning of the round
     float m_longest = 0;  // the most time that was left
 };

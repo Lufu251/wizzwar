@@ -1,11 +1,12 @@
 // Rules that every map in data/maps has to follow, so that a new map can be judged before anybody plays it.
+#include "bot.hpp"
 #include "core.hpp"
 #include "dressing.hpp"
 #include "ground.hpp"
 #include "match.hpp"
+#include "nav.hpp"
 #include "test.hpp"
 #include <filesystem>
-#include <queue>
 using namespace wz;
 
 // WZ_MAP=name checks a single map, to try out a new one quickly
@@ -18,39 +19,20 @@ static std::vector<std::string> allMaps() {
     return v;
 }
 
-// Where a wizard can stand, on a grid of half a unit
-struct Walk {
-    static constexpr float kCell = 0.5f;
-    const Arena& a;
-    int w, h;
-    std::vector<char> open;
-    explicit Walk(const Arena& arena) : a(arena), w(int(a.half.x * 2 / kCell) + 1), h(int(a.half.y * 2 / kCell) + 1), open(size_t(w * h)) {
-        for (int i = 0; i < w * h; ++i) open[size_t(i)] = !a.blocked(at(i), 0.6f);
-    }
-    vec2 at(int i) const { return vec2(float(i % w), float(i / w)) * kCell - a.half; }
-    int cell(vec2 p) const {
-        glm::ivec2 c = glm::clamp(glm::ivec2(glm::round((p + a.half) / kCell)), glm::ivec2(0), glm::ivec2(w - 1, h - 1));
-        return c.y * w + c.x;
-    }
-    // Walking distance from the start cells to everywhere, -1 = unreachable. Cells within r of "closed" count as blocked.
-    std::vector<float> flood(const std::vector<int>& from, vec2 closed = {999, 999}, float r = 0) const {
-        std::vector<float> d(open.size(), -1);
-        std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> q;
-        for (int c : from) q.push({0.f, c});
-        while (!q.empty()) {
-            auto [dist, c] = q.top();
-            q.pop();
-            if (d[size_t(c)] >= 0 || !open[size_t(c)] || glm::length(at(c) - closed) < r) continue;
-            d[size_t(c)] = dist;
-            for (int y = -1; y <= 1; ++y)
-                for (int x = -1; x <= 1; ++x) {
-                    int cx = c % w + x, cy = c / w + y;
-                    if ((x || y) && cx >= 0 && cy >= 0 && cx < w && cy < h) q.push({dist + kCell * (x && y ? 1.4142f : 1.f), cy * w + cx});
-                }
-        }
-        return d;
-    }
-};
+// Rules for two sides do not fit the maps of The Long Night: all wizards start together, and the dead come from the graves.
+// They have rules of their own at the end of this file.
+static std::vector<std::string> mapsForTwoSides() {
+    std::vector<std::string> v = allMaps();
+    std::erase_if(v, [](const std::string& id) { return isNight(loadMap(id).defaultMode); });
+    return v;
+}
+static std::vector<std::string> mapsForTheNight() {
+    std::vector<std::string> v = allMaps();
+    std::erase_if(v, [](const std::string& id) { return !isNight(loadMap(id).defaultMode); });
+    return v;
+}
+
+using Walk = NavGrid; // the same grid that the bots walk on
 
 // Like flood, but only answers what can be reached: much faster
 static std::vector<char> reach(const Walk& g, int from, vec2 closed, float r) {
@@ -110,6 +92,7 @@ static Character measure(const Arena& a) {
 struct Plan { const char* id; float crossMin, crossMax, open, density; }; // seconds, at least, at most
 static constexpr Plan kPlans[] = {
     {"sunken_courtyard", 7.5f, 9.5f, 7.5f, 0.9f},   {"pumpkin_hollow", 6, 8, 7.5f, 1.0f},
+    {"moonwell", 5, 7, 7.5f, 0.35f},                {"ruined_chapel", 7, 9.5f, 4, 2.0f}, // the gravestones count as obstacles
     {"sunken_ruins", 8.2f, 10.5f, 4.5f, 0.9f},      {"overgrown_monastery", 8.2f, 11, 4.5f, 1.3f},
     {"shattered_span", 9, 12, 6, 0.9f},             {"frostmere", 7.5f, 10, 13, 0.6f},
     {"crystal_cavern", 13, 17, 7.5f, 0.6f},         {"forgotten_citadel", 13, 17, 7.5f, 0.6f},
@@ -190,7 +173,7 @@ TEST(maps_have_no_spot_that_is_safe_from_all_sides) {
     }
 }
 TEST(maps_have_spawns_that_are_protected_and_apart) {
-    for (const std::string& id : allMaps()) {
+    for (const std::string& id : mapsForTwoSides()) {
         Arena a = loadMap(id);
         if (a.size == MapSize::Duel) continue;
         for (const Spawn& s : a.teamSpawns[0])
@@ -209,7 +192,7 @@ TEST(maps_have_spawns_that_are_protected_and_apart) {
     }
 }
 TEST(maps_are_the_same_for_both_teams) {
-    for (const std::string& id : allMaps()) {
+    for (const std::string& id : mapsForTwoSides()) {
         Arena a = loadMap(id);
         for (const Obstacle& o : a.obstacles) { // everything has its counterpart on the other side
             vec2 p = -o.box.pos;
@@ -219,7 +202,7 @@ TEST(maps_are_the_same_for_both_teams) {
     }
 }
 TEST(maps_have_points_that_can_be_fought_over) {
-    for (const std::string& id : allMaps()) {
+    for (const std::string& id : mapsForTwoSides()) {
         Arena a = loadMap(id);
         CHECK(a.points.size() == (a.size == MapSize::Duel ? 1u : 3u));
         float r = testData().capture.radius;
@@ -243,7 +226,7 @@ TEST(maps_have_points_that_can_be_fought_over) {
     }
 }
 TEST(maps_let_the_circle_end_on_free_ground) {
-    for (const std::string& id : allMaps()) {
+    for (const std::string& id : mapsForTwoSides()) {
         Arena a = loadMap(id);
         for (int round = 1; round <= 5; ++round) {
             CHECK(!a.blocked(a.safeCenter(0, round), 1.5f));
@@ -276,7 +259,8 @@ TEST(maps_show_where_they_end) {
 TEST(maps_work_in_all_modes) {
     for (const std::string& id : allMaps()) {
         Arena a = loadMap(id);
-        for (Mode mode : {Mode::TeamDeathmatch, Mode::LastWizardStanding, Mode::Capture, Mode::Sandbox}) {
+        const std::vector<Mode> modes = isNight(a.defaultMode) ? std::vector{Mode::LongNight, Mode::Sandbox} : std::vector{Mode::TeamDeathmatch, Mode::LastWizardStanding, Mode::Capture, Mode::Sandbox};
+        for (Mode mode : modes) {
             Match m(testData(), a, mode, {}, {{0, 0}, {1, 1}, {2, 0}, {3, 1}, {4, 0}, {5, 1}, {6, 0}, {7, 1}}, 5);
             for (int i = 0; i < 300; ++i) m.tick();
             for (int i = 0; i < 8; ++i) CHECK(m.world.actors[size_t(i)].core.alive);
@@ -299,6 +283,54 @@ TEST(shallow_water_makes_wet_and_puts_out_fires) {
 TEST(map_checksum_notices_changes_but_not_line_endings) {
     CHECK(mapChecksum("{\n1}") == mapChecksum("{\r\n1}"));
     CHECK(mapChecksum("{1}") != mapChecksum("{2}"));
+}
+TEST(maps_have_ways_between_all_spawns_and_points) {
+    for (const std::string& id : allMaps()) {
+        const Arena a = loadMap(id);
+        const Walk g(a);
+        std::vector<vec2> places = a.points;
+        for (vec2& p : places)
+            if (a.blocked(p, 0.6f)) p = g.at(g.openCell(p)); // something stands on it: right next to that
+        for (const auto& team : a.teamSpawns)
+            for (const Spawn& s : team) places.push_back(s.pos);
+        for (const Spawn& s : a.ffaSpawns) places.push_back(s.pos);
+        for (vec2 grave : a.graves) places.push_back(grave);
+        if (!a.graves.empty()) places.push_back(a.altar);
+        for (vec2 from : places)
+            for (vec2 to : places) {
+                if (glm::length(from - to) < 1) continue;
+                const std::vector<vec2> way = g.path(from, to);
+                REQUIRE(!way.empty());
+                CHECK(glm::length(way.back() - to) < 1);
+                vec2 at = from;
+                for (vec2 corner : way) {
+                    const int steps = int(glm::length(corner - at) / 0.1f) + 1;
+                    for (int i = 0; i <= steps; ++i) {
+                        const vec2 p = glm::mix(at, corner, float(i) / float(steps));
+                        CHECK(!a.blocked(p, 0.3f));
+                        CHECK(!a.overGap(p));
+                    }
+                    at = corner;
+                }
+            }
+    }
+}
+TEST(ways_go_around_walls_and_dangers) {
+    const Arena a = loadMap("frostmere");
+    const Walk g(a);
+    const vec2 from{-6, 0}, to{6, 0};
+    REQUIRE(g.straight(from, to));
+    const Obb wall{{0, 0}, 0, {0.4f, 2}};
+    const NavGrid::Avoid fire{{0, 0}, 2, 20};
+    for (bool isWall : {true, false}) {
+        const std::vector<vec2> way = isWall ? g.path(from, to, {}, {&wall, 1}) : g.path(from, to, {&fire, 1});
+        REQUIRE(way.size() >= 2);
+        vec2 at = from;
+        for (vec2 corner : way) {
+            for (int i = 0; i <= 100; ++i) CHECK(glm::length(glm::mix(at, corner, float(i) / 100)) > (isWall ? 0.4f : 1.5f));
+            at = corner;
+        }
+    }
 }
 TEST(maps_can_be_walked_without_getting_stuck) {
     const GameData& gd = testData();
@@ -498,5 +530,80 @@ TEST(maps_have_plants_that_hide_nobody) {
         CHECK(highest < 0.75f);
         CHECK(onPoints < 0.5f);
         CHECK(overHoles == 0);
+    }
+}
+
+// ---------------------------------------------------------------- the maps of The Long Night
+
+TEST(maps_of_the_night_let_the_dead_come_from_all_sides) {
+    for (const std::string& id : mapsForTheNight()) {
+        const Arena a = loadMap(id);
+        const Walk g(a);
+        CHECK(a.graves.size() >= 8 && a.minPlayers == 1 && a.maxPlayers == 8);
+        for (vec2 p : a.graves) CHECK(!a.blocked(p, testData().wizard.radius * testData().foe(Foe::Bulwark).size + 0.1f));
+        CHECK(!a.blocked(a.altar, testData().wizard.radius * testData().foe(Foe::Lich).size + 0.5f));
+        for (const Spawn& s : a.teamSpawns[0]) {
+            CHECK(glm::length(s.pos - a.altar) > 15);
+            for (vec2 p : a.graves) CHECK(glm::length(s.pos - p) > 5);
+        }
+        // Wherever wizards stand: graves lie in at least three of four directions around them or they are at the very edge, and every grave has a way there
+        int spots = 0;
+        for (float y = -a.half.y + 1.5f; y < a.half.y - 1; y += 3)
+            for (float x = -a.half.x + 1.5f; x < a.half.x - 1; x += 3) {
+                const vec2 p{x, y};
+                if (a.blocked(p, 0.6f)) continue;
+                ++spots;
+                const auto d = g.flood({g.cell(p)});
+                bool side[4]{};
+                for (vec2 q : a.graves) {
+                    const float far = d[size_t(g.openCell(q))];
+                    CHECK(far >= 0 && far < 75);
+                    side[(q.x > x ? 1 : 0) + (q.y > y ? 2 : 0)] = true;
+                }
+                CHECK(side[0] + side[1] + side[2] + side[3] >= (glm::length(p / a.half) > 0.9f ? 1 : 2));
+            }
+        CHECK(spots > 60);
+    }
+}
+// A bot that never moves away from its place, everywhere in turn. That must not work better than walking around
+TEST(maps_of_the_night_have_no_corner_to_win_from) {
+    for (const std::string& id : mapsForTheNight()) {
+        const Arena a = loadMap(id);
+        const NavGrid nav(a);
+        auto play = [&](const vec2* spot, u32 seed) { // the wave it reaches, 11 = won
+            Match m(testData(), a, Mode::LongNight, {}, {{0, 0, botMagicks(seed * 31, testData().magickSlots)}}, seed);
+            Eyes eyes;
+            Bot bot{BotLevel::Normal, seed};
+            if (spot) m.world.actors[0].core.pos = *spot;
+            for (u32 i = 1; i < 20 * 60 * kTickRate && m.phase != Phase::MatchEnd; ++i) {
+                eyes.look(m.world);
+                BotNews news;
+                news.mode = Mode::LongNight;
+                InputCmd in = bot.think(m.world, eyes, nav, 0, news);
+                if (spot) in.buttons &= u8(~BtnMove);
+                in.seq = i;
+                m.world.applyInput(0, in);
+                m.tick();
+                m.world.events.clear();
+            }
+            CHECK(m.phase == Phase::MatchEnd);
+            return m.winner == 0 ? 11 : m.round;
+        };
+        float walking = 0, standing = 0, best = 0;
+        for (u32 s = 1; s <= 32; ++s) walking += float(play(nullptr, s)) / 32;
+        int spots = 0;
+        for (float y = -a.half.y + 1.2f; y < a.half.y; y += 5.2f)
+            for (float x = -a.half.x + 1.2f; x < a.half.x; x += 6) {
+                const vec2 spot = nav.at(nav.openCell({x, y}));
+                if (a.blocked(spot, testData().wizard.radius)) continue; // the bell tower
+                float wave = 0;
+                for (u32 s = 1; s <= 4; ++s) wave += float(play(&spot, s)) / 4;
+                if (wave > walking + 1) std::printf("    %s: whoever stands at %.1f %.1f reaches wave %.1f\n", id.c_str(), spot.x, spot.y, wave);
+                CHECK(wave <= walking + 1);
+                standing += wave, best = std::max(best, wave), ++spots;
+            }
+        standing /= float(spots);
+        std::printf("    %s: walking reaches wave %.1f, standing %.1f on average and %.1f at the best of %d places\n", id.c_str(), walking, standing, best, spots);
+        CHECK(standing < walking * 0.75f);
     }
 }

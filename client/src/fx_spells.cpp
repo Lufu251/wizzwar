@@ -89,6 +89,20 @@ void Fx::chips(glm::vec3 pos, vec2 dir, int n, float speed, float size, float he
         chunk(c);
     }
 }
+void Fx::bones(vec2 pos, vec2 dir) {
+    for (int i = 0; i < 16; ++i) {
+        Chunk c;
+        const vec2 d = dirFromAngle(rnd(0, 6.28f)) * rnd(0.1f, 0.6f) + dir * rnd(0.2f, 0.9f);
+        c.pos = at(pos + d * 0.3f, rnd(0.3f, 1.7f));
+        c.vel = at(d * rnd(2.5f, 6.5f), rnd(1.5f, 6.5f));
+        c.size = rnd(0.07f, 0.17f);
+        c.spin = rnd(5, 16);
+        c.life = rnd(1.6f, 3.0f);
+        c.gravity = 20;
+        c.color = glm::mix(glm::vec3(0.62f, 0.56f, 0.44f), glm::vec3(0.86f, 0.82f, 0.70f), rnd());
+        chunk(c);
+    }
+}
 float Fx::reach(vec2 from, vec2 dir, float range) const {
     if (arena) range = arena->raycast(from, dir, range);
     for (const Obb& w : walls)
@@ -278,6 +292,7 @@ void Fx::mist(vec2 around, float rate, float alpha, float dt) {
 void Fx::fell(vec2 pos, GapFill into, float height) {
     if (into == GapFill::Void) return; // swallowed by the mist
     bool lava = into == GapFill::Lava;
+    ripple(pos, 1.3f);
     glm::vec3 c = at(pos, height);
     if (lava) {
         scatter(Element::Fire, c, {0, 0}, 40, 7, 0.4f, 0.9f);
@@ -618,6 +633,13 @@ Reaction Fx::reaction(const GameEvent& e) const {
     static constexpr const char* names[] = {"light", "medium", "heavy", "lethal"};
     std::string p = std::string("impact.") + names[int(l)] + ".";
     Reaction r{l, tune(p + "flash"), tune(p + "flinch"), tune(p + "stop"), tune(p + "trauma"), tune(p + "kick"), tune(p + "thump"), tune(p + "duck"), tune(p + "chips"), tune(p + "dust")};
+    if (l != HitLevel::Lethal) { // the numbers stand for the beginning of a level. In between, a harder hit also looks and sounds harder
+        const float medium = tune("impact.mediumFrom"), heavy = tune("impact.heavyFrom");
+        const float k = l == HitLevel::Light ? damage / medium : l == HitLevel::Medium ? (damage - medium) / (heavy - medium) : std::min(1.f, (damage - heavy) / heavy);
+        const std::string q = std::string("impact.") + names[int(l) + 1] + ".";
+        auto more = [&](float& v, const char* what) { v = glm::mix(v, tune(q + what), k * 0.8f); };
+        more(r.flash, "flash"), more(r.flinch, "flinch"), more(r.trauma, "trauma"), more(r.kick, "kick"), more(r.thump, "thump"), more(r.chips, "chips"), more(r.dust, "dust");
+    }
     if ((e.flags & HitSustained) && l != HitLevel::Lethal) {
         float k = tune("impact.sustainedScale");
         for (float* v : {&r.flash, &r.flinch, &r.trauma, &r.kick, &r.thump, &r.duck, &r.chips, &r.dust}) *v *= k;
@@ -642,7 +664,7 @@ void Fx::hitEffects(const GameEvent& e, u8 me) {
     bool sustained = e.flags & HitSustained, mine = e.actor == me, byMe = e.other == me && !mine;
     m_tag = 0;
     hits.push_back({e.actor, e.other, e.pos2, r, e.elems, sustained});
-    if (e.flags & HitLethal) killedBy[e.actor] = e.elems;
+    if (e.flags & HitLethal) killedBy[e.actor] = e.elems, m_blow[e.actor] = e.pos2;
     if (e.flags & HitCracked) { // the ice around them bursts
         scatter(Element::Ice, at(e.pos, 1), e.pos2, sustained ? 4 : 22, 6, 0.3f, 0.7f);
         if (!sustained) {

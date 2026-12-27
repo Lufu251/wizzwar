@@ -63,6 +63,8 @@ struct Arena {
     std::vector<Spawn> teamSpawns[2];
     std::vector<Spawn> ffaSpawns;
     std::vector<Spawn> dummySpawns;
+    std::vector<vec2> graves; // The Long Night: where the dead come from, and where the Lich appears
+    vec2 altar{0};
     std::vector<Spawn> sandboxSpawns; // where a lone player practises
     ArenaTheme theme;
     int symmetry = 1;

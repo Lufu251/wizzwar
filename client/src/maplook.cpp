@@ -168,6 +168,7 @@ void MapLooks::start(const Arena& a, const json& entry, float plants, bool later
     m_job->thread = std::thread([this, &job = *m_job] {
         try {
             job.look->make(m_bounds, job.stop);
+            if (!job.stop) job.send = m_upload(job.look->picture, job.look->meshes);
         } catch (...) {
             job.error = std::current_exception();
         }
@@ -182,7 +183,7 @@ std::shared_ptr<const MapLook> MapLooks::finish() {
     if (job->error) std::rethrow_exception(job->error);
     auto start = Clock::now();
     MapLook& l = *job->look;
-    l.card = m_upload(l.picture, l.meshes);
+    if (job->send) l.card = job->send();
     std::string plural;
     while (!l.report.empty()) { // line by line
         size_t end = l.report.find('\n');
@@ -191,11 +192,19 @@ std::shared_ptr<const MapLook> MapLooks::finish() {
     }
     logInfo("map {}: ground {} x {}, {} patches of plants, {} vertices, made in {:.0f} ms, sent in {:.0f} ms", l.arena.id, l.picture.w, l.picture.h, l.foliage.size(), l.meshes.vertices.size(), l.took,
             std::chrono::duration<float, std::milli>(Clock::now() - start).count());
-    l.picture = {};
-    l.meshes = {};
+    std::shared_ptr<const MapLook> made = job->look;
+    // Giving back this much memory takes longer than sending the map, so the next thread does it
+    job->done = false;
+    job->thread = std::thread([&job = *job, picture = std::move(l.picture), meshes = std::move(l.meshes)]() mutable {
+        job.send = {};
+        picture = {};
+        meshes = {};
+        job.done = true;
+    });
+    m_stopped.push_back(std::move(job));
     // An older version of the same map is of no use any more. Whoever still shows one keeps it for as long as needed
     std::erase_if(m_ready, [&](const auto& o) { return o->arena.id == l.arena.id; });
-    m_ready.push_back(job->look);
+    m_ready.push_back(made);
     size_t others = size_t(std::count_if(m_ready.begin(), m_ready.end(), [&](const auto& o) { return o->arena.id != always; }));
     for (auto it = m_ready.begin(); others > kKept;) {
         if ((*it)->arena.id == always) ++it;

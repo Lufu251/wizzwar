@@ -173,12 +173,12 @@ static void move(PlayerCore& p, const InputCmd& in, const StepEnv& env) {
     float dist = glm::length(toAim);
 
     if (dist > 0.05f) {
-        float rate = p.cast == CastState::Beam ? env.gd.beam.turnRate : p.cast == CastState::Spray ? env.gd.spray.turnRate : w.turnRate;
+        float rate = std::min(env.turn * w.turnRate, p.cast == CastState::Beam ? env.gd.beam.turnRate : p.cast == CastState::Spray ? env.gd.spray.turnRate : w.turnRate);
         float diff = wrapAngle(angleOf(toAim) - p.facing);
         p.facing = wrapAngle(p.facing + glm::clamp(diff, -rate * kDt, rate * kDt));
     }
     vec2 want{0};
-    float top = w.moveSpeed * moveSpeedScale(p, env.gd);
+    float top = w.moveSpeed * env.speed * moveSpeedScale(p, env.gd);
     if ((in.buttons & BtnMove) && dist > 0.1f) want = steer(p.pos, p.vel, toAim / dist, in.aim, env) * std::min(top, dist * 12); // eases in to the cursor
     bool brake = glm::dot(want, want) < 0.01f || glm::dot(want, p.vel) < 0;
     float change = std::max(top, w.moveSpeed) / (brake ? w.stopTime : w.accelTime) * kDt;
@@ -462,7 +462,7 @@ bool pathClear(vec2 a, vec2 b, const Arena& arena, std::span<const Obb> walls) {
 
 std::vector<BeamLeg> traceBeam(vec2 from, vec2 dir, u8 caster, const GameData& gd, const Arena& arena, std::span<const BeamWall> walls, std::span<const BeamTarget> targets) {
     std::vector<BeamLeg> path;
-    float left = gd.beam.range, reach = gd.wizard.radius + gd.beam.width;
+    float left = gd.beam.range;
     int last = -1; // flat, so the next leg cannot meet the same barrier again
     for (int bounce = 0;; ++bounce) {
         BeamLeg leg;
@@ -474,7 +474,7 @@ std::vector<BeamLeg> traceBeam(vec2 from, vec2 dir, u8 caster, const GameData& g
                 if (auto t = rayObb(from, dir, d, walls[size_t(i)].box); t && *t < d) d = *t, leg.wall = i;
         for (const BeamTarget& a : targets) {
             if (a.id == caster && (bounce == 0 || glm::dot(from - a.pos, dir) > 0)) continue; // leaving the caster, not hitting them
-            if (auto t = rayCircle(from, dir, d, a.pos, reach); t && *t < d) d = *t, leg.target = a.id, leg.wall = -1;
+            if (auto t = rayCircle(from, dir, d, a.pos, gd.wizard.radius * a.size + gd.beam.width); t && *t < d) d = *t, leg.target = a.id, leg.wall = -1;
         }
         leg.to = from + dir * d;
         left -= d;
@@ -504,8 +504,8 @@ std::vector<LightningBolt> planLightning(const CastEvent& c, const GameData& gd,
             vec2 d = targets[i].pos - from;
             float len = glm::length(d);
             if (n == 0) {
-                if (len > L.range + gd.wizard.radius) continue;
-                float slack = std::asin(std::min(1.f, gd.wizard.radius / std::max(len, 0.01f)));
+                if (len > L.range + gd.wizard.radius * targets[i].size) continue;
+                float slack = std::asin(std::min(1.f, gd.wizard.radius * targets[i].size / std::max(len, 0.01f)));
                 if (std::abs(wrapAngle(angleOf(d) - c.facing)) > L.cone / 2 + slack) continue;
             } else if (len > L.jumpRange) continue;
             if (len < bestD && pathClear(from, targets[i].pos, arena, walls)) {

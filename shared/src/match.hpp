@@ -1,7 +1,10 @@
 // Game mode rules on top of the World: rounds, scores, respawns, the shrinking circle.
 #pragma once
+#include "bot.hpp"
+#include "night.hpp"
 #include "world.hpp"
 #include <algorithm>
+#include <memory>
 
 namespace wz {
 
@@ -13,19 +16,14 @@ struct TrainingOptions { // what a player can choose in training
     bool cooldowns = true;
     DummySpell spell = DummySpell::Mixed;
     bool comeBack = true; // whether a defeated dummy returns after a moment
+    Foe foe = Foe::None;  // enemies of The Long Night instead. They do what they always do
 };
 
 struct PlayerStats { int kills = 0, deaths = 0, score = 0; }; // score = round wins in Last Wizard Standing
 
-struct PointState { // a place to hold in Capture
-    u8 owner = kNoActor;    // team
-    float hold = 0;         // -1 = held by team 0, 1 = held by team 1
-    bool contested = false; // both teams are in the circle: nothing moves
-};
-
 class Match {
 public:
-    struct Entrant { u8 slot; u8 team; MagickSet magicks = kAllMagicks; };
+    struct Entrant { u8 slot; u8 team; MagickSet magicks = kAllMagicks; BotLevel bot = BotLevel::None; };
     Match(const GameData& gd, const Arena& arena, Mode mode, const MatchLimits& limits, const std::vector<Entrant>& players, u32 seed);
     Match(const Match&) = delete;
 
@@ -33,6 +31,10 @@ public:
     void leaveField(u8 slot);         // lost the connection: the wizard goes, the place with score and team stays reserved
     void returnPlayer(u8 slot);       // back on the reserved place
     void removePlayer(u8 slot);       // gives up the place, reserved or not
+    // Somebody else plays this wizard from now on, a person or a bot: same place, team, score and health. A person gets a moment to look around
+    void takeOver(u8 slot, BotLevel by, MagickSet magicks);
+    BotLevel botLevel(u8 slot) const { return slot < kMaxPlayers && m_crew ? m_crew->bots[slot].level() : BotLevel::None; }
+    static constexpr float kTakeOverProtection = 2; // seconds
     bool isReserved(u8 slot) const { return m_reserved[slot].on; }
     void applyInput(u8 slot, InputCmd in);
     void tick();
@@ -53,17 +55,37 @@ public:
     float timer = 0;        // seconds left in this phase, or time left in a team match
     float roundTime = 0;    // seconds since the round started
     float safeRadius = 0;   // 0 = no limit in this mode
-    int round = 1;
+    int round = 1;          // The Long Night: the wave
+    int foesLeft = 0;       // The Long Night: enemies of this wave that are not defeated yet
     int teamScore[2] = {0, 0};
     std::vector<PointState> points; // like arena.points, only in Capture
     u8 winner = kNoActor;   // team or slot, depending on mode; kNoActor = draw
     std::array<PlayerStats, kMaxActors> stats{};
     MatchStats record; // everything that is counted for awards and balancing. Nothing in the sandbox
 
+    bool botsAlone = false; // goes on when only bots are left, for tests and measurements
+
     int killsToWin, roundsToWin, scoreToWin;
     float timeLimit;
 
 private:
+    struct Crew { // only if there are bots or enemies
+        Crew(const Arena& a, u32 seed) : nav(a), foes(seed), night(seed + 1) {}
+        NavGrid nav;
+        Foes foes;
+        Night night;
+        Eyes eyes;
+        std::array<Bot, kMaxPlayers> bots;
+    };
+    void setBot(u8 slot, BotLevel level);
+    Crew& crew();
+    void runBots();
+    void runFoes();
+    void stepNight();
+    void beginWave();
+    void breathe();            // the wave is over: everyone is well again, and the fallen return
+    int standing() const;      // wizards of The Long Night who are not down
+    bool onlyBotsFight() const; // people are in the match, but all of them are out of this round
     void enter(u8 slot, u8 team, MagickSet magicks);
     void takeOff(u8 slot);
     void startRound();
@@ -75,14 +97,17 @@ private:
     void scoreDeaths();
     void stepPoints();
     int playersOnTeam(int team) const; // reserved places included
-    int playerCount() const;           // only those who are connected
+    int playerCount() const;           // only those who are connected, and bots
+    int peopleCount() const;           // without bots
     int reservedCount() const { return int(std::count_if(m_reserved.begin(), m_reserved.end(), [](const Reserved& r) { return r.on; })); }
     struct Reserved { bool on = false; u8 team = 0; MagickSet magicks = 0; };
     std::array<Reserved, kMaxPlayers> m_reserved{};
+    std::unique_ptr<Crew> m_crew;
     std::mt19937 m_rng;
     bool m_finished = false;
     std::vector<Spawn> m_dummyPlaces;
     bool m_comeBack = true; // the dummies
+    Foe m_foe = Foe::None;  // what they are
     float m_held[2] = {0, 0}; // score in Capture with fractions
 };
 

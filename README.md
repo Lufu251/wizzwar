@@ -12,7 +12,7 @@
   <a href="#start-playing">Start playing</a> ·
   <a href="#the-maps">Maps</a> ·
   <a href="#controls">Controls</a> ·
-  <a href="docs/hosting.md">Host a server</a> ·
+  <a href="docs/hosting.md">Host a game</a> ·
   <a href="docs/modding.md">Mod it</a>
 </p>
 
@@ -57,7 +57,7 @@ The best tricks take two steps:
 
 ## Pick your magicks
 
-Some mixes are also **magicks**, cast with `Space`. There are twelve, and you take **three** into a fight. Choose them in the lobby or before a training.
+Some mixes are also **magicks**, cast with `Space`. There are twelve, and you take **three** into a fight. Choose them in the lobby or before a match.
 
 | Magick | What it does |
 | :--- | :--- |
@@ -86,6 +86,10 @@ Everyone votes in the lobby for the next map and mode.
 <td width="50%" valign="top"><img src="assets/maps/pumpkin_hollow.jpg" alt="Pumpkin Hollow from above" width="100%"><br><b>Pumpkin Hollow</b> · 1-4 players<br>A ring road around a walled graveyard.</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><img src="assets/maps/moonwell.jpg" alt="Moonwell from above" width="100%"><br><b>Moonwell</b> · 1-4 players<br>An open heath and one shining well to fight around.</td>
+<td width="50%" valign="top"></td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img src="assets/maps/sunken_ruins.jpg" alt="Sunken Ruins from above" width="100%"><br><b>Sunken Ruins</b> · 4-6 players<br>Islands between deep canals, bridges and fords.</td>
 <td width="50%" valign="top"><img src="assets/maps/overgrown_monastery.jpg" alt="Overgrown Monastery from above" width="100%"><br><b>Overgrown Monastery</b> · 4-6 players<br>Narrow cloister walks around a quiet garden.</td>
 </tr>
@@ -103,33 +107,55 @@ Everyone votes in the lobby for the next map and mode.
 </tr>
 </table>
 
-## Three ways to settle it
+## Four ways to play
 
 | Mode | How to win |
 | --- | --- |
 | ⚔️ **Team Deathmatch** | The team with the most kills wins. Killing a teammate costs a point. |
 | 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
 | 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. [More about it](docs/capture-mode.md) |
+| 🌙 **The Long Night** | All wizards together against ten waves of skeletons. Whoever falls returns after the wave. |
 
-Nobody around? Choose **Training** in the main menu: any map, up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, and no cooldowns if you like. It needs no server and no network.
+### The Long Night
+
+<p align="center"><img src="assets/maps/ruined_chapel.jpg" alt="The Ruined Chapel from above, at night" width="100%"></p>
+
+A ruined chapel, sixteen graves, and one to eight wizards who have to last until dawn. The more you are, the more enemies come. They use the same spells as you, show them before they cast, and hit each other too.
+
+| Enemy | What it does | What helps |
+| --- | --- | --- |
+| **Thrower** | hurls rocks from afar | step aside, let them hit each other |
+| **Frostbinder** | first water, then cold: you are frozen | Fire keeps you dry |
+| **Bulwark** | walks behind a shield that throws beams back | rocks, lightning, or get behind it |
+| **Sapper** | lays mines and runs | walk around them, or set them off with a spell cast around you |
+| **The Lich**, waves 5 and 10 | teleports, lightning, calls the dead, and worse | hit it while it calls: the spell breaks |
+
+Play it alone, with bots at your side, or with friends. Every enemy can also be tried out under **Practice**.
+
+**Nobody around?** Choose **Play**: up to seven bots fight with you and against you, in every mode and on every map. In **The Long Night** they fight at your side. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
+
+**Only want to try something?** **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, with no cooldowns if you like, or the enemies of The Long Night. Neither needs a server or a network.
 
 ## Made for game nights
 
+- **Too few friends tonight?** Bots fill the empty places. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match with **Join match**.
 - **Rematch** is one of the cards in the vote, and **Mix teams** deals out new ones.
 - **Fallen?** Watch the others until you are back. The mouse buttons for casting and walking choose whom.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
+- **Your wizard.** Four hats, eight emblems, four robes and four staffs, or a different one in every game. The colour always belongs to the game, because it shows the team.
 - **You know what hit you.** An arc around your wizard points at the attacker, and after a death a small card names the spell, your last hits and what helps against it.
 - **After the match** you see your own numbers, your best spell and awards for the most memorable deeds, not only the good ones.
-- **Music** that gets more intense when it matters. It has its own volume, down to silent.
+- **Music** that gets more intense when it matters, with tunes of their own for The Long Night and the Lich. It has its own volume, down to silent.
+- **Danger has a direction.** You hear a spell that flies at you from outside the picture, on the side it comes from.
 
 ## Start playing
 
 1. **Get the game** for Windows or Linux from the [releases page](../../releases) and unpack it, or [build it yourself](docs/building.md). You need a graphics card and driver with Vulkan 1.3.
-2. **One of you hosts:** start `wizzwar_server` and open UDP port 27500. [How to host](docs/hosting.md)
-3. **Everyone else** starts `wizzwar`, chooses **Play** and enters the host's address. Next time the server is in the list: one click and you are back.
+2. **One of you hosts:** choose **Host a game** in the main menu. Bots fill the empty places if you like. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
+3. **Everyone else** chooses **Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address. Next time one click brings you back.
 
-**New here?** Choose **Tutorial** in the main menu: eight short lessons, about five minutes. **To play alone**, choose **Training**. Neither needs a server.
+**New here?** Choose **Tutorial** in the main menu: twelve short lessons, one by one or in a row, then a first match against easy bots. The game remembers which ones you have done. **To play alone**, choose **Play**. Neither needs a server.
 
 Everybody needs the same version of the game. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
 
@@ -183,6 +209,6 @@ Wizzwar is written in C++20 with its own Vulkan 1.3 renderer. A dedicated server
 | --- | --- |
 | [Building and developing](docs/building.md) | compile it, test it, find your way around the code |
 | [Performance](docs/performance.md) | what makes the game fast, and how to measure it |
-| [Hosting a server](docs/hosting.md) | settings, voting, match statistics, Docker |
+| [Hosting](docs/hosting.md) | from the menu or with the server program, settings, voting, match statistics, Docker |
 | [Changing the game](docs/modding.md) | balance, your own maps, how spells look and sound |
 | [Assets](ASSETS.md) | where models and fonts come from, with their licences |

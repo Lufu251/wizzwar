@@ -15,11 +15,14 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     world.capture = mode == Mode::Capture;
     if (mode == Mode::Capture) points.resize(arena.points.size());
     roundsToWin = lim.roundsToWin > 0 ? lim.roundsToWin : gd.lws.roundsToWin;
-    world.teams = isTeamMode(mode);
+    world.teams = hasFriends(mode);
     if (mode != Mode::Sandbox) world.stats = &record;
     record.points.resize(points.size());
-    for (auto [slot, team, magicks] : players)
-        if (world.addActor(team, false, slot, magicks) != kNoActor) record.join(slot, team);
+    for (auto [slot, team, magicks, bot] : players)
+        if (world.addActor(isNight(mode) ? u8(0) : team, false, slot, magicks) != kNoActor) {
+            record.join(slot, isNight(mode) ? u8(0) : team, bot);
+            setBot(slot, bot);
+        }
     if (mode == Mode::Sandbox) {
         findDummyPlaces();
         TrainingOptions o;
@@ -48,9 +51,14 @@ void Match::setTraining(const TrainingOptions& o) {
     for (u8 i = 0; i < kMaxDummies; ++i) {
         u8 id = u8(kMaxPlayers + i);
         bool want = i < o.dummies && i < m_dummyPlaces.size();
-        if (want && !world.actors[id].used && world.addActor(1, true, id) != kNoActor) respawn(id);
+        if (world.actors[id].used && (world.actors[id].foe != o.foe || world.actors[id].raised)) world.removeActor(id);
+        if (want && o.foe != Foe::None) {
+            if (!world.actors[id].used && world.addFoe(o.foe, 1, id) != kNoActor) respawn(id);
+        } else if (want && !world.actors[id].used && world.addActor(1, true, id) != kNoActor) respawn(id);
         else if (!want && world.actors[id].used) world.removeActor(id);
     }
+    if (m_foe != o.foe && m_crew) m_crew->foes.clear();
+    m_foe = o.foe;
     world.habits = {o.mode, o.spell};
     m_comeBack = o.comeBack;
     world.setCooldowns(o.cooldowns);
@@ -58,15 +66,22 @@ void Match::setTraining(const TrainingOptions& o) {
 
 void Match::resetTraining(bool spells) {
     if (spells) world.clearSpells();
+    if (m_crew) m_crew->foes.clear();
     for (u8 i = 0; i < kMaxActors; ++i) {
         if (!world.actors[i].used) continue;
-        if (world.actors[i].dummy || !world.actors[i].core.alive) respawn(i);
+        if (world.actors[i].raised) world.removeActor(i);
+        else if (world.actors[i].dummy || !world.actors[i].core.alive) respawn(i);
         else world.refresh(i);
     }
 }
 
 int Match::playerCount() const {
     return int(std::count_if(world.actors.begin(), world.actors.end(), [](const Actor& a) { return a.used && !a.dummy && !a.left; }));
+}
+int Match::peopleCount() const {
+    int n = 0;
+    for (u8 i = 0; i < kMaxPlayers; ++i) n += world.actors[i].used && !world.actors[i].left && botLevel(i) == BotLevel::None;
+    return n;
 }
 int Match::playersOnTeam(int team) const {
     return int(std::count_if(world.actors.begin(), world.actors.end(), [&](const Actor& a) { return a.used && !a.dummy && !a.left && a.team == team; })) +
@@ -75,6 +90,7 @@ int Match::playersOnTeam(int team) const {
 
 void Match::startRound() {
     world.clearSpells();
+    if (m_crew) m_crew->eyes.clear();
     for (u8 i = 0; i < kMaxPlayers; ++i)
         if (world.actors[i].left) world.removeActor(i);
     phase = Phase::Countdown;
@@ -101,18 +117,19 @@ void Match::startRound() {
 }
 
 void Match::addPlayer(u8 slot, u8 team, MagickSet magicks) {
+    if (isNight(mode)) team = 0;
     stats[slot] = {};
     record.join(slot, team);
     enter(slot, team, magicks);
 }
 
 // Nobody gets into a running match quicker than those who wait for their respawn, or leaving would be a way around it.
-// In Last Wizard Standing everyone waits for the next round.
+// In Last Wizard Standing everyone waits for the next round, in The Long Night for the end of the wave.
 void Match::enter(u8 slot, u8 team, MagickSet magicks) {
     m_reserved[slot] = {};
     world.removeActor(slot); // a body may still lie there
     if (world.addActor(team, false, slot, magicks) == kNoActor) return;
-    if (phase == Phase::Countdown || mode == Mode::Sandbox) respawn(slot);
+    if (phase == Phase::Countdown || mode == Mode::Sandbox || (isNight(mode) && phase == Phase::RoundEnd)) respawn(slot);
     else world.actors[slot].core.pos = pickSpawn(slot).pos; // what the camera shows until then
 }
 
@@ -137,6 +154,105 @@ void Match::removePlayer(u8 slot) {
     m_reserved[slot] = {};
     stats[slot] = {};
     record.leave(slot);
+    setBot(slot, BotLevel::None);
+}
+
+Match::Crew& Match::crew() {
+    if (!m_crew) m_crew = std::make_unique<Crew>(arena, isNight(mode) ? u32(m_rng()) : 1u);
+    return *m_crew;
+}
+
+void Match::setBot(u8 slot, BotLevel level) {
+    if (level == BotLevel::None && !m_crew) return;
+    crew().bots[slot] = level == BotLevel::None ? Bot() : Bot(level, u32(m_rng()));
+}
+
+void Match::takeOver(u8 slot, BotLevel by, MagickSet magicks) {
+    Actor& a = world.actors[slot];
+    if (!a.used || a.left) return;
+    setBot(slot, by);
+    world.setMagicks(slot, magicks);
+    a.core.queue.clear();
+    a.core.castWant = 0;
+    a.core.laterCount = 0;
+    a.core.castHeld = true; // whatever is being cast ends, and needs a new press
+    if (by == BotLevel::None && a.core.alive) a.protect = std::max(a.protect, kTakeOverProtection);
+    record.leave(slot);
+    record.join(slot, a.team, by);
+}
+
+void Match::runBots() {
+    if (!m_crew) return;
+    BotNews news{mode, points, safeRadius, {0, 0}, roundTime};
+    if (safeRadius > 0) news.safeCenter = arena.safeCenter(safeRadius, round);
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        const Actor& a = world.actors[i];
+        if (botLevel(i) == BotLevel::None || !a.used || a.left) continue;
+        InputCmd in;
+        in.aim = a.core.pos + dirFromAngle(a.core.facing);
+        if (phase == Phase::Playing || (isNight(mode) && phase == Phase::RoundEnd)) in = m_crew->bots[i].think(world, m_crew->eyes, m_crew->nav, i, news);
+        applyInput(i, in);
+    }
+}
+
+// ---------------------------------------------------------------- enemies
+
+void Match::runFoes() {
+    if (!isNight(mode) && m_foe == Foe::None) return;
+    Crew& c = crew();
+    c.foes.step(world, c.nav, phase == Phase::Playing, playerCount(), isNight(mode) ? c.night.phases() : 3);
+    bool lich = false;
+    for (u8 i = kMaxPlayers; i < kMaxActors; ++i) lich = lich || (world.actors[i].used && world.actors[i].core.alive && world.actors[i].foe == Foe::Lich);
+    for (u8 i = kMaxPlayers; i < kMaxActors; ++i) {
+        const Actor& a = world.actors[i];
+        if (!a.used || (!isNight(mode) && !a.raised)) continue;
+        if (a.raised && !lich) world.crumble(i); // what a Lich has raised falls with it
+        if (!a.core.alive && a.deadTime > World::kBodyStays) world.removeActor(i);
+    }
+    if (!lich) std::erase_if(c.foes.rising, [](const Foes::Rising& r) { return r.raised; });
+}
+
+int Match::standing() const {
+    int n = 0;
+    for (u8 i = 0; i < kMaxPlayers; ++i) n += world.actors[i].used && !world.actors[i].left && world.actors[i].core.alive;
+    return n;
+}
+
+void Match::beginWave() {
+    phase = Phase::Playing;
+    timer = roundTime = 0;
+    world.friendlyPhase = false;
+    crew().night.begin(world, round, playerCount());
+    foesLeft = m_crew->night.left(world, m_crew->foes);
+}
+
+void Match::breathe() {
+    phase = Phase::RoundEnd;
+    timer = gd.night.pause;
+    world.friendlyPhase = true;
+    winner = kNoActor;
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        if (!world.actors[i].used || world.actors[i].left) continue;
+        if (world.actors[i].core.alive) world.refresh(i);
+        else respawn(i);
+    }
+}
+
+void Match::stepNight() {
+    Crew& c = crew();
+    c.night.step(world, c.foes);
+    foesLeft = c.night.left(world, c.foes);
+    if (standing() == 0 && playerCount() > 0) return endMatch(MatchEnd::Score);
+    if (foesLeft > 0) return;
+    if (round >= int(gd.night.waves.size())) endMatch(MatchEnd::Score);
+    else breathe();
+}
+
+bool Match::onlyBotsFight() const {
+    if (!m_crew || botsAlone) return false;
+    for (u8 i = 0; i < kMaxPlayers; ++i)
+        if (world.actors[i].used && world.actors[i].core.alive && botLevel(i) == BotLevel::None) return false;
+    return true;
 }
 
 void Match::applyInput(u8 slot, InputCmd in) {
@@ -176,11 +292,11 @@ void Match::scoreDeaths() {
         Actor& v = world.actors[victim];
         ++stats[victim].deaths;
         if (world.stats) {
-            auto friends = [&](u8 id) { return id == victim || (id < kMaxActors && isTeamMode(mode) && world.actors[id].team == v.team); };
+            auto friends = [&](u8 id) { return id == victim || (id < kMaxActors && hasFriends(mode) && world.actors[id].team == v.team); };
             record.kill(cause, {killer, victim, friends(killer), friends(cause.mirror)}, fell);
         }
         if (killer == kNoActor || killer == victim || !world.actors[killer].used) continue;
-        bool teamKill = isTeamMode(mode) && world.actors[killer].team == v.team;
+        bool teamKill = hasFriends(mode) && world.actors[killer].team == v.team;
         if (teamKill && reflected) continue; // nobody aims around that many corners
         if (teamKill) teamScore[v.team & 1] -= mode == Mode::TeamDeathmatch ? gd.tdm.teamKillPenalty : 0;
         else {
@@ -264,7 +380,9 @@ void Match::endMatch(MatchEnd why) {
     timer = gd.matchEndDelay;
     world.friendlyPhase = true;
     winner = kNoActor;
-    if (isTeamMode(mode)) {
+    if (isNight(mode)) {
+        if (why == MatchEnd::Score) winner = standing() > 0 ? 0 : 1;
+    } else if (isTeamMode(mode)) {
         if (teamScore[0] != teamScore[1]) winner = teamScore[0] > teamScore[1] ? 0 : 1;
     } else {
         int best = 0;
@@ -280,11 +398,14 @@ void Match::endMatch(MatchEnd why) {
 
 void Match::tick() {
     if (m_finished) return;
+    runBots();
+    runFoes();
     world.step();
+    if (m_crew) m_crew->eyes.look(world);
     if (phase == Phase::Playing) scoreDeaths();
     else world.deaths.clear();
 
-    if (playerCount() == 0) {
+    if (botsAlone ? playerCount() == 0 : peopleCount() == 0) {
         m_finished = true;
         if (record.end == MatchEnd::None) record.end = MatchEnd::PlayersLeft;
         return;
@@ -301,6 +422,10 @@ void Match::tick() {
             break;
         }
         if ((timer -= kDt) <= 0) {
+            if (isNight(mode)) {
+                beginWave();
+                break;
+            }
             phase = Phase::Playing;
             world.friendlyPhase = false;
             timer = isTeamMode(mode) ? timeLimit : gd.lws.shrinkStart;
@@ -310,11 +435,16 @@ void Match::tick() {
     case Phase::Playing: {
         roundTime += kDt;
         if (world.stats) countTime();
+        if (isNight(mode)) {
+            timer = roundTime;
+            stepNight();
+            break;
+        }
         timer = std::max(0.f, timer - kDt);
         if (mode != Mode::LastWizardStanding) {
             for (u8 i = 0; i < kMaxActors; ++i) {
                 const Actor& a = world.actors[i];
-                if (!a.used || a.left || a.core.alive || (a.dummy && !m_comeBack)) continue;
+                if (!a.used || a.left || a.core.alive || a.raised || (a.dummy && !m_comeBack)) continue;
                 float delay = a.dummy ? gd.sandbox.dummyRespawnDelay : respawnDelay();
                 if (a.deadTime >= delay) respawn(i);
             }
@@ -325,7 +455,11 @@ void Match::tick() {
             }
             break;
         }
-        // Last Wizard Standing
+        // Last Wizard Standing. Nobody has to wait for bots to sort it out among themselves
+        if (onlyBotsFight()) {
+            roundTime = std::max(roundTime, gd.lws.shrinkStart) + 3 * kDt;
+            timer = 0;
+        }
         float s = glm::clamp((roundTime - gd.lws.shrinkStart) / gd.lws.shrinkDuration, 0.f, 1.f);
         safeRadius = glm::mix(arena.safeRadius, gd.lws.shrinkEndRadius, s);
         float dps = gd.lws.outsideDps + gd.lws.outsideGrowth * std::max(0.f, roundTime - gd.lws.shrinkStart - gd.lws.shrinkDuration);
@@ -352,7 +486,10 @@ void Match::tick() {
 
     case Phase::RoundEnd:
         if ((timer = std::max(0.f, timer - kDt)) <= 0) {
-            if (winner != kNoActor && stats[winner].score >= roundsToWin) endMatch(MatchEnd::Score);
+            if (isNight(mode)) {
+                ++round;
+                beginWave();
+            } else if (winner != kNoActor && stats[winner].score >= roundsToWin) endMatch(MatchEnd::Score);
             else if (!waiting) {
                 ++round;
                 startRound();

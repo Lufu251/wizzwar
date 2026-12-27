@@ -1,5 +1,5 @@
 // What is counted during a match, the files made of it and their summary.
-#include "bot.hpp"
+#include "dicebot.hpp"
 #include "local.hpp"
 #include "net/session.hpp"
 #include "summary.hpp"
@@ -153,7 +153,7 @@ static std::vector<Match::Entrant> eight() {
     for (u8 i = 0; i < 8; ++i) e.push_back({i, u8(i % 2)});
     return e;
 }
-static void fight(Match& m, std::vector<Bot>& bots, int ticks) {
+static void fight(Match& m, std::vector<DiceBot>& bots, int ticks) {
     for (u32 t = 1; t <= u32(ticks) && m.phase != Phase::MatchEnd; ++t) {
         for (u8 i = 0; i < 8; ++i) {
             const Actor& a = m.world.actors[i];
@@ -170,8 +170,8 @@ static void fight(Match& m, std::vector<Bot>& bots, int ticks) {
         m.world.events.clear();
     }
 }
-static std::vector<Bot> eightBots(u32 seed) {
-    std::vector<Bot> b;
+static std::vector<DiceBot> eightBots(u32 seed) {
+    std::vector<DiceBot> b;
     for (u32 i = 0; i < 8; ++i) b.emplace_back(seed + i);
     return b;
 }

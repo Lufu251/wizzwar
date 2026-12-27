@@ -6,18 +6,20 @@ All numbers come from one computer: RTX 4070 (driver 620.85.02), Ryzen 7 3700X, 
 
 ## Result
 
-| | Before | After |
-| --- | --- | --- |
-| Start until the first picture | 2342 ms | 639 ms |
-| The very first start (the driver knows no pipelines yet) | 3090 ms | 851 ms |
-| Longest frame while a map loads, depending on the map | 115 - 465 ms | 3 - 10 ms |
-| Longest frame when returning to a map in memory | | 2 ms |
-| Fight with eight wizards on High, slowest frames (p99), Ember Rift / Harvest Vale | 1.55 / 1.91 ms | 1.19 / 1.44 ms |
-| The same fights, graphics card on average, High | 1.13 / 1.26 ms | 0.92 / 1.04 ms |
-| Medium | 1.03 / 1.12 ms | 0.82 / 0.88 ms |
-| Low | 0.69 / 0.72 ms | 0.50 / 0.51 ms |
-| Memory of the program on High | 810 MB | 330 MB |
-| Graphics memory on High | 292 MB | 386 MB |
+| | Before | After (1.1.1) | 2.0.0 |
+| --- | --- | --- | --- |
+| Start until the first picture | 2342 ms | 639 ms | 670 ms |
+| The very first start (the driver knows no pipelines yet) | 3090 ms | 851 ms | 913 ms |
+| Longest frame while a map loads, depending on the map | 115 - 465 ms | 3 - 10 ms | 2 - 4 ms |
+| Longest frame when returning to a map in memory | | 2 ms | 3 ms |
+| Fight with eight wizards on High, slowest frames (p99), Ember Rift / Harvest Vale | 1.55 / 1.91 ms | 1.19 / 1.44 ms | 1.17 / 1.44 ms |
+| The same fights, graphics card on average, High | 1.13 / 1.26 ms | 0.92 / 1.04 ms | 0.96 / 1.08 ms |
+| Medium | 1.03 / 1.12 ms | 0.82 / 0.88 ms | 0.85 / 0.92 ms |
+| Low | 0.69 / 0.72 ms | 0.50 / 0.51 ms | 0.51 / 0.54 ms |
+| Memory of the program on High | 810 MB | 330 MB | 333 MB |
+| Graphics memory on High | 292 MB | 386 MB | 393 MB |
+
+2.0.0 has new light, materials, water, lava, scenery and wizards for about 4 % more time of the graphics card.
 
 A real match with a server and seven bots stays at 1.1 ms (p99), with no frame longer than 2.8 ms. After 50 matches in a row the program uses 387 MB, after 20 it was 385 MB.
 
@@ -31,6 +33,7 @@ Two things cost more than before. The last maps stay in graphics memory, and the
 | Sounds are made in parallel. Each has its own random numbers, so noisy ones differ a little from before (at most 1.4 dB) | sounds 640 -> 151 ms |
 | Pipelines are created in parallel | very first start: 677 -> 191 ms |
 | A map is prepared in a second thread (`client/src/maplook.cpp`), already in the lobby. The main thread only sends it to the graphics card. The last three maps and the one behind the menu are kept | longest frame 115 - 465 -> 3 - 10 ms |
+| The second thread also fills the memory from which the card copies the map, in pieces of 4 MB, and a thread gives it back. The driver lets nobody draw while it makes or frees such memory, so one large piece cost 11 ms (2.0.0) | longest frame 3 - 12 -> 3 - 5 ms |
 
 If a map is not ready in time, its name is shown on a dark screen and the countdown runs on top.
 
@@ -45,6 +48,7 @@ Each gain is the time of the graphics card for a whole frame on High, compared w
 | One pipeline per kind of surface. Only what can be cut open in front of a hidden wizard uses `discard` | 2 - 6 % |
 | Lights are assigned to 48 x 27 instead of 24 x 14 parts of the screen, and only where their circle reaches | 5 - 7 % |
 | Image barriers wait only for the steps that use the image | 6 - 8 % |
+| Everything below the ground (water in canals, lava, the walls of a chasm) has its own pipeline without `discard`. The card skips what the ground covers (2.0.0) | Frostmere: High 8 - 11 %, Low 33 % |
 | Low only: colours with 32 instead of 64 bits, and 4 instead of 9 samples for the edges of shadows | 4 - 5 % on Low |
 
 Low needs about 40 % less time than Medium and still shows every spell, danger zone and mark. On the first start the game measures the menu for about two seconds. If the card looks too slow for High, it suggests Medium or Low.

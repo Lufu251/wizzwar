@@ -562,10 +562,107 @@ Samples synth(Sound s) {
         return make(0.55f, [ph = 0.f](float t, float dt) mutable { ph += (990 + 420 * (1 - std::exp(-t * 14))) * dt; return (sine(ph) + 0.6f * sine(ph * 2.41f) * std::exp(-t * 9) + 0.35f * sine(ph * 3.83f) * std::exp(-t * 18)) * std::exp(-t * 7) + noise() * std::exp(-t * 120) * 0.5f; });
     case Sound::BounceLoop: return makeLoop(2, [](float t, float) { // a wet finger on glass
         return (sine(t * 1245 + 0.5f * sine(t * 6)) + 0.6f * sine(t * 1868 + 0.4f * sine(t * 9)) + 0.25f * sine(t * 2790)) * (0.7f + 0.3f * sine(t * 11)); });
+    case Sound::Bell: // a large, cracked church bell
+        return make(4.5f, [](float t, float) {
+            const float hit = std::min(1.f, t * 400);
+            float s = 0;
+            for (auto [f, a, d] : {std::array{0.5f, 0.55f, 0.55f}, {1.f, 1.f, 0.9f}, {1.19f, 0.55f, 1.2f}, {1.5f, 0.35f, 1.6f}, {2.f, 0.6f, 1.9f}, {2.51f, 0.28f, 2.8f}, {3.01f, 0.2f, 3.8f}, {4.17f, 0.12f, 6.f}})
+                s += a * sine(t * 147 * f) * std::exp(-t * d);
+            return s * hit * (0.93f + 0.07f * sine(t * 4.3f));
+        });
+    case Sound::Rise: { // earth moves, then stones roll off
+        LowPass a, b;
+        return make(1.8f, [=](float t, float) mutable {
+            const float grow = std::min(1.f, t / 1.4f), grains = noise() > 0.9f - 0.35f * grow ? 1.f : 0.f;
+            return (a.run(noise(), 120 + 160 * grow) * 3.2f + b.run(grains, 900) * 0.8f * grow + 0.25f * sine(t * (48 + 14 * grow))) * grow * (1 - std::exp(-(1.8f - t) * 7));
+        });
+    }
+    case Sound::Bones: { // a skeleton falls apart: dry knocks of different lengths
+        struct Knock { float at, pitch, loud; };
+        std::array<Knock, 13> k{};
+        for (size_t i = 0; i < k.size(); ++i) k[i] = {0.055f * float(i) + 0.03f * std::abs(noise()) + 0.0035f * float(i * i), 480 + 900 * std::abs(noise()), (1 - 0.055f * float(i)) * (0.55f + 0.45f * std::abs(noise()))};
+        return make(1.5f, [=](float t, float) {
+            float s = 0;
+            for (const Knock& x : k)
+                if (const float q = t - x.at; q > 0) s += x.loud * (sine(q * x.pitch) + 0.5f * sine(q * x.pitch * 2.73f)) * std::exp(-q * 48);
+            return s;
+        });
+    }
+    case Sound::LichRage: { // a hollow howl that falls
+        LowPass a, b;
+        return make(2.2f, [=, ph = 0.f](float t, float dt) mutable {
+            ph += (210 - 95 * std::min(1.f, t / 1.6f) + 12 * sine(t * 6.5f)) * dt;
+            const float voice = std::tanh(2.5f * sine(ph) + 1.2f * sine(ph * 1.502f)) + 0.6f * sine(ph * 0.5f);
+            return (b.run(voice, 900) + a.run(noise(), 1500) * 0.5f) * std::min(1.f, t * 9) * std::exp(-t * 1.5f);
+        });
+    }
+    case Sound::Dawn: return notes({294, 370, 440, 587}, 0.16f, 2.6f); // the wave is over
+    case Sound::FoeThrower: { // draws breath, then a hollow grunt
+        LowPass a, b;
+        return make(0.75f, [=, ph = 0.f](float t, float dt) mutable {
+            ph += (74 + 58 * std::min(1.f, t / 0.5f)) * dt;
+            const float voice = std::tanh(3 * tri(ph) + 1.5f * sine(ph * 2.02f));
+            return (b.run(voice, 520 + 700 * t) + a.run(noise(), 1100) * 0.6f) * std::min(1.f, t * 6) * (1 - std::pow(t / 0.75f, 5.f));
+        });
+    }
+    case Sound::FoeFrost: { // a cold breath with glass in it
+        LowPass a, b;
+        return make(0.9f, [=](float t, float) mutable {
+            const float n = noise(), breath = (a.run(n, 5200) - b.run(n, 1500 + 1500 * t)) * std::sin(kPi * t / 0.9f);
+            float glass = 0;
+            for (int i = 0; i < 5; ++i)
+                if (const float q = t - 0.13f * float(i); q > 0) glass += sine(q * (1860 + 410 * float(i * 3 % 5))) * std::exp(-q * 13);
+            return breath * 1.1f + glass * 0.28f;
+        });
+    }
+    case Sound::FoeBulwark: // iron on iron
+        return make(0.8f, [](float t, float) {
+            float s = 0;
+            for (auto [f, d] : {std::pair{212.f, 7.f}, {347.f, 8.f}, {561.f, 10.f}, {913.f, 13.f}, {1487.f, 18.f}}) {
+                s += sine(t * f) * std::exp(-t * d);
+                if (const float q = t - 0.16f; q > 0) s += 0.7f * sine(q * f * 0.94f) * std::exp(-q * d);
+            }
+            return s * std::min(1.f, t * 500);
+        });
+    case Sound::FoeSapper: // a rattling chuckle
+        return make(0.62f, [ph = 0.f](float t, float dt) mutable {
+            const float k = t * 9 - std::floor(t * 9);
+            ph += (430 - 190 * k - 90 * t) * dt;
+            return std::tanh(2 * tri(ph)) * std::exp(-k * 4.5f) * std::min(1.f, k * 18) * (1 - 0.8f * t);
+        });
+    case Sound::LichCast: { // two voices that do not agree
+        LowPass a, b;
+        return make(1.2f, [=, p = 0.f, q = 0.f](float t, float dt) mutable {
+            p += (138 + 26 * t) * dt, q += (147 - 18 * t) * dt;
+            const float n = noise();
+            return (b.run(std::tanh(2 * sine(p) + 2 * tri(q)), 760) + a.run(n, 3200) * 0.35f * std::abs(sine(t * 5.5f))) * std::pow(std::sin(kPi * std::min(1.f, t / 1.2f)), 0.7f);
+        });
+    }
+    case Sound::LichCall: { // the dead answer
+        LowPass a;
+        return makeLoop(3, [=](float t, float) mutable {
+            float s = 0;
+            for (float f : {98.f, 104.f, 147.f, 156.f, 196.f}) s += tri(t * f + 0.6f * sine(t * 2 / 3 + f)) * (0.7f + 0.3f * sine(t / 3 * 2 + f * 0.37f));
+            return a.run(s, 620) + 0.12f * noise() * (0.5f + 0.5f * sine(t * 4 / 3));
+        });
+    }
+    case Sound::BoneStep: return make(0.08f, [](float t, float) { return (sine(t * 640) + 0.6f * sine(t * 1530)) * std::exp(-t * 85) * std::min(1.f, t * 900) + noise() * std::exp(-t * 160) * 0.3f; });
+    case Sound::Incoming: { // something is on its way
+        LowPass a, b;
+        return make(0.7f, [=, ph = 0.f](float t, float dt) mutable {
+            const float k = t / 0.7f, n = noise(), hz = 700 + 2100 * std::sin(kPi * std::pow(k, 1.6f));
+            ph += (330 + 260 * std::sin(kPi * k)) * dt;
+            return ((a.run(n, hz * 1.3f) - b.run(n, hz * 0.7f)) * 1.6f + 0.16f * tri(ph)) * std::pow(std::sin(kPi * std::pow(k, 1.5f)), 1.5f);
+        });
+    }
+    case Sound::Page: { // an old page is turned
+        LowPass a, b;
+        return make(0.24f, [=](float t, float) mutable { const float n = noise(); return (a.run(n, 1400 + 9000 * t) - b.run(n, 600)) * std::sin(kPi * std::min(1.f, t / 0.24f)) * (0.6f + 0.4f * std::abs(sine(t * 19))); });
+    }
     default: return Samples(100, 0.f);
     }
 }
-bool isUi(Sound s) { return s == Sound::Click || s == Sound::Beep || s == Sound::Go || s == Sound::Win || s == Sound::Queue || s == Sound::Merge || s == Sound::QueueFull || (s >= Sound::AddWater && s <= Sound::Cancel) || s == Sound::Deny || s == Sound::Lose || s == Sound::MultiKill || s == Sound::Kill || s == Sound::PointTaken || s == Sound::PointLost; }
+bool isUi(Sound s) { return s == Sound::Click || s == Sound::Beep || s == Sound::Go || s == Sound::Win || s == Sound::Queue || s == Sound::Merge || s == Sound::QueueFull || (s >= Sound::AddWater && s <= Sound::Cancel) || s == Sound::Deny || s == Sound::Lose || s == Sound::MultiKill || s == Sound::Kill || s == Sound::PointTaken || s == Sound::PointLost || s == Sound::Bell || s == Sound::Dawn || s == Sound::Page; }
 } // namespace
 
 // ---------------------------------------------------------------- mixing
@@ -701,6 +798,17 @@ void Audio::playAt(Sound s, vec2 pos, float volume, float pitch) {
     Voice v{&m->bank[size_t(s)]};
     v.rate = pitch;
     m->gains(pos, volume, v.left, v.right);
+    m->add(v);
+}
+void Audio::warn(Sound s, vec2 from, float volume, float pitch) {
+    if (!m->running) return;
+    Voice v{&m->bank[size_t(s)]};
+    const vec2 d = from - m->listener;
+    const float pan = glm::clamp(d.x / std::max(glm::length(d), 0.1f), -0.92f, 0.92f), g = volume * m->effects;
+    v.own = true;
+    v.rate = pitch;
+    v.left = g * std::sqrt(0.5f * (1 - pan));
+    v.right = g * std::sqrt(0.5f * (1 + pan));
     m->add(v);
 }
 void Audio::loop(int key, Sound s, vec2 pos, float volume, float pitch) {

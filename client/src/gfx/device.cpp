@@ -186,7 +186,7 @@ void Device::destroySwapchain() {
     m_swapchain = VK_NULL_HANDLE;
 }
 
-Buffer Device::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible) {
+Buffer Device::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool alone) {
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
     bi.usage = usage;
@@ -196,6 +196,7 @@ Buffer Device::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool ho
         ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         ai.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     }
+    if (alone) ai.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
     Buffer b;
     VmaAllocationInfo info{};
     vkCheck(vmaCreateBuffer(allocator, &bi, &ai, &b.handle, &b.alloc, &info), "vmaCreateBuffer");

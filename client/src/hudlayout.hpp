@@ -21,6 +21,8 @@ struct HudWants {
     bool keys = true;      // the elements with their keys, at the lower left
     int points = 0;        // places to hold
     bool wizards = false;  // a row with everyone below the score
+    bool rounds = true;    // with the rounds that each has won
+    bool boss = false;     // the health of the Lich, below all that
 };
 
 struct HudLayout {
@@ -28,8 +30,9 @@ struct HudLayout {
     bool compact = false;  // large for this screen: symbols instead of names
     Box frame;             // the common picture. Everything around it is dark on wide screens
     Box score, second;     // clock and score; the points or the wizards below them
+    Box boss;              // its name and its health
     Box banner;            // one line about the match
-    Box feed, lesson;      // upper right and upper left
+    Box feed, lesson;      // upper right; the tutorial, upper middle
     Box keys, magicks;     // lower left and lower right
     Box health, queue, hint, news; // lower middle, from the bottom to the top
     Box death;             // instead of health and queue while we are down
@@ -87,20 +90,29 @@ struct HudLayout {
         score = {cx - px(222), px(12), cx + px(222), px(12) + px(98)};
         const bool below = w.points > 0 || w.wizards;
         const float wide = w.wizards ? px(8 * 58) / 2 : px(222);
-        if (below) second = {cx - wide, score.y1 + px(4), cx + wide, score.y1 + px(4) + px(w.wizards ? 74.f : 58.f)};
-        const float top = below ? second.y1 : score.y1;
+        if (below) second = {cx - wide, score.y1 + px(4), cx + wide, score.y1 + px(4) + px(!w.wizards ? 58.f : w.rounds ? 74.f : 48.f)};
+        float top = below ? second.y1 : score.y1;
+        if (w.boss) boss = {cx - px(222), top + px(4), cx + px(222), top + px(48)}, top = boss.y1;
         const float side = cx - std::max(wide, px(222)) - px(16) - m;
         feed = {W - m - std::min(px(470), side), px(18), W - m, px(18) + 5 * px(42)};
         const float bannerHalf = std::min(0.32f * f.z, feed.x0 - px(12) - cx);
         banner = {cx - bannerHalf, top + px(8), cx + bannerHalf, top + px(8) + px(94)};
-        lesson = {m, m, m + std::min(px(500), side), (w.keys ? keys.y0 : H) - px(12)};
+        const float lessonHalf = std::min(px(330), feed.x0 - px(12) - cx);
+        lesson = {cx - lessonHalf, score.y0, cx + lessonHalf, frame.middle().y - px(60)}; // instead of the score
     }
 
     // Everything that lies over the fight all the time, or at any moment
     std::vector<Box> zones() const {
         std::vector<Box> v;
-        for (const Box& b : {score, second, feed, keys, magicks, health, queue, hint, harm[0], harm[1], help[0], help[1]})
+        for (const Box& b : {score, second, boss, feed, keys, magicks, health, queue, hint, harm[0], harm[1], help[0], help[1]})
             if (!b.empty()) v.push_back(b);
+        return v;
+    }
+
+    // The same, and what appears now and then: no sign may lie there
+    std::vector<Box> taken() const {
+        std::vector<Box> v = zones();
+        if (!news.empty()) v.push_back({news.x0, news.y1 - 40 * scale, news.x1, news.y1}); // the first line, which is mostly the only one
         return v;
     }
 
@@ -129,7 +141,7 @@ struct HudLayout {
         const float len = glm::length(direction);
         const glm::vec2 dir = len > 0.001f ? direction / len : glm::vec2(0, -1);
         const glm::vec2 half{frame.width() / 2 - radius * 1.3f, frame.height() / 2 - radius * 1.3f};
-        const std::vector<Box> z = zones();
+        const std::vector<Box> z = taken();
         float reach = 1 / std::max(std::abs(dir.x) / half.x, std::abs(dir.y) / half.y);
         auto covered = [&](glm::vec2 p) { return std::any_of(z.begin(), z.end(), [&](const Box& b) { return b.holds(p, radius); }); };
         while (reach > frame.height() * 0.12f && covered(c + dir * reach)) reach -= std::max(2.f, radius * 0.2f);

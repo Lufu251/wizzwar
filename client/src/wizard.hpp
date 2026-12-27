@@ -13,14 +13,11 @@ struct Dangle {
 };
 struct DangleState { glm::vec3 pos{0}, vel{0}; };
 
-constexpr int kLooks = 8;
-// Which of the looks a player gets. The first four and any four of one team differ in hat, emblem and metal.
-constexpr int hatOf(int look) { return (look + look / 4) % 4; }
-
-// Adds the new parts and joints to the loaded Mage. Returns the swinging joints, parents first.
-std::vector<Dangle> dressWizard(ModelData& mage);
+// Adds the new parts and joints to the loaded Mage, with every hat, emblem, robe and staff there is (see looks.hpp). Returns the swinging joints, parents first.
+// lich: the same robe on a skeleton, with a crown instead of the hats and no emblem.
+std::vector<Dangle> dressWizard(ModelData& mage, bool lich = false);
 // Nodes of the original model that the new parts replace
-const std::set<std::string>& replacedMageParts();
+const std::set<std::string>& replacedMageParts(); // also those of the skeleton under the robe of the Lich
 constexpr const char* kStaffTipNode = "wz_staff_tip";
 
 // Moves the tips and bends the joints. globals are in model space, base takes them to the world.

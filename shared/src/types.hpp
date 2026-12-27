@@ -17,7 +17,7 @@ constexpr int kTickRate = 60;
 constexpr float kDt = 1.0f / kTickRate;
 constexpr int kSnapshotInterval = 2; // ticks between snapshots -> 30 Hz
 constexpr int kMaxPlayers = 8;
-constexpr int kMaxActors = 16; // players + training dummies
+constexpr int kMaxActors = 16; // players + training dummies or the enemies of The Long Night
 constexpr int kMaxDummies = kMaxActors - kMaxPlayers;
 constexpr int kQueueSize = 3;
 constexpr u8 kNoActor = 0xff;
@@ -42,15 +42,29 @@ enum class ProjectileKind : u8 { Rock, Shard };
 enum class StructureKind : u8 { Barrier, SolidWall, StormWall, Mine, Field, Count }; // Field: what a mine leaves on the ground
 constexpr bool isShield(StructureKind k) { return k <= StructureKind::StormWall; } // a wizard has only one of these on the ground
 
-enum class Mode : u8 { Sandbox, TeamDeathmatch, LastWizardStanding, Capture };
-constexpr int kModeCount = 4;
-constexpr bool isTeamMode(Mode m) { return m == Mode::TeamDeathmatch || m == Mode::Capture; }
+enum class Mode : u8 { Sandbox, TeamDeathmatch, LastWizardStanding, Capture, LongNight };
+constexpr int kModeCount = 5;
+constexpr bool isTeamMode(Mode m) { return m == Mode::TeamDeathmatch || m == Mode::Capture; } // two teams of players against each other
+constexpr bool isNight(Mode m) { return m == Mode::LongNight; }                               // all players together against the dead
+constexpr bool hasFriends(Mode m) { return isTeamMode(m) || isNight(m); }
 constexpr const char* modeTitle(Mode m) {
-    return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : "Sandbox";
+    return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : m == Mode::LongNight ? "The Long Night" : "Sandbox";
+}
+enum class Foe : u8 { None, Thrower, Frostbinder, Bulwark, Sapper, Lich, Count }; // what a dummy really is. None: a plain one
+constexpr int kFoeCount = int(Foe::Count);
+constexpr const char* foeName(Foe f) {
+    return f == Foe::Thrower ? "Thrower" : f == Foe::Frostbinder ? "Frostbinder" : f == Foe::Bulwark ? "Bulwark" : f == Foe::Sapper ? "Sapper" : f == Foe::Lich ? "Lich" : "Dummy";
 }
 enum class DummyMode : u8 { Stand, Walk, Barrier, Cast, Fight, Count }; // what training dummies do. Fight: only in the tutorial
 enum class DummySpell : u8 { Beam, Rock, Spray, Lightning, Mixed, Count }; // what they cast
 constexpr int kMaxPoints = 3; // places to hold in Capture
+struct PointState { // one of them
+    u8 owner = kNoActor;    // team
+    float hold = 0;         // -1 = held by team 0, 1 = held by team 1
+    bool contested = false; // both teams are in the circle: nothing moves
+};
+enum class BotLevel : u8 { None, Easy, Normal, Hard, Count }; // None: a person plays
+constexpr const char* botLevelName(BotLevel l) { return l == BotLevel::Easy ? "Easy" : l == BotLevel::Normal ? "Normal" : l == BotLevel::Hard ? "Hard" : "None"; }
 enum class Phase : u8 { Lobby, Countdown, Playing, RoundEnd, MatchEnd };
 
 // Up to three elements; used for both the queue and the contents of a spell.

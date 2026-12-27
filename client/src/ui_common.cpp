@@ -170,20 +170,21 @@ bool Ui::wantsKeyboard() const { return paused || m_session.state != Session::St
 // ---------------------------------------------------------------- panels
 
 // h = 0: as high as its content. If that does not fit on the screen, everything in it gets smaller.
-bool Ui::beginPanel(const char* id, float w, float h, float yCenter) {
+bool Ui::beginPanel(const char* id, float w, float h, float yCenter, float xCenter) {
     m_panel = id;
     auto& [seen, open] = m_panelSeen[id];
     open = seen >= ImGui::GetFrameCount() - 1 ? open + ImGui::GetIO().DeltaTime : 0;
     seen = ImGui::GetFrameCount();
+    if (open == 0) m_audio.play(Sound::Page, 0.22f);
     m_wantedScale = m_scale;
-    float most = m_size.x * 0.98f / w;
+    float most = m_size.x * (xCenter > 0.5f ? 0.6f : 0.98f) / w; // beside the panel there is something to see
     if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);
     if (h > 0) most = std::min(most, std::max(m_size.y * 0.97f / h, 0.8f * m_scale)); // what does not fit then scrolls
     if (most < m_scale) {
         m_scale = std::floor(most * 100) / 100; // in steps, so that it does not tremble
         style();
     }
-    ImGui::SetNextWindowPos({m_size.x * 0.5f, m_size.y * yCenter}, ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowPos({std::max(m_size.x * 0.01f, std::min(m_size.x * xCenter - px(w) / 2, m_size.x * 0.99f - px(w))), m_size.y * yCenter}, ImGuiCond_Always, {0, 0.5f});
     ImGui::SetNextWindowSize({px(w), h > 0 ? std::min(px(h), m_size.y * 0.97f) : 0}, ImGuiCond_Always);
     ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
     if (h <= 0) f |= ImGuiWindowFlags_AlwaysAutoResize;

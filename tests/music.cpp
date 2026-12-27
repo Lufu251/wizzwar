@@ -1,5 +1,5 @@
 // Writes the music of the game into a file, to listen to it without playing.
-//   wizzwar_music OUT.wav SECONDS MOOD[LEVEL]...      each mood lasts SECONDS: calm, match0, match1, match2, won, lost
+//   wizzwar_music OUT.wav SECONDS MOOD[LEVEL]...      each mood lasts SECONDS: calm, match0-2, night0-2, lich1-2, won, lost
 #include "music.hpp"
 #include <chrono>
 #include <cstdio>
@@ -11,7 +11,7 @@ using namespace wz;
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fputs("wizzwar_music OUT.wav SECONDS calm|match0|match1|match2|won|lost...\n", stderr);
+        std::fputs("wizzwar_music OUT.wav SECONDS calm|match0-2|night0-2|lich1-2|won|lost...\n", stderr);
         return 2;
     }
     using Clock = std::chrono::steady_clock;
@@ -26,8 +26,8 @@ int main(int argc, char** argv) {
     t = Clock::now();
     for (int i = 3; i < argc; ++i) {
         std::string a = argv[i];
-        int level = a.starts_with("match") ? a.back() - '0' : 0;
-        Tune mood = a == "calm" ? Tune::Calm : a == "won" ? Tune::Won : a == "lost" ? Tune::Lost : a == "silent" ? Tune::Silent : Tune::Match;
+        int level = a.starts_with("match") || a.starts_with("night") || a.starts_with("lich") ? a.back() - '0' : 0;
+        Tune mood = a == "calm" ? Tune::Calm : a == "won" ? Tune::Won : a == "lost" ? Tune::Lost : a == "silent" ? Tune::Silent : a.starts_with("night") ? Tune::Night : a.starts_with("lich") ? Tune::Lich : Tune::Match;
         music.play(mood, level);
         const size_t n = size_t(mood == Tune::Won || mood == Tune::Lost ? 11 : seconds) * 48000, from = all.size();
         all.resize(from + n * 2);

@@ -1,0 +1,245 @@
+// The bots: whether they are fair, whether they can play, and how strong they are. Matches run without a picture and as fast as they can.
+#include "bot.hpp"
+#include "match.hpp"
+#include "test.hpp"
+#include <bit>
+#include <chrono>
+#include <filesystem>
+using namespace wz;
+
+struct Result { int winner = -1; float seconds = 0; int falls = 0, deaths = 0, casts = 0; float stuck = 0; MatchEnd end{}; int score[2] = {0, 0}; int friendKills = 0, kills = 0; float tickMs = 0; };
+
+// teams of these strengths, places dealt out in turns
+static Result play(const std::string& map, Mode mode, std::vector<BotLevel> bots, u32 seed, MatchLimits limits = {}, bool swap = false) {
+    static std::map<std::string, Arena> maps;
+    if (!maps.contains(map)) maps[map] = loadMap(map);
+    std::vector<Match::Entrant> who;
+    for (size_t i = 0; i < bots.size(); ++i) who.push_back({u8(i), u8((i + swap) % 2), botMagicks(seed * 31 + u32(i), testData().magickSlots), bots[i]});
+    Match m(testData(), maps[map], mode, limits, who, seed);
+    m.botsAlone = true;
+    Result r;
+    std::array<vec2, kMaxPlayers> from{};
+    std::array<float, kMaxPlayers> still{};
+    long ticks = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (m.phase != Phase::MatchEnd && ticks < 60 * 60 * 40) {
+        m.tick();
+        m.world.events.clear();
+        ++ticks;
+        if (m.phase != Phase::Playing) { still = {}; continue; }
+        for (size_t i = 0; i < bots.size(); ++i) {
+            const Actor& a = m.world.actors[i];
+            bool onPoint = false;
+            for (vec2 p : m.arena.points) onPoint |= mode == Mode::Capture && glm::length(p - a.core.pos) < 4;
+            if (!a.core.alive || a.core.freeze > 0 || glm::length(a.core.pos - from[i]) > 1 || onPoint) from[i] = a.core.pos, still[i] = 0;
+            else r.stuck = std::max(r.stuck, still[i] += kDt);
+        }
+    }
+    r.tickMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() / float(ticks);
+    r.winner = m.winner == kNoActor ? -1 : int(m.winner);
+    r.seconds = m.record.seconds;
+    r.end = m.record.end;
+    for (const PlayerRecord& p : m.record.players) r.falls += p.falls, r.deaths += p.deaths, r.casts += p.casts, r.friendKills += p.friendKills, r.kills += p.kills;
+    r.score[0] = m.teamScore[0], r.score[1] = m.teamScore[1];
+    return r;
+}
+
+static float strength(BotLevel a, BotLevel b, int rounds) { // share of the duels that a wins
+    int won = 0, over = 0;
+    const char* maps[] = {"pumpkin_hollow", "sunken_courtyard"};
+    for (int i = 0; i < rounds; ++i) {
+        const Result r = play(maps[i % 2], Mode::LastWizardStanding, i % 4 < 2 ? std::vector{a, b} : std::vector{b, a}, u32(i + 1), {0, 0, 1, 0});
+        if (r.winner < 0) continue;
+        ++over;
+        won += (r.winner == 0) == (i % 4 < 2);
+    }
+    std::printf("    %s against %s: %d of %d duels\n", botLevelName(a), botLevelName(b), won, over);
+    return float(won) / float(std::max(over, 1));
+}
+TEST(bots_hard_beats_normal) { CHECK(strength(BotLevel::Hard, BotLevel::Normal, 100) >= 0.65f); }
+TEST(bots_normal_beats_easy) { CHECK(strength(BotLevel::Normal, BotLevel::Easy, 100) >= 0.65f); }
+
+// WZ_MATCHES=20 plays more than the usual three
+static void everyMode(const std::string& id, Mode mode, int n) {
+    if (const char* more = std::getenv("WZ_MATCHES")) n = std::max(1, std::atoi(more));
+    const auto N = BotLevel::Normal;
+    Result all;
+    int timeouts = 0;
+    for (int i = 0; i < n; ++i) {
+        const Result r = play(id, mode, std::vector(size_t(loadMap(id).maxPlayers), N), u32(i + 5)); // as many as the map is made for
+        all.seconds += r.seconds / float(n), all.falls += r.falls, all.deaths += r.deaths, all.casts += r.casts, all.friendKills += r.friendKills, all.kills += r.kills;
+        all.stuck = std::max(all.stuck, r.stuck), all.tickMs = std::max(all.tickMs, r.tickMs);
+        timeouts += r.end == MatchEnd::Time;
+        CHECK(r.end == MatchEnd::Score || r.end == MatchEnd::Time);
+    }
+    std::printf("    %-20s %-22s %4.0f s, %d by time, deaths %d, kills %d (friends %d), falls %d, casts %d, still %.1f s, tick %.3f ms\n", id.c_str(), modeTitle(mode), all.seconds, timeouts, all.deaths, all.kills, all.friendKills, all.falls, all.casts, all.stuck, all.tickMs);
+    CHECK(timeouts * 2 <= n);
+    CHECK(all.stuck < 5);
+}
+static std::vector<std::string> mapNames() {
+    if (const char* one = std::getenv("WZ_MAP")) return {one};
+    std::vector<std::string> v;
+    for (const auto& f : std::filesystem::directory_iterator(std::string(WZ_DATA_DIR) + "/maps")) v.push_back(f.path().stem().string());
+    std::sort(v.begin(), v.end());
+    return v;
+}
+static std::vector<std::string> oneOrAll() { // The Long Night has a map and tests of its own
+    std::vector<std::string> v = mapNames();
+    std::erase_if(v, [](const std::string& id) { return isNight(loadMap(id).defaultMode); });
+    return v;
+}
+TEST(maps_bots_finish_team_deathmatch) { for (auto& m : oneOrAll()) everyMode(m, Mode::TeamDeathmatch, 3); }
+TEST(maps_bots_finish_last_wizard_standing) { for (auto& m : oneOrAll()) everyMode(m, Mode::LastWizardStanding, 3); }
+TEST(maps_bots_finish_capture) { for (auto& m : oneOrAll()) everyMode(m, Mode::Capture, 3); }
+
+TEST(bots_win_capture_from_both_sides) { // they once spread over the points in the order of the map file, which helped one team
+    int blue = 0;
+    for (int i = 0; i < 60; ++i) blue += play("frostmere", Mode::Capture, std::vector(6, BotLevel::Hard), u32(i + 100)).winner == 0;
+    std::printf("    blue wins %d of 60\n", blue);
+    CHECK(blue > 15 && blue < 45);
+}
+
+// ---------------------------------------------------------------- fair
+
+// One bot and others who only stand there, on an open map. The bot really plays: its spells and steps count
+struct Watched {
+    Arena arena = loadMap("frostmere");
+    NavGrid nav{arena};
+    World w{testData(), arena, 3};
+    Eyes eyes;
+    Bot bot;
+    std::vector<InputCmd> said;
+    explicit Watched(BotLevel level, u32 seed, bool teams = true) : bot(level, seed) {
+        w.teams = teams;
+        w.addActor(0, false, 0, kAllMagicks);
+        w.spawn(0, {{-6, 0}, 0});
+    }
+    u8 add(u8 team, vec2 at) {
+        const u8 id = w.addActor(team, false);
+        w.spawn(id, {at, 0});
+        w.actors[id].protect = 0;
+        return id;
+    }
+    void run(int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            said.push_back(bot.think(w, eyes, nav, 0, {Mode::TeamDeathmatch, {}, 0, {0, 0}, 0}));
+            w.applyInput(0, said.back());
+            w.step();
+            eyes.look(w);
+        }
+    }
+};
+static size_t sameFor(const std::vector<InputCmd>& a, const std::vector<InputCmd>& b) {
+    size_t i = 0;
+    while (i < a.size() && i < b.size() && a[i].aim == b[i].aim && a[i].buttons == b[i].buttons && a[i].pressCount == b[i].pressCount && std::equal(a[i].presses, a[i].presses + a[i].pressCount, b[i].presses)) ++i;
+    return i;
+}
+
+TEST(bots_know_nothing_about_what_is_off_the_screen) {
+    const glm::vec3 view = groundInView(kCameraDistance);
+    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard})
+        for (u32 seed = 1; seed <= 5; ++seed) {
+            Watched a(l, seed), b(l, seed);
+            const u8 far = a.add(1, {-6 + view.x + 5, 3});
+            b.add(1, {-6 + view.x + 5, 3});
+            b.w.actors[far].health = 5; // hurt, about to cast, and in another place
+            b.w.actors[far].core.pos.y = -3;
+            b.w.actors[far].core.queue = spell({Element::Arcane, Element::Arcane});
+            a.run(75), b.run(75); // not yet long enough to walk there
+            CHECK(sameFor(a.said, b.said) == a.said.size());
+        }
+}
+TEST(bots_never_react_before_their_reaction_time) {
+    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard}) {
+        const size_t late = size_t(std::lround(testData().bots[size_t(l)].reaction * kTickRate));
+        size_t noticed = 0;
+        for (u32 seed = 1; seed <= 8; ++seed) {
+            Watched a(l, seed), b(l, seed);
+            const u8 other = a.add(1, {4, 0});
+            b.add(1, {4, 0});
+            a.w.actors[other].health = b.w.actors[other].health = 10000; // still there afterwards
+            a.run(200), b.run(200);
+            CHECK(sameFor(a.said, b.said) == 200);
+            b.w.actors[other].core.pos = {0, 6}; // suddenly somewhere else. Their body does not touch the bot
+            a.run(150), b.run(150);
+            const size_t same = sameFor(a.said, b.said);
+            CHECK(same >= 200 + late);
+            noticed += same < 200 + late + 100;
+        }
+        CHECK(noticed >= 6);
+    }
+}
+TEST(bots_are_wizards_like_all_others) {
+    const Arena arena = loadMap("pumpkin_hollow");
+    Match m(testData(), arena, Mode::TeamDeathmatch, {}, {{0, 0}, {1, 1, kDefaultMagicks, BotLevel::Easy}, {2, 0, kDefaultMagicks, BotLevel::Hard}}, 1);
+    for (int i = 0; i < 300; ++i) m.tick();
+    for (u8 i = 0; i < 3; ++i) CHECK(!m.world.actors[i].dummy && m.world.actors[i].health <= testData().wizard.health && !m.world.actors[i].core.noCooldowns);
+    CHECK(m.botLevel(0) == BotLevel::None && m.botLevel(1) == BotLevel::Easy && m.botLevel(2) == BotLevel::Hard);
+    for (u32 seed = 0; seed < 50; ++seed) CHECK(std::popcount(botMagicks(seed, testData().magickSlots)) == testData().magickSlots);
+}
+TEST(bots_take_care_of_their_friends) {
+    for (BotLevel l : {BotLevel::Normal, BotLevel::Hard}) {
+        float friends = 0, enemies = 0;
+        for (u32 seed = 1; seed <= 10; ++seed) {
+            Watched g(l, seed);
+            MatchStats stats;
+            stats.join(0, 0);
+            g.w.stats = &stats;
+            const u8 pal = g.add(0, {-2, 0}), foe = g.add(1, {3, 0}); // the friend stands right in the line
+            for (int i = 0; i < 20; ++i) {
+                g.run(60);
+                for (u8 k : {pal, foe}) if (!g.w.actors[k].core.alive) g.w.spawn(k, {k == pal ? vec2(-2, 0) : vec2(3, 0), 0});
+            }
+            friends += stats.players[0].friendDamage, enemies += stats.players[0].damage;
+        }
+        std::printf("    %s: %.0f damage to enemies, %.0f to friends\n", botLevelName(l), enemies, friends);
+        CHECK(enemies > 1000 && friends < enemies * 0.12f);
+    }
+}
+TEST(bots_a_person_takes_over_the_wizard_as_it_is) {
+    const Arena arena = loadMap("pumpkin_hollow");
+    Match m(testData(), arena, Mode::TeamDeathmatch, {}, {{0, 0}, {1, 1, kDefaultMagicks, BotLevel::Normal}}, 1);
+    while (m.phase != Phase::Playing) m.tick();
+    m.stats[1] = {3, 2, 0};
+    m.world.actors[1].health = 40;
+    const vec2 at = m.world.actors[1].core.pos;
+    m.takeOver(1, BotLevel::None, magickBit(Magick::Haste));
+    const Actor& a = m.world.actors[1];
+    CHECK(a.core.pos == at && a.health == 40 && a.team == 1 && m.stats[1].kills == 3 && m.stats[1].deaths == 2);
+    CHECK(a.protect == Match::kTakeOverProtection && a.core.magicks == magickBit(Magick::Haste) && m.botLevel(1) == BotLevel::None);
+    for (int i = 0; i < 60; ++i) m.tick();
+    CHECK(a.core.pos == at); // nobody moves it any more
+    m.takeOver(1, BotLevel::Hard, kDefaultMagicks);
+    for (int i = 0; i < 120; ++i) m.tick();
+    CHECK(glm::length(a.core.pos - at) > 1 && m.stats[1].kills == 3);
+    CHECK(m.record.players.size() == 4 && m.record.players[1].bot == BotLevel::Normal && m.record.players[2].bot == BotLevel::None && m.record.players[3].bot == BotLevel::Hard);
+    // Down: it waits like the bot would have
+    m.world.actors[1].protect = 0;
+    m.world.damage(1, 0, 1000);
+    m.tick();
+    m.takeOver(1, BotLevel::None, kDefaultMagicks);
+    CHECK(!a.core.alive);
+    for (int i = 0; i < int(testData().tdm.respawnDelay * 60) + 5; ++i) m.tick();
+    CHECK(a.core.alive);
+}
+TEST(bots_do_not_keep_a_match_going_without_people) {
+    const Arena arena = loadMap("pumpkin_hollow");
+    for (Mode mode : {Mode::TeamDeathmatch, Mode::LastWizardStanding, Mode::Capture}) {
+        Match m(testData(), arena, mode, {}, {{0, 0}, {1, 1, kDefaultMagicks, BotLevel::Easy}, {2, 0, kDefaultMagicks, BotLevel::Easy}}, 1);
+        for (int i = 0; i < 400; ++i) m.tick();
+        CHECK(!m.finished());
+        m.takeOver(0, BotLevel::Easy, kDefaultMagicks);
+        m.tick();
+        CHECK(m.finished());
+    }
+}
+TEST(bots_do_not_let_people_wait_for_the_end_of_a_round) {
+    const Arena arena = loadMap("harvest_vale");
+    Match m(testData(), arena, Mode::LastWizardStanding, {}, {{0, 0}, {1, 1, kDefaultMagicks, BotLevel::Easy}, {2, 0, kDefaultMagicks, BotLevel::Easy}}, 1);
+    while (m.phase != Phase::Playing) m.tick();
+    for (int i = 0; i < 120; ++i) m.tick();
+    m.world.damage(0, kNoActor, 1000);
+    int ticks = 0;
+    while (m.phase == Phase::Playing && ticks < 60 * 60) m.tick(), ++ticks;
+    CHECK(ticks < 60 * 25);
+}

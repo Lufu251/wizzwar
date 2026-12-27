@@ -8,7 +8,29 @@ namespace wz {
 
 ModelData placeholderModel(glm::vec3 lo, glm::vec3 hi, glm::vec3 color);
 
-Scene::Character Scene::loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard) {
+const Scene::Character& Scene::body(const ActorState& a) const {
+    switch (a.foe) {
+    case Foe::Frostbinder: return m_foes[0];
+    case Foe::Bulwark: return m_foes[1];
+    case Foe::Sapper: return m_foes[2];
+    case Foe::Lich: return m_foes[3];
+    default: return a.status & StDummy ? m_dummy : m_wizard;
+    }
+}
+// Bones of different ages, so that the enemies also differ in colour. a = how strong
+static glm::vec4 boneTint(Foe f) {
+    switch (f) {
+    case Foe::Thrower: return {1.0f, 0.80f, 0.58f, 0.75f};
+    case Foe::Frostbinder: return {0.42f, 0.78f, 1.25f, 0.85f};
+    case Foe::Bulwark: return {0.70f, 0.62f, 0.66f, 0.80f};
+    case Foe::Sapper: return {1.15f, 0.50f, 0.42f, 0.80f};
+    case Foe::Lich: return {0.80f, 1.05f, 0.88f, 0.70f};
+    default: return {0.8f, 0.8f, 0.8f, 0};
+    }
+}
+static constexpr glm::vec3 kGrave{0.30f, 1.0f, 0.55f}; // the light of the dead
+
+Scene::Character Scene::loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard, const Character* clips) {
     Character c;
     c.wizard = wizard;
     if (d.primitives.empty()) {
@@ -16,15 +38,29 @@ Scene::Character Scene::loadCharacter(const std::filesystem::path& file, ModelDa
         d = placeholderModel({-0.4f, 0, -0.4f}, {0.4f, 2, 0.4f}, {0.7f, 0.7f, 0.7f});
     }
     // Keep only the animations the game uses
-    static const std::set<std::string> used = {"Idle", "Running_A", "Running_Strafe_Left", "Running_Strafe_Right", "Walking_Backwards", "Spellcasting", "Spellcast_Long", "Spellcast_Shoot", "Spellcast_Raise",
+    static const std::set<std::string> used = {"Idle", "Running_A", "Walking_A", "Jump_Idle", "Running_Strafe_Left", "Running_Strafe_Right", "Walking_Backwards", "Spellcasting", "Spellcast_Long", "Spellcast_Shoot", "Spellcast_Raise",
                                                "2H_Melee_Attack_Chop", "2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "Cheer", "Death_A", "Death_B", "Hit_A", "Hit_B", "Dodge_Backward", "Dodge_Forward"};
     std::erase_if(d.animations, [](const Animation& a) { return !used.contains(a.name); });
+    if (clips && d.animations.empty()) { // the same bones by name
+        std::map<std::string, int> nodes;
+        for (size_t i = 0; i < d.nodes.size(); ++i) nodes[d.nodes[i].name] = int(i);
+        for (Animation a : clips->model.data.animations) {
+            for (AnimChannel& k : a.channels) {
+                auto it = nodes.find(clips->model.data.nodes[size_t(k.node)].name);
+                k.node = it == nodes.end() ? -1 : it->second;
+            }
+            std::erase_if(a.channels, [](const AnimChannel& k) { return k.node < 0; });
+            d.animations.push_back(std::move(a));
+        }
+    }
     if (wizard) {
-        c.dangles = dressWizard(d);
+        c.dangles = dressWizard(d, clips != nullptr);
         if (!c.dangles.empty()) c.hidden = replacedMageParts();
     }
     c.idle = d.findAnimation("Idle");
     c.run = d.findAnimation("Running_A");
+    c.walk = d.findAnimation("Walking_A");
+    c.air = d.findAnimation("Jump_Idle");
     c.strafe[0] = d.findAnimation("Running_Strafe_Left");
     c.strafe[1] = d.findAnimation("Running_Strafe_Right");
     c.back = d.findAnimation("Walking_Backwards");
@@ -79,7 +115,7 @@ void Scene::applyHits() {
 void Scene::applyCasts(u8 me) {
     for (CastView v : fx.casts) {
         if (v.actor == kNoActor) v.actor = me;
-        if (auto it = m_looks.find(v.actor); it != m_looks.end() && it->second.alive) startAction(it->second, m_wizard, v, dirFromAngle(it->second.facing));
+        if (auto it = m_looks.find(v.actor); it != m_looks.end() && it->second.alive) startAction(it->second, it->second.body ? *it->second.body : m_wizard, v, dirFromAngle(it->second.facing));
     }
     fx.casts.clear();
 }
@@ -141,11 +177,15 @@ void Scene::startAction(Look& l, const Character& c, const CastView& v, vec2 dir
     }
 }
 
-void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, int look, bool me, bool victory, float dt) {
+void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, const WizardLook& look, bool me, bool victory, float dt) {
     const ModelData& d = c.model.data;
     bool alive = a.status & StAlive, frozen = a.status & StFrozen;
     vec2 dir = dirFromAngle(a.facing);
+    const float size = gd->foe(a.foe).size;
+    const bool foe = a.foe != Foe::None;
+    l.body = &c;
     if (!l.seen || alive != l.alive) {
+        if (alive && foe) l.born = 0;
         bool died = l.seen && !alive;
         l.last = a.pos;
         l.deadT = died ? 0.f : 10.f;
@@ -168,6 +208,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         }
         if (auto k = fx.killedBy.find(a.id); died && k != fx.killedBy.end()) {
             l.death = deathElement(k->second);
+            l.fallDir = l.sinceHit < 1 && glm::length(l.hitDir) > 0.1f ? glm::normalize(l.hitDir) : -dir;
+            for (l.room = 0; l.room < 3 && !m_arena->blocked(a.pos + l.fallDir * (l.room + 0.25f), 0.4f);) l.room += 0.25f;
             fx.killedBy.erase(k);
         }
     }
@@ -177,6 +219,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         l.squash = -0.12f, l.squashVel = 3;
     }
     l.frozen = frozen;
+    l.born += dt;
+    l.raising = a.state & FoeRaising ? l.raising + dt : 0.f;
     l.facing = a.facing;
     float step = glm::length(a.pos - l.last);
     vec2 moved = a.pos - l.last;
@@ -188,11 +232,18 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     if (alive && step < 2 && l.speed > 1.5f && (l.walked += step) > 1.5f) {
         l.walked = 0;
         bool wading = m_arena->inWater(a.pos);
-        fx.sound(wading ? "stepWater" : "step", wading ? Sound::StepWater : Sound::Step, a.pos, me ? 1.f : 0.8f);
-        if (wading) fx.ring(a.pos, 0.95f, {0.10f, 0.20f, 0.26f}, 0.55f);
+        if (a.foe == Foe::Lich) {} // floats
+        else if (!wading && !c.wizard) fx.sound("boneStep", Sound::BoneStep, a.pos, 1, 1 / size);
+        else fx.sound(wading ? "stepWater" : "step", wading ? Sound::StepWater : Sound::Step, a.pos, me ? 1.f : 0.8f);
+        if (wading) fx.ripple(a.pos, 0.35f);
         else if (l.speed > 5) fx.dust(a.pos - moved * 2.f, 1, 0.5f, 0.28f, 0.45f);
     }
     if (a.queue.n > l.queued) l.queuePop = 1;
+    if (alive && foe && a.queue.n > 0 && l.queued == 0) { // everyone warns in their own voice
+        static constexpr Sound voices[] = {Sound::Count, Sound::FoeThrower, Sound::FoeFrost, Sound::FoeBulwark, Sound::FoeSapper, Sound::LichCast};
+        fx.sound(a.foe == Foe::Lich ? "lichVoice" : "foeVoice", voices[size_t(a.foe)], a.pos);
+    }
+    if (alive && l.raising > 0) fx.soundLoop("lichCall", Sound::LichCall, 9100 + a.id, a.pos, std::min(1.f, l.raising * 3));
     l.queued = a.queue.n;
     l.queuePop *= std::exp(-dt * 11);
     if (alive && l.sinceHit < 0.7f && l.speed > 3.5f) // thrown back: heels plough through the dust
@@ -236,6 +287,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         if (dt > 0 && step < 2 && step > 1e-4f) l.travel = glm::mix(l.travel, moved / step, 1 - std::exp(-dt * 16));
         float ahead = glm::dot(l.travel, dir), aside = l.travel.x * -dir.y + l.travel.y * dir.x;
         applyAnimation(d, c.run, l.runT, true, run, pose);
+        applyAnimation(d, c.walk, l.runT * 1.6f, true, run * (1 - glm::smoothstep(2.2f, 3.6f, l.speed)), pose); // slow: steps instead of a run in slow motion
         applyAnimation(d, c.back, l.runT * 1.3f, true, run * glm::smoothstep(0.1f, 0.8f, -ahead), pose, &c.lowerBody);
         applyAnimation(d, c.strafe[aside > 0 ? 1 : 0], l.runT, true, run * glm::smoothstep(0.5f, 0.95f, std::abs(aside)), pose, &c.lowerBody);
 
@@ -252,6 +304,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         case CastState::Spray: both(c.spray, 0.36f + tremble * 2, l.castBlend); break;
         default: break;
         }
+        if (l.raising > 0) both(c.cheer, 0.55f + 0.08f * std::sin(m_time * 5), std::min(1.f, l.raising * 5)); // both arms to the sky
+        if (a.state & FoeBroken) both(c.hit[0], 0.18f + 0.05f * std::sin(m_time * 9), 1), lean -= dir * 0.35f;
         if (l.act >= 0) {
             float len = (l.actTo - l.actFrom) / l.actSpeed + l.actHold, w = glm::clamp(std::min(0.55f + l.actT * 14, (len - l.actT) * 6), 0.f, 1.f);
             if (w <= 0) l.act = -1;
@@ -280,9 +334,38 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         if (dt > 0 && l.speed > 1 && step < 2) l.stride = glm::mix(l.stride, moved / dt * 0.018f, 1 - std::exp(-dt * 10)); // into the run
         else l.stride *= std::exp(-dt * 10);
         lean += l.stride;
+        if (dt > 0) { // into the start, back when stopping: weight that has to be moved
+            const vec2 vel = step < 2 ? moved / dt : vec2(0);
+            l.vel = glm::mix(l.vel, vel, 1 - std::exp(-dt * 24));
+            l.lag = glm::mix(l.lag, l.vel, 1 - std::exp(-dt * 7));
+        }
+        if (vec2 pull = (l.vel - l.lag) * 0.050f; l.sinceHit > 0.5f) lean += pull * std::min(1.f, 0.24f / std::max(glm::length(pull), 1e-3f));
+    } else if (l.fell >= 0) { // legs and arms look for something to hold on to
+        l.deadT += animDt;
+        applyAnimation(d, c.air, l.deadT, true, 1, pose);
+        applyAnimation(d, c.run, l.deadT * 2.6f, true, 0.8f, pose, &c.lowerBody);
+        applyAnimation(d, c.cheer, 0.45f + 0.16f * std::sin(l.deadT * 21), false, 0.85f, pose, &c.upperBody);
     } else {
         l.deadT += animDt;
-        applyAnimation(d, c.die[l.diedForward ? 1 : 0], l.deadT * (l.diedForward ? 1.9f : 1.f), false, 1, pose);
+        const float t = l.deadT;
+        const int back = c.thrown[glm::dot(l.fallDir, dir) < 0 ? 0 : 1];
+        switch (l.death) {
+        case Element::Ice: case Element::Cold: applyAnimation(d, c.idle, l.time - t, true, 1, pose); break; // stands there until it breaks
+        case Element::Arcane: // torn upwards, arms wide
+            applyAnimation(d, c.air, t, true, 1, pose);
+            applyAnimation(d, c.cheer, 0.55f, false, std::min(1.f, t * 8), pose, &c.upperBody);
+            break;
+        case Element::Lightning: // every muscle at once
+            applyAnimation(d, c.cheer, 0.5f + 0.10f * std::sin(m_time * 71), false, 1, pose);
+            applyAnimation(d, c.die[0], std::max(0.f, t - 0.4f) * 1.5f, false, glm::smoothstep(0.4f, 0.6f, t), pose);
+            break;
+        case Element::Earth: applyAnimation(d, back, 0.2f, false, 1, pose); break;
+        case Element::Fire: // beats at the flames, then goes down
+            applyAnimation(d, c.die[l.diedForward ? 1 : 0], t * 1.1f, false, 1, pose);
+            applyAnimation(d, c.cheer, 0.45f + 0.14f * std::sin(t * 24), false, 1 - glm::smoothstep(0.35f, 0.75f, t), pose, &c.upperBody);
+            break;
+        default: applyAnimation(d, c.die[l.diedForward ? 1 : 0], t * (l.diedForward ? 1.9f : 1.f), false, 1, pose);
+        }
         if (l.deadT > 2.2f) return;
     }
     // Lean: tips the body towards a direction in the world
@@ -300,7 +383,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     globalTransforms(d, pose, globals);
 
     float sink = alive || l.death != Element::None ? 0.f : std::max(0.f, l.deadT - 1.4f) * 1.5f;
-    glm::mat4 base = glm::translate(glm::mat4(1), at(a.pos, 0.04f - sink) + jitter);
+    glm::mat4 base = glm::translate(glm::mat4(1), at(a.pos, 0.04f - sink - (l.born < 0.45f ? 1.7f * size * (1 - l.born / 0.45f) * (1 - l.born / 0.45f) : 0.f)) + jitter);
     if (l.fell >= 0 && !alive) { // over the edge: on in the direction of the push, tumbling down
         float t = l.deadT, depth = GapFill(l.fell) == GapFill::Void ? 7.f : 0.62f, y = 1.6f * t - 9 * t * t;
         vec2 on = l.fallDir * 1.5f * (1 - std::exp(-t * 3.5f));
@@ -311,16 +394,31 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         base = glm::rotate(base, t * 4.5f, glm::vec3(l.fallDir.y, 0, -l.fallDir.x) + glm::vec3(1e-4f, 0, 0));
         base = glm::translate(base, {0, -0.8f, 0});
     }
+    vec2 rest = a.pos; // where the body is
+    float whirl = 0, shrink = 1;
+    if (!alive && l.fell < 0 && l.death != Element::None) {
+        const float t = l.deadT;
+        float far_ = 0, up = 0, tip = 0;
+        if (l.death == Element::Earth) far_ = 2.6f * (1 - std::exp(-t * 5)), up = std::max(0.f, 3.2f * t - 7.5f * t * t), tip = std::min(1.35f, t * 4.2f);
+        else if (l.death == Element::Water || l.death == Element::Steam) far_ = 2.4f * (1 - std::exp(-t * 3.5f)); // swept away
+        else if (l.death == Element::Fire) far_ = 0.7f * (1 - std::exp(-t * 3));
+        else if (l.death == Element::Lightning) up = 0.35f * glm::smoothstep(0.f, 0.08f, t) * (1 - glm::smoothstep(0.38f, 0.52f, t)), jitter = t < 0.4f ? at(vec2(std::sin(m_time * 151), std::sin(m_time * 173)) * 0.05f, 0) : glm::vec3(0);
+        else if (l.death == Element::Arcane) up = 1.25f * glm::smoothstep(0.f, 0.6f, t), whirl = 2.2f * t * t, shrink = 1 - 0.9f * glm::smoothstep(0.35f, 0.95f, t); // drawn into a point
+        rest += l.fallDir * std::min(far_, l.room);
+        base[3] = glm::vec4(at(rest, 0.04f + up) + jitter, 1);
+        if (tip > 0) base = glm::rotate(base, tip, glm::vec3(l.fallDir.y, 0, -l.fallDir.x) + glm::vec3(1e-4f, 0, 0));
+        if (shrink < 1) base = glm::translate(base, {0, 1 - shrink, 0});
+    }
     float leap = alive ? glm::clamp(l.actT / l.spinTime, 0.f, 1.f) : 1.f, tall = alive ? 1 + l.squash : 1.f;
     base[3].y += l.hop * 4 * leap * (1 - leap);
-    base = glm::rotate(base, yaw + l.spin * 2 * kPi * (1 - (1 - leap) * (1 - leap)), {0, 1, 0});
-    base = glm::scale(base, glm::vec3(c.wizard ? 0.98f : 0.92f) * glm::vec3(1 / std::sqrt(tall), tall, 1 / std::sqrt(tall)));
+    base = glm::rotate(base, yaw + (whirl + l.spin * (1 - (1 - leap) * (1 - leap))) * 2 * kPi, {0, 1, 0});
+    base = glm::scale(base, glm::vec3((c.wizard ? 0.98f : 0.92f) * size * shrink) * glm::vec3(1 / std::sqrt(tall), tall, 1 / std::sqrt(tall)));
     if (!c.dangles.empty()) swing(d, c.dangles, pose, base, animDt, l.cloth, globals);
-    l.staff = c.staffTip >= 0 ? glm::vec3(base * globals[size_t(c.staffTip)][3]) : at(a.pos + dir * 0.8f, 1.3f);
+    l.staff = c.staffTip >= 0 ? glm::vec3(base * globals[size_t(c.staffTip)][3]) : at(a.pos + dir * 0.8f * size, 1.3f * size);
 
     // What the crystal shows: the elements that are queued or being cast, one after the other
     const ElementSet& magic = casting ? a.spell : a.queue;
-    glm::vec3 crystal(0.55f, 0.65f, 0.85f);
+    glm::vec3 crystal = foe ? kGrave : glm::vec3(0.55f, 0.65f, 0.85f);
     float power = m_tune("light.staffIdle.power"), radius = m_tune("light.staffIdle.radius");
     if (!magic.empty()) {
         float x = std::fmod(m_time * 1.6f, float(magic.n));
@@ -340,7 +438,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
             char_ = glm::clamp(l.deadT / 0.25f, 0.f, 1.f);
             gone = glm::clamp((l.deadT - 0.15f) / all, 0.f, 1.f);
             edge = {5.0f, 1.3f, 0.18f};
-            fx.deathByFire(a.pos, gone, dt);
+            fx.deathByFire(rest, gone, dt);
         } else if (l.death == Element::Earth) {
             stone = 1;
             gone = glm::clamp((l.deadT - 0.05f) / (all * 0.6f), 0.f, 1.f);
@@ -354,19 +452,19 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
             if (l.death == Element::Lightning) char_ = std::fmod(l.deadT, 0.09f) < 0.05f || l.deadT > 0.3f ? 1.f : 0.f, edge = {1.6f, 2.2f, 4.5f};
             else if (l.death == Element::Arcane) edge = {3.2f, 0.35f, 2.6f};
             else edge = {0.3f, 0.9f, 2.4f};
-            fx.deathDust(a.pos, l.death, gone, dt);
+            fx.deathDust(rest, l.death, gone, dt);
         }
         if (gone >= 1) return;
     }
 
-    static constexpr glm::vec3 kMetal[4] = {{0.86f, 0.74f, 0.50f}, {0.70f, 0.76f, 0.84f}, {0.80f, 0.50f, 0.30f}, {0.90f, 0.88f, 0.78f}}; // gold, silver, copper, ivory
+    static constexpr glm::vec3 kMetal[4] = {{0.86f, 0.74f, 0.50f}, {0.70f, 0.76f, 0.84f}, {0.80f, 0.50f, 0.30f}, {0.90f, 0.88f, 0.78f}}; // gold, silver, copper, ivory: the metal goes with the staff
     auto firstJoint = uint32_t(frame.joints.size());
     for (size_t i = 0; i < d.jointNodes.size(); ++i) frame.joints.push_back(globals[size_t(d.jointNodes[i])] * d.inverseBind[i]);
     uint32_t flags = MeshCharacter | (frozen ? uint32_t(MeshFrozen) : 0u) | (gone > 0 ? uint32_t(MeshDissolve) : 0u) | (alive && (a.status & StWet) ? uint32_t(MeshWet) : 0u) | (alive && !frozen && (a.status & StChilled) ? uint32_t(MeshFrost) : 0u);
     glm::vec3 glow = glm::vec3(l.flash * 0.9f * fx.flashScale) + (a.status & StBurning ? glm::vec3(0.10f, 0.03f, 0) : glm::vec3(0));
     for (size_t i = 0; i < c.model.prims.size(); ++i) {
         const ModelPrimitive& p = d.primitives[i];
-        if (!(p.looks >> look & 1)) continue;
+        if (p.wear == Wear::Hat ? p.variant != look.hat : p.wear == Wear::Emblem ? p.variant != look.emblem : p.wear == Wear::Robe ? p.variant != look.robe : p.wear == Wear::Staff && p.variant != look.staff) continue;
         if (p.part == Part::Original && c.hidden.contains(d.nodes[size_t(p.node)].name)) continue;
         MeshInstance m;
         m.prim = c.model.prims[i];
@@ -375,19 +473,21 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         m.flags = flags;
         m.param = gone;
         m.tint = glm::vec4(color, 0);
+        if (foe) m.tint = boneTint(a.foe);
+        if (a.foe == Foe::Frostbinder && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.60f, 0.76f, 0.84f, 2}; // white with frost: no wizard has this colour
         switch (p.part) {
         case Part::Original:
-            if (c.wizard) m.flags |= MeshRecolor, m.tint = glm::vec4(color * 0.8f, 1);
+            if (c.wizard && !foe) m.flags |= MeshRecolor, m.tint = glm::vec4(color * 0.8f, 1);
             break;
-        case Part::Cloth: m.tint = glm::vec4(color * 0.72f + 0.02f, 1); break;
-        case Part::ClothDark: m.tint = glm::vec4(color * 0.24f + 0.012f, 1); break;
-        case Part::Trim: m.tint = glm::vec4(kMetal[look % 4], 1); break;
+        case Part::Cloth: m.tint = glm::vec4(color * 0.72f + 0.02f, 1), m.flags |= MeshCloth; break;
+        case Part::ClothDark: m.tint = glm::vec4(color * 0.24f + 0.012f, 1), m.flags |= MeshCloth; break;
+        case Part::Trim: m.tint = glm::vec4(kMetal[look.staff % 4] * 0.8f, 1), m.flags |= MeshMetal; break;
         case Part::Leather: m.tint = glm::vec4(0.17f, 0.095f, 0.06f, 1); break;
         case Part::Wood: m.tint = glm::vec4(0.30f, 0.19f, 0.12f, 1); break;
-        case Part::Crystal: m.tint = glm::vec4(0.1f, 0.1f, 0.12f, 1); break;
+        case Part::Crystal: m.tint = glm::vec4(0.1f, 0.1f, 0.12f, 1), m.flags |= MeshIce; break;
         }
         if (char_ > 0 || stone > 0) {
-            m.flags &= ~uint32_t(MeshRecolor);
+            m.flags &= ~(MeshRecolor | kMaterials);
             glm::vec3 to = stone > 0 ? stoneColor : glm::vec3(0.02f, 0.016f, 0.016f);
             m.tint = p.part == Part::Original ? glm::vec4(to * 1.6f, 1) : glm::vec4(glm::mix(glm::vec3(m.tint), to, std::max(char_, stone)), 1);
         }
@@ -401,9 +501,27 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     }
 
     // Ground marker: a ring for everyone, a pointer for ourselves
-    glm::vec3 mark = color * (me ? 1.5f : 1.0f) + 0.04f;
-    fxRing(frame, a.pos, 0.80f, 0.93f, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : 0.22f), 0.07f, true);
-    if (c.wizard) fxRing(frame, a.pos, 0.93f, 1.25f, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f, true); // soft halo
+    glm::vec3 mark = foe ? kGrave * 0.7f : color * (me ? 1.5f : 1.0f) + 0.04f;
+    fxRing(frame, a.pos, 0.80f * size, 0.93f * size, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : foe ? 0.45f : 0.22f), 0.07f, true);
+    if (c.wizard) fxRing(frame, a.pos, 0.93f * size, 1.25f * size, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f, true); // soft halo
+    if (a.foe == Foe::Lich) {
+        const float pulse = 0.8f + 0.2f * std::sin(m_time * 3);
+        glm::vec3 aura = a.state & FoePhase3 ? glm::vec3(0.75f, 0.25f, 1.0f) : a.state & FoePhase2 ? glm::vec3(0.30f, 0.70f, 1.0f) : kGrave;
+        fx.light(frame, at(a.pos, 2.2f), aura, 5 * pulse, 6, 0.7f, false);
+        fxRing(frame, a.pos, 1.25f, 1.9f, 11, glm::vec4(aura * pulse, 0.5f), 0.064f, true);
+        if (l.raising > 0) { // hurt it now: the ring closes until the others are there
+            const float k = std::min(1.f, l.raising / gd->night.raiseTime);
+            fxRing(frame, a.pos, 3.4f * (1 - k) + 1.2f, 3.4f * (1 - k) + 1.45f, 4, glm::vec4(kGrave * 1.8f, 0.95f), 0.074f, true);
+            fxDecal(frame, a.pos, 2.6f, m_time * 0.9f, 10, glm::vec4(kGrave * 1.3f, 0.7f), 0.072f);
+            fx.light(frame, at(a.pos, 0.6f), kGrave, 9 * (0.4f + k), 8, 0.8f, false);
+            for (int i = 0; i < 5; ++i) { // souls on their way up
+                const float t = std::fmod(m_time * 0.7f + float(i) * 0.2f, 1.f), turn = m_time * 2 + float(i) * 1.26f;
+                frame.particles.push_back({at(a.pos + dirFromAngle(turn) * (1.7f - t), 0.2f + 3.4f * t), 0.5f * (1 - t) + 0.1f, glm::vec4(kGrave * 1.6f, 0.8f * (1 - t))});
+            }
+        }
+        if (a.state & FoeBroken) // dazed: stars around the crown
+            for (int i = 0; i < 4; ++i) frame.particles.push_back({at(a.pos + dirFromAngle(m_time * 5 + float(i) * 1.57f) * 0.8f, 3.1f), 0.3f, glm::vec4(elementColor(Element::Shield) * 1.6f, 0.9f)});
+    }
     if (me) {
         vec2 side{-dir.y, dir.x};
         glm::vec3 tip = at(a.pos + dir * 1.55f, 0.08f), l1 = at(a.pos + dir * 1.10f + side * 0.28f, 0.08f), r1 = at(a.pos + dir * 1.10f - side * 0.28f, 0.08f);
@@ -426,8 +544,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         if (ward) k = glm::vec4(kPi, 1.1f, since, 0.35f + 0.5f * a.ward / 30.f);
         for (int i = 0; i < n; ++i) {
             float a0 = 2 * kPi * float(i) / float(n), a1 = 2 * kPi * float(i + 1) / float(n);
-            vec2 p = a.pos + dirFromAngle(a0) * 1.0f, q = a.pos + dirFromAngle(a1) * 1.0f;
-            fxQuad(frame, at(p, 0.1f), at(q, 0.1f), at(q, 2.1f), at(p, 2.1f), ward ? 17.f : 2.f, {a0, 0}, {a1, 2}, k);
+            vec2 p = a.pos + dirFromAngle(a0) * size, q = a.pos + dirFromAngle(a1) * size;
+            fxQuad(frame, at(p, 0.1f), at(q, 0.1f), at(q, 2.1f * size), at(p, 2.1f * size), ward ? 17.f : 2.f, {a0, 0}, {a1, 2}, k);
         }
     }
     // Queued elements circle the wizard as small glowing shapes that everyone can see
@@ -436,10 +554,10 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
             ParticleInstance p;
             float ang = m_time * 2.6f + float(i) * 2 * kPi / float(a.queue.n);
             Element e = a.queue.e[size_t(i)];
-            p.pos = at(a.pos + dirFromAngle(ang) * 1.12f, 1.15f + 0.12f * std::sin(m_time * 3 + float(i) * 2));
+            p.pos = at(a.pos + dirFromAngle(ang) * 1.12f * size, 1.15f * size + 0.12f * std::sin(m_time * 3 + float(i) * 2));
             float pop = i == a.queue.n - 1 ? l.queuePop : 0;
             p.pos.y += 0.35f * pop;
-            p.size = 0.21f * (1 + 1.3f * pop);
+            p.size = (foe ? 0.29f : 0.21f) * (1 + 1.3f * pop); // what an enemy is up to has to be seen
             p.color = glm::vec4(elementColor(e) * 2.4f, 1);
             p.shape = uint32_t(e);
             p.additive = 0.2f;

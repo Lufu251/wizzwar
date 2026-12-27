@@ -2,7 +2,7 @@
 //   wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]
 // churn: they also leave, vanish without a goodbye and come back at random moments.
 // lazy: they are often not ready, vote, mix the teams and join the running match later.
-#include "bot.hpp"
+#include "dicebot.hpp"
 #include "log.hpp"
 #include "net/session.hpp"
 #include <cstring>
@@ -11,7 +11,7 @@ using namespace wz;
 
 struct Player {
     std::unique_ptr<Session> session = std::make_unique<Session>();
-    std::unique_ptr<Bot> bot;
+    std::unique_ptr<DiceBot> bot;
     int match = 0;
     double back = 0; // when it joins again
 };
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
                 } else if (s.state == Session::State::Match && s.arena) {
                     if (s.matchCounter != p.match) {
                         p.match = s.matchCounter;
-                        p.bot = std::make_unique<Bot>(u32(p.match * 100 + int(i)));
+                        p.bot = std::make_unique<DiceBot>(u32(p.match * 100 + int(i)));
                         matches += i == 0;
                     }
                     vec2 enemy{0}, self = s.self.pos;

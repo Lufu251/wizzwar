@@ -36,6 +36,7 @@ public:
     Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesystem::path& assetDir);
 
     void setArena(const Arena* a); // call when the map changes; may be null
+    void setArena(std::shared_ptr<const Arena> a) { setArena(a.get()), m_held = std::move(a); } // stays valid for as long as it is shown
     const Arena* arena() const { return m_arena; }
     void prepareMap(const Arena& a); // it will probably be shown soon. Call every frame for as long as that is so
     void keepMap(const Arena& a) { m_looksOfMaps.always = a.id; } // comes back again and again
@@ -43,7 +44,8 @@ public:
     bool waitForMaps = false;                       // stand still until then, for runs that must always look the same
     // shakeScale: 0..1 from the settings. free: look from there instead of following our wizard.
     void build(const WorldView& v, const SceneContext& s, float dt, float shakeScale, const FreeCamera* free = nullptr);
-    void buildMenu(float dt); // slow flight around an empty map
+    // Slow flight around an empty map. shown: the camera goes to a wizard who looks like this
+    void buildMenu(float dt, const std::optional<WizardLook>& shown = {}, float middle = 0.3f);
     void zoom(float steps) { m_rig.wantedDistance = glm::clamp(m_rig.wantedDistance - steps * 1.5f, 16.f, 34.f); }
     // Where the camera leans to: the mouse in pixels, or nothing to look straight at the wizard. strength 0..1 from the settings.
     void setCursor(std::optional<glm::vec2> mouse, glm::vec2 screen, float strength);
@@ -57,10 +59,13 @@ public:
     Fx fx;
     struct { vec2 pos{0}; bool on = false; float zoom = 1; } finale; // the kill that decided the match
     bool mapPicture = false; // gallery: the whole map from above, with shadows and plants everywhere and little mist
-    int previewLook = -1; // gallery: look and colour of our own wizard
+    int previewLook = -1; // gallery: look and colour of our own wizard, as if it had this place
+    std::optional<WizardLook> previewWear; // instead of the look of the place
     std::vector<std::string> missing; // model files that were replaced by placeholders
 
 private:
+    struct Character;
+    std::set<u16> m_warned; // projectiles that were announced by a sound
     struct Look { // animation state of one wizard
         vec2 last{0};
         float speed = 0, runT = 0, castBlend = 0, hitT = 10, hitWeight = 1, deadT = 0, flash = 0, time = 0, charge = 0;
@@ -73,7 +78,7 @@ private:
         bool frozen = false, diedForward = false;
         bool alive = false, seen = false;
         CastState cast = CastState::None;
-        vec2 lean{0}, leanVel{0}, stride{0}, hitDir{1, 0}; // which way the body is thrown
+        vec2 vel{0}, lag{0}, lean{0}, leanVel{0}, stride{0}, hitDir{1, 0}; // which way the body is thrown
         float stop = 0;                                    // hit-stop, seconds left
         float sinceHit = 10, slide = 0, facing = 0, cheerT = 0;
         vec2 travel{0};
@@ -82,6 +87,7 @@ private:
         Element death = Element::None;
         int fell = -1;     // the GapFill they fell into
         vec2 fallDir{0};
+        float room = 0;    // how far a dead body can fly along fallDir
         bool landed = false;
         glm::vec3 staff{0}, crystal{0};
         float walked = 0;      // since the last footstep
@@ -89,27 +95,32 @@ private:
         float queuePop = 0;
         float covered = 0; // 0..1, something stands between this wizard and the camera
         std::vector<DangleState> cloth;
+        const Character* body = nullptr;
+        float born = 10, raising = 0; // enemies: since they came out of the ground, and since they began to call others
     };
     struct Character {
         GpuModel model;
         bool wizard = false;
-        int idle, run, strafe[2], back, spray, beam, raise, conjure, throwIt, slam, sweep, thrust, cheer, die[2], hit[2], thrown[2], bend[4], staffTip;
+        int idle, run, walk, air, strafe[2], back, spray, beam, raise, conjure, throwIt, slam, sweep, thrust, cheer, die[2], hit[2], thrown[2], bend[4], staffTip;
         std::vector<float> upperBody, lowerBody;
         std::vector<Dangle> dangles;
         std::set<std::string> hidden;
     };
-    Character loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard); // d: empty if the file could not be read
+    const Character& body(const ActorState& a) const;
+    // d: empty if the file could not be read. clips: whose animations it uses, if it has none of its own
+    Character loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard, const Character* clips = nullptr);
     void applyHits();
     void applyCasts(u8 me);
     void startAction(Look& l, const Character& c, const CastView& v, vec2 dir);
     void drawAmbience(float dt);
+    void findStage();
     const GpuModel& prop(const std::string& name);
     float plantAmount() const; // by preset
     void camera(vec2 focus, float dt, float aspect, float shake, bool limits);
     void drawArena(float safeRadius, int round);
     void drawPoints(const WorldView& v);
     void peek(const WorldView& v, float dt);
-    void drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, int look, bool me, bool victory, float dt);
+    void drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, const WizardLook& look, bool me, bool victory, float dt);
     void mesh(uint32_t prim, const glm::mat4& m, glm::vec3 tint, float strength = 1, glm::vec3 glow = {0, 0, 0}, uint32_t flags = 0, bool shadow = true);
     bool theme(); // false while the look of the map is being made
 
@@ -119,6 +130,7 @@ private:
     std::filesystem::path m_assets;
     std::map<std::string, GpuModel> m_props;
     Character m_wizard, m_dummy;
+    std::array<Character, 4> m_foes; // Frostbinder, Bulwark, Sapper, Lich. A Thrower is the skeleton that stands around in practice
     uint32_t m_rock = 0, m_crystal = 0, m_ground = 0, m_farGround = 0, m_box = 0;
     std::array<uint32_t, size_t(Shape::Count)> m_shapes{};
     uint32_t m_abyss = 0;
@@ -132,6 +144,7 @@ private:
     } m_shown;
     std::map<std::string, std::vector<glm::mat4>> m_restPoses; // of the props, by model
     const Arena* m_arena = nullptr;
+    std::shared_ptr<const Arena> m_held;
     std::map<u8, Look> m_looks;
     std::set<u16> m_known; // structures already seen, for the grow animation
     CameraRig m_rig;
@@ -143,6 +156,7 @@ private:
     std::vector<vec2> m_others; // living wizards that can be pointed at
     vec2 m_focus{0};
     float m_time = 0;
+    struct { vec2 pos{0}, dir{0, 1}; const Arena* arena = nullptr; WizardLook look; float near_ = 0; } m_stage; // of the wizard in the menu
     std::mt19937 m_rng{5};
 };
 

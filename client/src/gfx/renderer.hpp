@@ -4,6 +4,7 @@
 #include "model.hpp"
 #include <array>
 #include <map>
+#include <functional>
 #include <memory>
 
 struct ImDrawData;
@@ -27,8 +28,10 @@ struct GraphicsOptions {
 };
 
 enum MeshFlags : uint32_t { MeshRecolor = 1, MeshGround = 2, MeshFrozen = 4, MeshUnlit = 8, MeshCharacter = 16, MeshDissolve = 32, MeshFissure = 64, MeshWet = 128, MeshFrost = 256, MeshProp = 512, MeshWater = 1024,
-    MeshPainted = 2048, MeshFoliage = 4096, MeshAbyss = 8192 };
-constexpr int kMaxPeeks = 8, kMaxMovers = 12;
+    MeshPainted = 2048, MeshFoliage = 4096, MeshAbyss = 8192,
+    MeshStone = 1 << 14, MeshMetal = 1 << 15, MeshIce = 1 << 16, MeshCloth = 1 << 17, MeshBelow = 1 << 18 }; // what it is made of: at most one of these four
+constexpr int kMaxPeeks = 8, kMaxMovers = 12, kMaxRipples = 6, kMaxBodies = 16;
+constexpr uint32_t kMaterials = MeshStone | MeshMetal | MeshIce | MeshCloth;
 constexpr int kMaxLights = 64, kMaxLightShadows = 4;
 
 struct MeshInstance {
@@ -89,9 +92,11 @@ struct SceneFrame {
     std::vector<Warp> warps; // screen distortion, the first four are used
     struct Peek { glm::vec3 pos; float radius; };
     std::vector<Peek> peeks; // props in front of these points are cut open, the first kMaxPeeks are used
+    std::vector<Peek> bodies; // wizards: the middle and how large they are. Clouds in front of them get thin
     std::vector<Peek> movers; // plants bend away from these, the first kMaxMovers are used
+    std::vector<glm::vec4> ripples; // on water: x, z, seconds since the splash, strength. The first kMaxRipples are used
     float lava = 0;           // 1 = the holes in the ground are filled with it
-    void clear() { map.reset(); peeks.clear(); movers.clear(); warps.clear(); lights.clear(); meshes.clear(); joints.clear(); particles.clear(); fx.clear(); }
+    void clear() { map.reset(); peeks.clear(); movers.clear(); bodies.clear(); ripples.clear(); warps.clear(); lights.clear(); meshes.clear(); joints.clear(); particles.clear(); fx.clear(); }
 };
 
 enum class Pass { SunShadow, LightShadows, Scene, Ao, Effects, Bloom, Post, Count };
@@ -103,6 +108,8 @@ struct FrameTimes { // milliseconds
     int lights = 0, shadowed = 0, meshes = 0, particles = 0;
 };
 const char* passName(Pass p);
+
+struct Picture { const unsigned char* rgba; int w, h; };
 
 struct GpuModel {
     ModelData data; // vertices and pixels are dropped after upload
@@ -118,7 +125,8 @@ public:
     GpuModel addModel(ModelData data);
     uint32_t addMesh(const std::vector<Vertex>& v, const std::vector<uint32_t>& i, glm::vec3 color); // plain colour
     void uploadMeshes(); // once, after adding all models and meshes
-    std::shared_ptr<const MapOnCard> addMap(const unsigned char* rgba, uint32_t w, uint32_t h, glm::vec2 half, const MapMeshes& meshes); // the painted ground covers -half to half
+    // Any thread may call this: it prepares everything. What it returns sends the map to the card, and only the main thread may call that
+    std::function<std::shared_ptr<const MapOnCard>()> addMap(const Picture& ground, const Picture& field, glm::vec2 half, const MapMeshes& meshes); // see GroundPicture. Both cover -half to half
     uint32_t mapMesh(int part) const { return uint32_t(m_prims.size()) + uint32_t(part); } // what to draw for a part of the meshes of SceneFrame::map
 
     void setOptions(const GraphicsOptions& o);
@@ -181,7 +189,7 @@ private:
     VkSampler m_linear = VK_NULL_HANDLE, m_nearest = VK_NULL_HANDLE, m_shadowSampler = VK_NULL_HANDLE;
     FrameData m_frames[kFramesInFlight];
 
-    VkPipeline m_shadowPipe = VK_NULL_HANDLE, m_meshPipes[5]{}, m_skyPipe = VK_NULL_HANDLE, m_outlinePipe = VK_NULL_HANDLE, m_particlePipe = VK_NULL_HANDLE,
+    VkPipeline m_shadowPipe = VK_NULL_HANDLE, m_meshPipes[6]{}, m_skyPipe = VK_NULL_HANDLE, m_outlinePipe = VK_NULL_HANDLE, m_particlePipe = VK_NULL_HANDLE,
                m_fxPipe = VK_NULL_HANDLE, m_pointShadowPipe = VK_NULL_HANDLE, m_aoPipe = VK_NULL_HANDLE, m_aoBlurPipe = VK_NULL_HANDLE, m_downPipe = VK_NULL_HANDLE, m_upPipe = VK_NULL_HANDLE, m_postPipe = VK_NULL_HANDLE, m_uiPipe = VK_NULL_HANDLE;
 
     VkExtent2D m_window{}, m_size{}; // window size and internal render size

@@ -28,6 +28,10 @@ void Summary::add(const json& m) {
         ++m_early;
         return;
     }
+    if (m.value("bots", 0) > 0 && !m_opt.bots) { // they play differently from people
+        ++m_bots;
+        return;
+    }
     std::vector<std::pair<std::string, Line>> lines;
     for (const json& s : m.at("spells")) {
         auto n = [&](const char* key) { return s.at(key).get<double>(); };
@@ -74,6 +78,7 @@ void Summary::print(std::ostream& out) const {
     if (m_matches) out << std::format(", {} of fighting, {} to {}", m_seconds < 7200 ? std::format("{:.0f} minutes", m_seconds / 60) : std::format("{:.1f} hours", m_seconds / 3600), m_first.substr(0, 10), m_last.substr(0, 10));
     out << "\n";
     if (m_early) out << std::format("{} more ended early and {} left out (--early counts them too)\n", m_early, m_early == 1 ? "is" : "are");
+    if (m_bots) out << std::format("{} more had bots in them and {} left out (--bots counts them too)\n", m_bots, m_bots == 1 ? "is" : "are");
     if (m_other) out << std::format("{} more do not fit the options\n", m_other);
     if (!m_matches) return;
     if (m_matches < 20) out << "NOTE: these are few matches. Small differences below can be pure chance.\n";
@@ -112,7 +117,7 @@ void Summary::print(std::ostream& out) const {
 
     out << std::format("\nResults per map and side\n  {:<24}{:<10}{:>8}{:>10}{:>8}{:>8}{:>10}{:>12}{:>12}{:>11}\n", "", "mode", "matches", "blue won", "red won", "draw", "minutes", "blue held", "red held", "contested");
     for (auto& [key, p] : m_places) {
-        const bool sides = key.second != "lws", points = key.second == "capture";
+        const bool sides = key.second != "lws" && key.second != "night", points = key.second == "capture";
         auto cell = [](bool show, auto x) { return show ? std::format("{}", x) : std::string("-"); };
         const double all = p.held[0] + p.held[1];
         out << std::format("  {:<24}{:<10}{:>8}{:>10}{:>8}{:>8}{:>10.1f}{:>12}{:>12}{:>11}\n", key.first, key.second, p.matches, cell(sides, p.blue), cell(sides, p.red), cell(true, p.draw), p.seconds / 60 / p.matches,

@@ -1,0 +1,22 @@
+{
+  // A round yard with nothing in it but a well. It is the only thing that stops a spell, so every fight turns around it. The low walls only stop feet.
+  "title": "Moonwell",
+  "mode": "lws",
+  "size": "duel",
+  "players": [1, 4],
+  "bounds": {"circle": 19},
+  "symmetry": 2,
+  "border": {"kind": "border", "h": 2.2},
+  "safeEnd": [0, 6.5],
+  "points": [[0, 0]],
+  "teamSpawns": [[-16.8, -2.2, 0], [-16.8, 2.2, 0], [-15.6, -6.6, 0], [-15.6, 6.6, 0]],
+  "ffaSpawns": [[-16.8, 0, 0], [-11.9, -11.9, 45], [0, -16.8, 90], [11.9, -11.9, 135]],
+  "sandbox": [[-6, 0, 0]],
+  "dummies": [[4, 0, 180], [6, -4, 180], [6, 4, 180], [11, -2, 180], [11, 2, 180]],
+  "blocks": [
+    {"kind": "well", "circle": 1.25, "pos": [0, 0], "h": 2.7},
+    {"kind": "low_wall", "box": [0.7, 3.4], "pos": [-8.6, 3.2], "rot": -20, "h": 0.85, "low": true}
+  ],
+  "props": [],
+  "theme": {"skyTop": [0.03, 0.04, 0.09], "skyBottom": [0.06, 0.08, 0.15], "groundA": [0.12, 0.11, 0.17], "groundB": [0.16, 0.15, 0.22], "sunColor": [0.62, 0.7, 0.95], "ambient": [0.2, 0.22, 0.3], "sunDir": [-0.5, -1, -0.42]}
+}

@@ -55,9 +55,11 @@ void makeShape(Shape s, std::vector<Vertex>& v, std::vector<uint32_t>& idx) {
     case Shape::Prism: out.lathe({ring(6, 0.9f, 0), ring(6, 1, 0.62f), ring(6, 0.12f, 1)}); break;
     case Shape::Cone: out.lathe({ring(5, 1, 0), ring(5, 0.08f, 1)}); break;
     case Shape::Cliff: {
-        std::vector<std::vector<glm::vec3>> r{ring(13, 1, 0), ring(13, 0.99f, 0.3f), ring(13, 0.95f, 0.66f), ring(13, 0.82f, 0.95f), ring(13, 0.45f, 0.98f)};
-        for (size_t k = 1; k < r.size(); ++k)
-            for (glm::vec3& p : r[k]) p *= glm::vec3(rnd(0.93f, 1)), p.y += k == 1 ? rnd(-0.08f, 0.08f) : k == 2 ? rnd(-0.1f, 0.06f) : rnd(-0.09f, 0.02f);
+        std::vector<std::vector<glm::vec3>> r{ring(11, 1, 0), ring(11, 0.98f, 0.26f), ring(11, 0.88f, 0.31f), ring(11, 0.86f, 0.62f), ring(11, 0.70f, 0.68f), ring(11, 0.62f, 0.95f), ring(11, 0.30f, 1)};
+        for (size_t i = 0; i < 11; ++i) { // the same corner is far out or far in all the way up: ribs instead of a drum
+            const float rib = i % 2 ? rnd(0.84f, 0.92f) : 1;
+            for (size_t k = 1; k < r.size(); ++k) r[k][i] *= glm::vec3(rib * rnd(0.95f, 1), 1, rib * rnd(0.95f, 1)), r[k][i].y += rnd(-0.035f, 0.035f);
+        }
         out.lathe(r);
         break;
     }
@@ -72,7 +74,17 @@ void makeShape(Shape s, std::vector<Vertex>& v, std::vector<uint32_t>& idx) {
                 }
             return p;
         };
-        out.lathe({rect(0, 1, 0), rect(0.34f, 1, 0.05f), rect(0.68f, 0.98f, 0.07f), rect(0.93f, 0.9f, 0.08f), rect(0.95f, 0.5f, 0.05f)});
+        out.lathe({rect(0, 1, 0), rect(0.36f, 1, 0.07f), rect(0.42f, 0.92f, 0.03f), rect(0.80f, 0.90f, 0.08f), rect(0.88f, 0.78f, 0.05f), rect(0.95f, 0.34f, 0.04f)});
+        break;
+    }
+    case Shape::Peak: { // a crag: few large faces and a tip that is not in the middle
+        std::vector<std::vector<glm::vec3>> r{ring(7, 1, 0), ring(7, 0.80f, 0.42f), ring(7, 0.44f, 0.78f), ring(7, 0.10f, 1)};
+        for (size_t k = 0; k < r.size(); ++k)
+            for (glm::vec3& p : r[k]) {
+                if (k && k < 3) p *= glm::vec3(rnd(0.80f, 1), 1, rnd(0.80f, 1)), p.y += rnd(-0.09f, 0.09f);
+                p += glm::vec3(0.16f, 0, 0.08f) * p.y * (k ? 1.f : 0.f);
+            }
+        out.lathe(r);
         break;
     }
     default: throw std::logic_error("made by the scene");
@@ -94,6 +106,7 @@ struct Dresser {
     vec2 half{1};
     float h = 1;
     bool round = false;
+    Material material = Material::Dull; // of what is being put down
 
     float rnd(float lo = 0, float hi = 1) { return std::uniform_real_distribution<float>(lo, hi)(rng); }
     static glm::vec3 vec(const json& j, const char* key, glm::vec3 fallback) {
@@ -109,6 +122,7 @@ struct Dresser {
         if (lean.y != 0) p.m = glm::rotate(p.m, lean.y, glm::normalize(glm::vec3(lean.z, 0, -lean.x))); // falls towards (x, z)
         p.m = glm::scale(glm::rotate(p.m, turn, {0, 1, 0}), scale);
         p.color = color;
+        p.material = material;
         p.reach = glm::length(scale);
         out.pieces.push_back(p);
         return out.pieces.back();
@@ -120,6 +134,7 @@ struct Dresser {
         if (s.x <= 0) return;
         Piece p;
         p.model = name;
+        p.material = material;
         p.color = tint;
         p.m = glm::scale(glm::rotate(glm::translate(frame, pos), turn, {0, 1, 0}), to / s) * glm::translate(glm::mat4(1), -glm::vec3((b.lo.x + b.hi.x) / 2, b.lo.y, (b.lo.z + b.hi.z) / 2));
         p.reach = glm::length(to);
@@ -138,7 +153,7 @@ struct Dresser {
             vec2 mid{rnd(-0.3f, 0.3f), rnd(-0.3f, 0.3f)};
             for (int k = 0; k < 4; ++k) {
                 float q = r * rnd(0.22f, 0.5f);
-                put(Shape::Rock, p + up(mid * r + dirFromAngle(rnd(0, 6.28f)) * r * 0.45f, 0), glm::vec3(q, 0.045f, q * rnd(0.6f, 1)), vary(moss, 0.25f), rnd(0, 6)).shadow = false;
+                put(Shape::Rock, p + up(mid * r + dirFromAngle(rnd(0, 6.28f)) * r * 0.45f, 0), glm::vec3(q, 0.045f, q * rnd(0.6f, 1)), vary(moss, 0.25f), rnd(0, 6)).as(Material::Dull).shadow = false;
             }
         };
         if (round) {
@@ -178,7 +193,7 @@ struct Dresser {
                         else if (r == 0 && rnd() < mossy * 0.6f) { // moss at the foot
                             float side = rnd() < 0.5f ? -1.f : 1.f, reach = (alongX ? half.y : half.x);
                             glm::vec3 q = alongX ? glm::vec3(mid, 0.05f, side * reach) : glm::vec3(side * reach, 0.05f, mid);
-                            put(Shape::Rock, q, {rnd(0.25f, 0.5f), rnd(0.08f, 0.16f), rnd(0.25f, 0.5f)}, vary(moss, 0.25f), rnd(0, 6)).shadow = false;
+                            put(Shape::Rock, q, {rnd(0.25f, 0.5f), rnd(0.08f, 0.16f), rnd(0.25f, 0.5f)}, vary(moss, 0.25f), rnd(0, 6)).as(Material::Dull).shadow = false;
                         }
                     }
                     x += w;
@@ -219,14 +234,25 @@ struct Dresser {
         glm::vec3 color = vec(s, "color", {0.2f, 0.19f, 0.24f});
         if (round) {
             put(Shape::Cliff, {0, 0, 0}, {half.x, h, half.x}, vary(color, 0.1f), rnd(0, 6));
-            put(Shape::Cliff, up(dirFromAngle(rnd(0, 6)) * half.x * 0.2f, h * 0.9f), {half.x * 0.5f, h * 0.35f, half.x * 0.5f}, vary(color, 0.12f) * 1.1f, rnd(0, 6));
+            const float turn = rnd(0, 6);
+            for (int i = 0; i < 3; ++i) { // peaks of different heights
+                const float r = half.x * rnd(0.34f, 0.46f), k = i ? rnd(0.75f, 1.05f) : 1.35f;
+                put(Shape::Peak, up(dirFromAngle(turn + float(i) * 2.1f) * half.x * 0.30f, h * 0.5f), {r * 1.25f, h * (k - 0.42f), r * 1.25f}, vary(color, 0.12f) * 1.06f, rnd(0, 6));
+            }
         } else {
             int n = std::max(1, int(std::lround(std::max(half.x, half.y) / 2.6f)));
             bool alongX = half.x >= half.y;
             for (int i = 0; i < n; ++i) {
                 float w = std::max(half.x, half.y) / float(n), c = (2 * float(i) + 1 - float(n)) * w;
                 float tall = h * (n > 1 ? rnd(0.82f, 1.12f) : 1);
-                put(Shape::CliffBox, alongX ? glm::vec3(c, 0, 0) : glm::vec3(0, 0, c), alongX ? glm::vec3(w, tall, half.y) : glm::vec3(half.x, tall, w), vary(color, 0.12f));
+                put(Shape::CliffBox, alongX ? glm::vec3(c, 0, 0) : glm::vec3(0, 0, c), alongX ? glm::vec3(w, tall * 0.86f, half.y) : glm::vec3(half.x, tall * 0.86f, w), vary(color, 0.12f));
+                // Ledges and a peak on top, turned a little, so that it does not look like a box
+                const float small = std::min(w, std::min(half.x, half.y));
+                for (int k = 0; k < 3; ++k) {
+                    const float r = small * rnd(0.55f, 0.78f) * (k ? 1.f : 1.2f), room = std::max(0.f, w * 0.88f - r), side = std::max(0.f, std::min(half.x, half.y) * 0.88f - r);
+                    const vec2 p{c + (k == 2 ? 1.f : k ? -1.f : rnd(-0.4f, 0.4f)) * room * rnd(0.7f, 1), rnd(-1, 1) * side};
+                    put(Shape::Peak, up(alongX ? p : vec2(p.y, p.x), tall * 0.55f), {r, tall * (k ? rnd(0.46f, 0.62f) : rnd(0.72f, 0.95f)), r}, vary(color, 0.12f) * 1.05f, rnd(0, 6));
+                }
             }
         }
         if (s.contains("crystals") && std::min(half.x, half.y) > 1.5f) { // a few grow out of the top
@@ -234,7 +260,7 @@ struct Dresser {
             for (int i = 0, n = 2 + int(rnd(0, 2.9f)); i < n; ++i) {
                 vec2 d = dirFromAngle(rnd(0, 2 * kPi)) * rnd(0.3f, 0.6f);
                 float r = rnd(0.16f, 0.3f);
-                put(Shape::Prism, up(d * half, h * 0.8f), {r, rnd(0.9f, 1.7f), r}, c * 0.5f, rnd(0, 1), {d.x, 0.35f, d.y}).glow = c * 0.32f;
+                put(Shape::Prism, up(d * half, h * 0.8f), {r, rnd(0.9f, 1.7f), r}, c * 0.5f, rnd(0, 1), {d.x, 0.35f, d.y}).as(Material::Ice).glow = c * 0.32f;
             }
         }
     }
@@ -244,7 +270,7 @@ struct Dresser {
         if (rnd() < 0.5f) color = vec(s, "color2", color);
         float glow = s.value("glow", 0.35f);
         auto shard = [&](vec2 p, float r, float tall, glm::vec3 lean) {
-            put(Shape::Prism, up(p, 0), {r, tall, r}, vary(color, 0.18f), rnd(0, 1), lean).glow = color * glow * rnd(0.7f, 1.1f);
+            put(Shape::Prism, up(p, 0), {r, tall, r}, vary(color, 0.18f), rnd(0, 1), lean).as(Material::Ice).glow = color * glow * rnd(0.7f, 1.1f);
         };
         if (round) {
             put(Shape::Cliff, {0, 0, 0}, {half.x, std::min(0.55f, h * 0.2f), half.x}, base, rnd(0, 6));
@@ -305,7 +331,7 @@ struct Dresser {
         if (rnd() < s.value("mossy", 0.f)) {
             glm::vec3 moss = vec(s, "moss", {0.10f, 0.20f, 0.08f});
             float turn = rnd(0, 6);
-            for (int i = 0; i < 7; ++i) put(Shape::Rock, up(dirFromAngle(turn + float(i) * 0.4f) * r * 0.86f, 0.3f + float(i) * (h - 0.6f) / 7), {0.2f, 0.17f, 0.2f}, vary(moss, 0.25f), rnd(0, 6)).shadow = false;
+            for (int i = 0; i < 7; ++i) put(Shape::Rock, up(dirFromAngle(turn + float(i) * 0.4f) * r * 0.86f, 0.3f + float(i) * (h - 0.6f) / 7), {0.2f, 0.17f, 0.2f}, vary(moss, 0.25f), rnd(0, 6)).as(Material::Dull).shadow = false;
         }
     }
 
@@ -359,14 +385,46 @@ struct Dresser {
         for (int i = 0; i < 4; ++i) put(Shape::Drum, {0, 1.05f + float(i) * (h - 2.1f) / 4, 0}, {r * 0.62f, (h - 2.1f) / 4 * 0.985f, r * 0.62f}, vary(color, 0.08f), float(i) * 0.1f);
         for (int i = 0; i < 6; ++i) {
             float ang = 2 * kPi * float(i) / 6;
-            put(Shape::Brick, up(dirFromAngle(ang) * r * 0.66f, 1.05f), {0.12f, h - 2.4f, 0.2f}, metal, -ang);
+            put(Shape::Brick, up(dirFromAngle(ang) * r * 0.66f, 1.05f), {0.12f, h - 2.4f, 0.2f}, metal, -ang).as(Material::Metal);
         }
-        put(Shape::Drum, {0, h - 1.05f, 0}, {r * 0.95f, 0.3f, r * 0.95f}, metal);
-        put(Shape::Drum, {0, h - 0.75f, 0}, {r * 1.02f, 0.5f, r * 1.02f}, metal * 0.7f);
+        put(Shape::Drum, {0, h - 1.05f, 0}, {r * 0.95f, 0.3f, r * 0.95f}, metal).as(Material::Metal);
+        put(Shape::Drum, {0, h - 0.75f, 0}, {r * 1.02f, 0.5f, r * 1.02f}, metal * 0.7f).as(Material::Metal);
+    }
+
+    void well(const json& s) { // a rim, shining water, and a ring of standing stones around it, dense enough that nobody expects a spell to get through
+        glm::vec3 color = vec(s, "color", {0.4f, 0.4f, 0.5f}), water = vec(s, "water", {0.3f, 0.6f, 1.0f});
+        const float r = half.x;
+        put(Shape::Drum, {0, 0, 0}, {r, 0.4f, r}, vary(color, 0.05f));
+        put(Shape::Drum, {0, 0.4f, 0}, {r * 0.7f, 0.42f, r * 0.7f}, vary(color, 0.05f) * 0.8f);
+        put(Shape::Disc, {0, 0.84f, 0}, {r * 0.58f, 0.02f, r * 0.58f}, water).as(Material::Ice).glow = water * s.value("glow", 1.f);
+        for (int i = 0; i < 7; ++i) {
+            const float turn = 2 * kPi * (float(i) + 0.5f) / 7;
+            put(Shape::Brick, up(dirFromAngle(turn) * r * 0.82f, 0), {r * 0.13f, h * (i % 2 ? 0.86f : 1.f), r * 0.27f}, vary(color, 0.1f), -turn);
+        }
+    }
+
+    void volcano(const json& s) { // for the horizon
+        glm::vec3 color = vec(s, "color", {0.10f, 0.07f, 0.07f}), hot = vec(s, "hot", {2.2f, 0.62f, 0.08f});
+        for (int i = 0; i < 4; ++i) {
+            const float k = float(i) / 4, r = half.x * (1 - 0.72f * k);
+            put(i == 3 ? Shape::Cliff : Shape::Peak, {0, h * k * 0.9f, 0}, {r, h * (i == 3 ? 0.42f : 0.6f), r}, vary(color, 0.12f) * (0.8f + 0.3f * k), rnd(0, 6));
+        }
+        put(Shape::Disc, {0, h * 1.06f, 0}, {half.x * 0.17f, h * 0.05f, half.x * 0.17f}, {0.1f, 0.02f, 0.01f}).as(Material::Dull).glow = hot;
+        for (int i = 0; i < 5; ++i) { // streams on the side that the camera sees
+            const float turn = kPi / 2 + (float(i) - 2) * 0.42f + rnd(-0.1f, 0.1f), from = 1.02f, to = rnd(0.30f, 0.62f);
+            for (float y = from; y > to; y -= 0.07f) {
+                const float r = half.x * (1 - 0.72f * std::min(1.f, y)) * 0.86f;
+                put(Shape::Rock, up(dirFromAngle(turn + 0.10f * std::sin(y * 9 + float(i))) * (r + 0.25f), h * y), {0.34f, h * 0.055f, 0.34f}, {0.1f, 0.02f, 0.01f}, rnd(0, 6)).as(Material::Dull).glow = hot * (0.35f + 0.65f * (y - to) / (from - to));
+            }
+        }
+        out.lights.push_back({glm::vec3(frame[3]) + glm::vec3(0, h * 1.2f, 0), {1.0f, 0.35f, 0.08f}, 30, half.x * 3});
     }
 
     void build(const json& s) {
         std::string what = s.at("build");
+        static const std::map<std::string, Material> kinds = {{"dull", Material::Dull}, {"stone", Material::Stone}, {"metal", Material::Metal}, {"ice", Material::Ice}, {"cloth", Material::Cloth}};
+        const bool grown = what == "hedge" || what == "tree" || what == "model"; // everything else is masonry or rock
+        material = s.contains("material") ? kinds.at(s["material"].get<std::string>()) : grown ? Material::Dull : Material::Stone;
         if (what == "bricks") bricks(s);
         else if (what == "rock") rock(s);
         else if (what == "crystal") crystal(s);
@@ -375,6 +433,8 @@ struct Dresser {
         else if (what == "rubble") rubble(s);
         else if (what == "tree") tree(s);
         else if (what == "beacon") beacon(s);
+        else if (what == "well") well(s);
+        else if (what == "volcano") volcano(s);
         else if (what == "model") {
             const json& names = s.at(round ? "round" : "box");
             size_t pick = s.value("sides", false) ? (frame[3].x < 0 ? 0 : names.size() - 1) : size_t(rnd(0, float(names.size()) - 0.01f)); // sides: the first in the west, the last in the east
@@ -407,6 +467,7 @@ struct Dresser {
     }
 
     void patches() {
+        material = Material::Dull;
         for (const json& p : look["patches"]) {
             Obb o;
             o.pos = {p.at("pos").at(0).get<float>(), p.at("pos").at(1).get<float>()};
@@ -428,6 +489,7 @@ struct Dresser {
     template <class F> void scatter(int count, const std::string& kind, glm::vec3 color, glm::vec3 glow, F&& where, float within = 0, vec2 mid = {0, 0}, const json& spec = json::object()) {
         glm::mat4 keep = frame;
         frame = glm::mat4(1);
+        material = kind == "shard" ? Material::Ice : Material::Dull;
         for (int i = 0; i < count; ++i) {
             vec2 p = where();
             if (within > 0 && glm::length(p - mid) > within) continue;
@@ -463,6 +525,7 @@ struct Dresser {
     }
     // Single models at chosen places, without collision: behind the edge, or on top of blocks. Repeated like the rest of the map.
     void models() {
+        material = Material::Dull;
         for (const json& m : look["models"]) {
             vec2 pos{m.at("pos").at(0).get<float>(), m.at("pos").at(1).get<float>()};
             int n = m.value("once", false) || glm::length(pos) < 0.01f ? 1 : a.symmetry;
@@ -476,6 +539,17 @@ struct Dresser {
                 fill(name, {0, m.value("y", 0.f), 0}, size * (m.at("height").get<float>() / size.y), -m.value("turn", 0.f) * kPi / 180, vec(m, "tint", {1, 1, 1}));
                 out.pieces.back().prop = false;
             }
+        }
+    }
+    // Large things behind the edge that tell where one is. Built like a block of the map
+    void landmarks() {
+        for (const json& l : look["landmarks"]) {
+            const json& p = l.at("pos");
+            const float size = l.at("size");
+            place({p.at(0).get<float>(), p.at(1).get<float>()}, l.value("turn", 0.f) * kPi / 180, vec2(size), l.at("tall"), true);
+            const size_t first = out.pieces.size();
+            build(l);
+            for (size_t q = first; q < out.pieces.size(); ++q) out.pieces[q].prop = false;
         }
     }
     void surround() { // scenery behind the edge of the map, out of reach
@@ -539,6 +613,7 @@ Dressing dress(const Arena& a, const json& look, const std::function<Bounds(cons
         for (const json& s : look["scatter"])
             d.scatter(std::min(1500, s.at("count").get<int>()), s.at("kind"), Dresser::vec(s, "color", {0.3f, 0.3f, 0.3f}), Dresser::vec(s, "glow", {0, 0, 0}), [&] { return vec2(d.rnd(-1, 1), d.rnd(-1, 1)) * a.half; }, 0, {0, 0}, s);
     if (look.contains("models")) d.models();
+    if (look.contains("landmarks")) d.landmarks();
     if (look.contains("surround")) d.surround();
     return std::move(d.out);
 }

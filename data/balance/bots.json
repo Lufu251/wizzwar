@@ -1,0 +1,13 @@
+{
+  // The bots, by strength. They have the health, damage, speed and pauses of every other wizard: only what is written here differs.
+  // They know what a player sees: the picture around their wizard, and the scores, points and circle that everyone is told about.
+  // "reaction": seconds until something new is noticed          "aimError": how far a cast can go astray, in degrees
+  // "pressTime": seconds between two elements                   "pause": seconds of thinking between two spells, at most
+  // "elements": how many a spell has at most                    "lead": how well they aim at where somebody is going to be, 0..1
+  // "combos": how often they use what is on somebody (Wet, Frozen), answer beams with a barrier or push somebody over an edge, 0..1
+  // "magicks": how often they think of their magicks, 0..1      "dodge": how often they step out of the way, 0..1
+  // "choice": 0 = any spell that gets there, 1 = always the best one
+  "easy":   { "reaction": 0.70, "aimError": 14, "pressTime": 0.30, "pause": 1.6, "elements": 2, "lead": 0.0, "combos": 0.0, "magicks": 0.10, "dodge": 0.10, "choice": 0.1 },
+  "normal": { "reaction": 0.42, "aimError": 7,  "pressTime": 0.17, "pause": 0.6, "elements": 3, "lead": 0.5, "combos": 0.4, "magicks": 0.45, "dodge": 0.45, "choice": 0.5 },
+  "hard":   { "reaction": 0.24, "aimError": 3,  "pressTime": 0.10, "pause": 0.15, "elements": 3, "lead": 0.9, "combos": 0.9, "magicks": 0.90, "dodge": 0.85, "choice": 0.85 }
+}

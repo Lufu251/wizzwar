@@ -6,6 +6,7 @@
 #include "input.hpp"
 #include "mixture.hpp"
 #include "news.hpp"
+#include "net/lan.hpp"
 #include "net/rejoin.hpp"
 #include "net/session.hpp"
 #include "net/training.hpp"
@@ -40,6 +41,7 @@ struct KillEntry { // one line at the upper right
 constexpr float kPingStays = 5, kEmoteStays = 3, kCardStays = 7; // seconds
 const char* signalText(Signal s);
 std::string clock(float seconds); // 1:05
+inline std::string shownName(const RosterEntry& p) { return p.bot == BotLevel::None ? p.name : p.name + " (bot)"; } // in lists. Above the heads the name alone
 struct PingMark { u8 by = 0; Signal kind{}; vec2 pos{0}; float age = 0; };
 struct EmoteMark { Signal kind{}; float age = 0; };
 
@@ -56,6 +58,7 @@ public:
     void hud(const WorldView& v, Input& in, float dt);
     bool choosing() const { return m_pingWheel.held() || m_emoteWheel.held(); } // the mouse points at a wheel, not into the fight
     vec2 aim{0};                                   // where the player points at, set by the app
+    void curtain(float dark); // 0..1, over the world and under the interface
     void mapLoading(bool title);                   // instead of the scene, while its map is being made
     const Arena* nextMap();                        // that will probably be played next: null if unknown, or if the server has another version of it
     void pauseMenu();
@@ -67,6 +70,7 @@ public:
     void onCast(const CastEvent& c); // our own casts and failures
     Spectator spectator;
     Tutorial tutorial;
+    void startFirstMatch(); // after the tutorial, against easy bots
     bool offerTutorial = false;      // to somebody who starts the game for the first time. Reset when they have decided
     float finale = 0;                // slow motion after the deciding kill: the results wait for it
 
@@ -75,6 +79,7 @@ public:
 
     void showTab(int settings) { m_settingsTab = glm::clamp(settings, 0, 3); }
     void showBook(int tab, const ElementSet& mix) { m_bookTab = glm::clamp(tab, 0, 4), m_bookMix = mix; }
+    unsigned m_surprise = 0;
     Trail trail;                                   // which screen is open
     bool back();                                   // Esc and all buttons like "Back": one step. false: there is nothing to leave
     int mapDebug = 0; // 1 collision and water, 2 also spawns, camera and circle, 3 what can be seen from the cursor
@@ -83,6 +88,10 @@ public:
     bool quit = false, graphicsChanged = false, settingsChanged = false; // read and reset by the app
     int rebinding = -1; // action waiting for a key
     std::string password;
+    std::optional<WizardLook> stage() const;     // the wizard to show beside the menu
+    float stageMiddle = 0.3f;                    // where it stands: 0 left, 1 right
+    void askToLeave() { m_askLeave = true; }     // for scripts
+    void joining() { m_connectAttempted = true; } // from the command line: if it fails, the screen says why
     std::optional<Settings::Preset> advice; // this preset would run better here. Reset when the player has decided
 
 private:
@@ -91,7 +100,7 @@ private:
     std::map<std::string, std::pair<std::unique_ptr<Arena>, u64>> m_mapFiles; // our own copies, with their checksums
     // ui_common.cpp
     void style();
-    bool beginPanel(const char* id, float w, float h, float yCenter = 0.5f);
+    bool beginPanel(const char* id, float w, float h, float yCenter = 0.5f, float xCenter = 0.5f);
     void endPanel();
     float px(float v) const { return v * m_scale; }
     // ui_widgets.cpp: everything menus and HUD are made of
@@ -103,10 +112,12 @@ private:
     void toRight(float width, float height, bool down = false); // moves the cursor so that something of this size ends at the right
     float feel();                                // for the item just made: a quiet tick when the mouse reaches it. Returns how much it shines, 0 to 1
     bool card(const char* id, glm::vec2 size, bool chosen, bool room = true, bool mine = false); // the ground of something to click on. room: it can be chosen
+    int choice(const char* id, const char* const* names, int n, int now, float width = -1); // buttons in a row, one is chosen. Returns which
     std::string fit(ImFont* f, float size, const std::string& s, float width); // shortened with "..." if it is too long
     float wide(ImFont* f, float size, const std::string& s) const { return f->CalcTextSizeA(size, FLT_MAX, 0, s.c_str()).x; }
     void text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, const std::string& s, float alignX = 0, bool outline = true);
-    float keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s); // with the player's keys for {names}. Returns the height; d may be null
+    float keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s, bool measure = false); // with the player's keys for {names}. Returns the height, or the width of a single line to measure it; d may be null
+    void tick(ImDrawList* d, glm::vec2 centre, float radius); // done
     void keyNote(const std::string& s, ImU32 col = look::soft); // the same in a menu
     std::string keyName(Action a) const { return shortKey(bindingName(m_settings.keys[size_t(a)])); }
     void plate(ImDrawList* d, const Box& b, ImU32 fill = look::plate, ImU32 edge = look::faded(look::lineSoft, 0.8f), float corner = look::corner);
@@ -122,6 +133,9 @@ private:
     // ui_match.cpp
     void scoreboard(const WorldView& v);
     void summary(const WorldView& v);
+    void summaryButtons();
+    void leaveMatch();                           // to the main menu
+    void wizardMenu();                           // name and look
     void playerTable(const WorldView& v, bool details);
     void killFeed(ImDrawList* d, float dt);
     void tellKill(const KillEntry& k);
@@ -129,6 +143,9 @@ private:
     void banner(ImDrawList* d, const WorldView& v, float dt);
     void personal(ImDrawList* d, const WorldView& v, float dt);
     void matchNews(const WorldView& v);          // what changes while the clock runs
+    void nightNews(const WorldView& v);
+    std::pair<std::string, std::string> newInWave(int wave) const; // an enemy that was not there before, and what helps against it
+    std::string nameOf(u8 id) const;             // of a wizard or an enemy
     void connectionNews();
     void signals(ImDrawList* d, const WorldView& v, Input& in, float dt);
     void wheel(ImDrawList* d, const Wheel& w, bool pings);
@@ -146,13 +163,25 @@ private:
     MagickSet taken();           // the chosen magicks for which there is a slot
     void chooseMagicks();
     bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
-    void magickRow(const char* label); // what is chosen, and the way to choose something else
+    void magickRow(const char* label, bool look = false); // what is chosen, and the way to choose something else
     std::string countdownTitle(const char* otherwise) const; // of screens that can be open while the lobby counts down
     // ui_menu.cpp
     void mainMenu();
+    void nightMenu();                            // The Long Night, alone or with bots
+    void playMenu();                             // against bots, also to change a match that runs
+    bool mapGrid(const std::vector<std::string>& maps, std::string& chosen, int rowsInView, bool any, bool vote = false, bool night = false); // any: also a card for a map by chance, vote: which the players choose, night: those of The Long Night, which no other mode uses. true: another one
+    void startPlaying();
+    void hostMenu();                             // before a game is open, and by its host from the lobby
+    void internetPage();                         // how friends from elsewhere get in
+    void ownAddress();                           // what friends in the same network have to enter
+    void lanGames();
+    bool host() const { return m_session.roster.host == m_session.slot && m_session.state != Session::State::Offline && !m_training.practising() && !m_training.playing(); }
+    int others() const { return int(std::count_if(m_session.roster.players.begin(), m_session.roster.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None && p.slot != m_session.slot; })); }
+    void askLeave();
     void trainingMenu();
     void trainingPanel();
-    void startTutorial();
+    void startTutorial(int step = 0);
+    void lessonsMenu();
     void tutorialMenu();                         // while paused
     bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine); // true: clicked
     const Arena* mapFile(const std::string& id);
@@ -172,13 +201,16 @@ private:
     void overhead(ImDrawList* d, const WorldView& v);
     void scoreHeader(ImDrawList* d, const WorldView& v);
     void points(ImDrawList* d, const WorldView& v);
+    void bossBar(ImDrawList* d, const WorldView& v);
+    void enemySigns(ImDrawList* d, const WorldView& v); // where the last ones are
+    void skull(ImDrawList* d, glm::vec2 c, float r, ImU32 col);
     void playerPanel(ImDrawList* d, const ActorState& me);
     void effectChips(ImDrawList* d);
     void elementKeys(ImDrawList* d);
     void magickCards(ImDrawList* d, const GameData& gd);
     void damageArcs(ImDrawList* d, const ActorState& me);
     void watching(ImDrawList* d, const WorldView& v);
-    void lesson(ImDrawList* d);  // of the tutorial: what to do now
+    void lesson(ImDrawList* d, const WorldView& v);  // of the tutorial: what to do now
     void debugOverlay(ImDrawList* d);
     void onElement(Element e, ElementSet& queue);
     void sideMasks(ImDrawList* d);
@@ -242,6 +274,8 @@ private:
     int m_leader = -1;               // team, once somebody was ahead
     float m_sinceLead = 100, m_lastTimer = 0;
     int m_lastAlive = 0;
+    std::array<Foe, kMaxActors> m_foes{};        // what the enemies are, also just after they fell
+    int m_lastLeft = 0, m_lastState = 0;         // The Long Night: enemies left, and what the Lich was doing
     bool m_toldPoint = false, m_toldShrink = false;
     // Signals
     Wheel m_pingWheel{kPings - 1}, m_emoteWheel{kEmotes};
@@ -257,12 +291,20 @@ private:
     std::string m_lastBig;
     bool m_textInput = false, m_connectAttempted = false;
     int m_settingsTab = 0;
+    int m_nextStep = 0;        // what we said on the results screen: 1 = the next match, 2 = to the lobby
+    bool m_fromResults = false; // a menu that was opened there leads back there
+    std::map<u8, std::pair<std::string, BotLevel>> m_seats; // who was on which place in the last frame
     bool m_remembered = false; // this server is in the list of recent ones
+    std::vector<u32> m_addresses; // of this computer
+    float m_addressAge = 100, m_copied = 100; // seconds
+    std::unique_ptr<LanSearch> m_lan;         // while the list is open
     bool m_askPassword = false;                   // the cursor goes to the password
     std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
     std::string m_chosenMap; // for training
     std::unique_ptr<GameData> m_ownRules; // see rules()
     bool m_ownRulesRead = false;
+    static constexpr int kFirstMatch = Tutorial::kSteps; // bit in Settings::lessons
+    bool m_firstMatch = false;  // the running match is the one after the tutorial
     int m_lessonStep = 0, m_lessonTask = 0; // in the last frame
     std::optional<RejoinFile::Found> m_return; // a match to go back to
     float m_returnAge = 100; // since we looked for it

@@ -456,6 +456,64 @@ TEST(elements_in_a_solid_wall_reach_a_little_further_than_the_wall) {
         CHECK(s.a(0).health == hp() && s.a(0).burn == 0);
     }
 }
+TEST(only_rocks_are_hard_on_stone_and_barriers_outlast_a_beam) {
+    const GameData& gd = testData();
+    auto left = [&](StructureKind kind, std::initializer_list<Element> keys, float hold) { // share of its health
+        Stage s;
+        const bool stone = kind == StructureKind::SolidWall;
+        const float full = gd.structure(kind).health;
+        s.w.structures.push_back({99, 1, kind, {}, {{4, 0}, stone ? kPi / 2 : kPi / 2 - 0.4f, {2.3f, 0.3f}}, full, 100});
+        s.queue(keys);
+        s.run(hold, BtnCast);
+        s.run(1);
+        return s.w.structures.empty() ? 0.f : s.w.structures[0].health / full;
+    };
+    constexpr auto Wall = StructureKind::SolidWall, Mirror = StructureKind::Barrier;
+    CHECK(left(Wall, {Arcane, Arcane, Arcane}, 1.2f) == 0);
+    CHECK(left(Wall, {Arcane}, 2.4f) == 0);
+    CHECK(left(Wall, {Fire, Fire, Fire}, 1.2f) == 0);
+    CHECK(left(Wall, {Earth, Earth, Earth}, gd.rock.chargeTime + 0.1f) > 0.3f); // the hardest rock there is
+    CHECK(left(Mirror, {Arcane, Arcane, Arcane}, gd.beam.maxDuration) > 0.1f);
+}
+TEST(nobody_can_heal_themselves_for_ever) {
+    const GameData& gd = testData();
+    struct { std::initializer_list<Element> keys; float worst; } attacks[] = {{{Arcane}, 45}, {{Arcane, Fire}, 14}, {{Arcane, Arcane, Arcane}, 9}};
+    for (auto& attack : attacks) // the caster holds a beam, the victim heals as often as it can
+        for (int life = 1; life <= 3; ++life) {
+            Stage s;
+            const u8 v = s.add({5, 0}, 1);
+            float t = 0;
+            for (; t < 60 && s.a(v).core.alive; t += kDt) {
+                const auto p = s.w.payload(spell(attack.keys));
+                s.w.hit(v, 0, p, gd.beam.damageScale, {1, 0}, 0, kDt);
+                InputCmd in;
+                in.seq = u32(t / kDt) + 1000;
+                in.aim = {0, 0};
+                if (s.a(v).core.queue.n < life) in.presses[in.pressCount++] = Life;
+                else if (int(t / kDt) % 2) in.buttons = BtnSelf;
+                s.w.applyInput(v, in);
+                s.w.step();
+            }
+            CHECK(t < attack.worst);
+        }
+    Stage s; // one healing after a rest works as ever
+    s.a(0).health = 20;
+    s.queue({Life, Life, Life});
+    s.tick(BtnSelf);
+    const float first = s.a(0).health - 20;
+    CHECK(first > 48);
+    s.run(1);
+    s.a(0).health = 20;
+    s.queue({Life, Life, Life});
+    s.tick(BtnSelf);
+    CHECK(s.a(0).health - 20 < first * 0.6f);
+    s.run(gd.self.healRecovery);
+    CHECK(s.a(0).tired == 0);
+    s.a(0).tired = gd.self.healReserve; // friends heal as well as ever
+    s.a(0).health = 20;
+    s.w.hit(0, s.add({5, 5}), s.w.payload(spell({Life})), 1, {1, 0}, 0);
+    CHECK(s.a(0).health > 20 + gd.elements[int(Life)].heal - 0.1f);
+}
 TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
     const auto& gd = testData();
     float healed[2];
@@ -474,7 +532,7 @@ TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
         float half = s.a(0).health - 15;
         s.run(gd.ward.healDuration / 2 + 1);
         healed[two] = s.a(0).health - 15;
-        CHECK(std::abs(half - healed[two] / 2) < 1);
+        CHECK(std::abs(half - healed[two] / 2) < (two ? 3 : 1)); // two Life tire a little
         CHECK(s.a(0).regenTime == 0);
     }
     CHECK(healed[0] > 38 && healed[0] < 42);

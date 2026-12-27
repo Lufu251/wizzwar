@@ -14,10 +14,10 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard tdm|lws|capture|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
-//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
+//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
     explicit Script(const std::filesystem::path& p) {
@@ -127,15 +127,16 @@ int runApp(const AppOptions& opt) {
     float offerWait = 0;
 
     // An empty map behind the menus
-    std::unique_ptr<Arena> menuArena;
-    try {
-        menuArena = std::make_unique<Arena>(parseArena("pumpkin_hollow", readTextFile(opt.base / "data/maps/pumpkin_hollow.json")));
-    } catch (const std::exception& e) {
-        logInfo("menu background: {}", e.what());
-    }
+    std::shared_ptr<Arena> menuArena;
+    for (const std::string& id : {settings.lastMap, std::string("pumpkin_hollow")})
+        if (!menuArena) try {
+            menuArena = std::make_shared<Arena>(parseArena(id, readTextFile(opt.base / "data/maps" / (id + ".json"))));
+        } catch (const std::exception& e) {
+            logInfo("menu background: {}", e.what());
+        }
     scene.waitForMaps = opt.headless && opt.step > 0;
     if (menuArena) scene.keepMap(*menuArena);
-    scene.setArena(menuArena.get());
+    scene.setArena(menuArena);
 
     std::unique_ptr<Script> script;
     if (!opt.script.empty()) script = std::make_unique<Script>(opt.script);
@@ -178,6 +179,7 @@ int runApp(const AppOptions& opt) {
         }
         training.stop();
         ui.password = opt.password;
+        ui.joining();
         settings.address = host;
         settings.port = glm::clamp(port, 1, 65535);
         session.connect(host, u16(settings.port), settings.name, opt.password, settings.simulateLag);
@@ -194,6 +196,7 @@ int runApp(const AppOptions& opt) {
     FramePacer pacer;
     PresetAdvice advice;
     float hangGuard = 0, finaleTime = 0;
+    float curtain = 1; // every new place comes out of the dark: 1 = black
 
     while (running) {
         auto t = Clock::now();
@@ -276,10 +279,11 @@ int runApp(const AppOptions& opt) {
         session.lag->latencyMs = settings.simLatency;
         session.lag->jitterMs = settings.simJitter;
         session.lag->loss = settings.simLoss;
+        session.setLook(settings.lookCode());
         session.setMagicks(ui.tutorial.on() ? kDefaultMagicks : settings.magicks); // the lessons need some of these
         session.update(now);
         training.update();
-        rejoin.update(session, now);
+        if (!training.hosting()) rejoin.update(session, now); // our own server would be gone after a crash
         if ((reloadTimer -= dt) <= 0 && (watch || gallery)) {
             reloadTimer = 0.4f;
             tune.reloadIfChanged();
@@ -292,7 +296,13 @@ int runApp(const AppOptions& opt) {
             match = session.matchCounter;
             gallery.reset();
             scene.gd = session.gd.get();
-            scene.setArena(session.arena.get());
+            scene.setArena(session.arena);
+            if (session.matchInfo.mode != Mode::Sandbox) { // after the match the menu stays where we have been
+                menuArena = std::make_shared<Arena>(*session.arena);
+                scene.keepMap(*menuArena);
+                if (settings.lastMap != menuArena->id) settings.lastMap = menuArena->id, ui.settingsChanged = true;
+            }
+            curtain = 1;
             ui.onMatchStart();
             ui.trail.home();
             input.releaseAll();
@@ -300,15 +310,16 @@ int runApp(const AppOptions& opt) {
         } else if (gallery && gallery->close) {
             gallery.reset();
             scene.gd = inMatch ? session.gd.get() : nullptr;
-            scene.setArena(inMatch ? session.arena.get() : menuArena.get());
+            scene.setArena(inMatch ? session.arena : menuArena);
         } else if (!inMatch && !gallery && scene.arena() && scene.arena() != menuArena.get()) {
             scene.gd = nullptr;
-            scene.setArena(training.active() ? nullptr : menuArena.get()); // another training map follows in a moment
+            scene.setArena(training.practising() || training.playing() ? nullptr : menuArena); // another training map follows in a moment
             ui.paused = false;
             match = 0;
+            curtain = 1;
         }
 
-        if (!inMatch && !gallery && !scene.arena() && !training.active()) scene.setArena(menuArena.get());
+        if (!inMatch && !gallery && !scene.arena() && !training.practising() && !training.playing()) scene.setArena(menuArena);
 
         // While waiting for a match, its map is made
         if (!playing && !gallery)
@@ -335,12 +346,38 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "remember") { l >> a; rejoin = RejoinFile(a); } // headless runs do not touch the player's own file
                 else if (cmd == "loss") l >> settings.simLoss; // 1 = the cable is out. Only with --lag
                 else if (cmd == "training") { l >> a; training.start(a, settings.name); if (!training.active()) throw std::runtime_error("script: " + training.error); }
-                else if (cmd == "dummies") { // dummies N stand|walk|barrier COOLDOWNS [reset]: like the panel in the pause menu
+                else if (cmd == "play") { // play WIZARDS easy|normal|hard tdm|lws|capture|night|- [MAP]: like the button "Fight!"
+                    std::string level, m;
+                    l >> settings.play.wizards >> level >> m;
+                    settings.play.bots = level == "easy" ? BotLevel::Easy : level == "hard" ? BotLevel::Hard : BotLevel::Normal;
+                    settings.play.mode = modeFromKey(m);
+                    settings.play.map.clear();
+                    l >> settings.play.map;
+                    training.play(settings.play, settings.name);
+                    if (!training.active()) throw std::runtime_error("script: " + training.error);
+                }
+                else if (cmd == "host") { // host PORT PLACES BOTS [PASSWORD]: like the button "Open the game"
+                    int bots = 0;
+                    l >> settings.host.port >> settings.host.places >> bots >> settings.host.password;
+                    settings.host.play.places = u8(bots);
+                    training.host(settings.host, settings.name);
+                    if (!training.active()) ui.trail.open(Screen::Host); // which says why
+                }
+                else if (cmd == "leave") ui.askToLeave(); // the question
+                else if (cmd == "results") { // waits for them
+                    advance = playing && session.view(1).phase == Phase::MatchEnd;
+                    if (!advance && ((hangGuard += dt) > 300 || session.state == Session::State::Offline)) throw std::runtime_error("script: no results: " + session.error);
+                }
+                else if (cmd == "dummies") { // dummies N stand|walk|barrier|SPELL|ENEMY COOLDOWNS [reset]: like the panel in the pause menu
                     l >> training.options.dummies >> a >> training.options.cooldowns;
                     static constexpr const char* spells[] = {"beam", "rock", "spray", "lightning", "mixed"};
                     training.options.mode = a == "walk" ? DummyMode::Walk : a == "barrier" ? DummyMode::Barrier : DummyMode::Stand;
                     for (int i = 0; i < 5; ++i)
                         if (a == spells[i]) training.options.mode = DummyMode::Cast, training.options.spell = DummySpell(i);
+                    static constexpr const char* foes[] = {"-", "thrower", "frostbinder", "bulwark", "sapper", "lich"};
+                    training.options.foe = Foe::None;
+                    for (int i = 1; i < kFoeCount; ++i)
+                        if (a == foes[i]) training.options.foe = Foe(i);
                     a.clear();
                     l >> a;
                     training.apply(a == "reset");
@@ -349,8 +386,14 @@ int runApp(const AppOptions& opt) {
                     l >> a;
                     if (a == "repeat") ui.tutorial.repeat();
                     else if (a == "skip") ui.tutorial.skip();
+                    else if (a == "first") ui.tutorial.leave(training), ui.startFirstMatch();
                     else if (a == "leave") ui.tutorial.leave(training), training.stop();
-                    else ui.tutorial.start(training, settings.name);
+                    else { int n = 1; l >> n; ui.tutorial.start(training, settings.name, l ? n - 1 : 0); } // start [LESSON]
+                }
+                else if (cmd == "behind") { // behind MAP: the map behind the menu
+                    l >> a;
+                    menuArena = std::make_shared<Arena>(parseArena(a, readTextFile(opt.base / "data/maps" / (a + ".json"))));
+                    scene.setArena(menuArena);
                 }
                 else if (cmd == "offer") ui.offerTutorial = true;
                 else if (cmd == "players") { // waits until this many players are on the server
@@ -359,10 +402,10 @@ int runApp(const AppOptions& opt) {
                     advance = session.roster.players.size() >= n;
                     if (!advance && ((hangGuard += dt) > 40 || session.state == Session::State::Offline)) throw std::runtime_error("script: not enough players: " + session.error);
                 }
-                else if (cmd == "vote") { // MODE: tdm, lws or capture. "rematch" at the end: the card of that name
+                else if (cmd == "vote") { // MODE: tdm, lws, capture or night. "rematch" at the end: the card of that name
                     std::string m, r;
                     l >> a >> m >> r;
-                    session.vote(a == "-" ? "" : a, m == "tdm" ? u8(Mode::TeamDeathmatch) : m == "lws" ? u8(Mode::LastWizardStanding) : m == "capture" ? u8(Mode::Capture) : kNoVote, r == "rematch");
+                    session.vote(a == "-" ? "" : a, modeFromKey(m), r == "rematch");
                 }
                 else if (cmd == "lobby") { // like the buttons there, without waiting for anything
                     l >> a;
@@ -406,7 +449,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : Screen::Main); }
+                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
                 else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
                     settings.magicks = 0;
                     while (l >> a) {
@@ -446,7 +489,7 @@ int runApp(const AppOptions& opt) {
                     gallery->running = true;
                     gallery->restart();
                 }
-                else if (cmd == "arena") { l >> a; openGallery(a); }
+                else if (cmd == "arena") { l >> a; openGallery(a); if (!gallery) throw std::runtime_error("script: there is no picture of the map " + a); }
                 else if (cmd == "fight") { u32 seed; l >> a >> seed; openGallery(a, seed); } // eight bots, always the same fight for the same seed
                 else if (cmd == "window") { int x, y; l >> x >> y; if (window) SDL_SetWindowSize(window, x, y); }
                 else if (cmd == "fullscreen") { l >> settings.fullscreen; ui.graphicsChanged = true; }
@@ -465,6 +508,7 @@ int runApp(const AppOptions& opt) {
                 }
                 else if (cmd == "circle") l >> gallery->circle;
                 else if (cmd == "look") l >> gallery->look;
+                else if (cmd == "wear") { WizardLook w; l >> w.hat >> w.emblem >> w.robe >> w.staff; gallery->wear = unpackLook(packLook(w), 0); }
                 else if (cmd == "victory") l >> gallery->victory;
                 else if (cmd == "perf") {
                     l >> a;
@@ -529,6 +573,8 @@ int runApp(const AppOptions& opt) {
         scene.fx.amount = settings.gfx.particles;
         scene.fx.flashScale = settings.flash;
         ui.begin(window, {float(w), float(h)}, dt);
+        const bool leaving = !inMatch && (training.practising() || training.playing() || (session.startsIn().value_or(1) < 0.25 && session.player(session.slot) && session.player(session.slot)->ready)); // the match is about to appear
+        curtain = gallery ? 0.f : glm::clamp(curtain + (leaving ? dt / 0.2f : -dt / 0.3f), 0.f, 1.f);
         Conductor::Choice music;
         if (gallery) {
             session.takeEvents();
@@ -568,18 +614,21 @@ int runApp(const AppOptions& opt) {
             ui.tutorial.update(training, session, view, playing && !ui.paused ? dt : 0);
             ui.spectator.update(view, session.slot, session.matchInfo.mode, input.down(Action::Cast), input.down(Action::Move), playing ? dt : 0);
             scene.build(view, {session.slot, session.matchInfo.mode, &session.everyone, ui.spectator.on() ? std::optional(ui.spectator.place()) : std::nullopt}, dt * pace, settings.cameraShake);
-            if (!scene.ready()) ui.mapLoading(true);
+            if (!scene.ready()) ui.mapLoading(true), curtain = 1;
+            else ui.curtain(curtain);
             if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
             ui.hud(view, input, dt);
             music = conductor.match(view, Conductor::stage(session));
-            if (ui.tutorial.on()) music = ui.tutorial.finished() ? Conductor::Choice{Tune::Won, 0} : Conductor::Choice{Tune::Match, Tutorial::Step(ui.tutorial.step()) == Tutorial::Step::Fight ? 2 : 0};
+            if (ui.tutorial.on()) music = ui.tutorial.finished() ? Conductor::Choice{Tune::Won, 0} : Tutorial::Step(ui.tutorial.step()) == Tutorial::Step::Fight ? Conductor::Choice{Tune::Night, 1} : Conductor::Choice{Tune::Match, 0};
             if (!playing) ui.lostConnection();
             else if (ui.paused) ui.pauseMenu();
+            ui.tutorial.travel(training);
         } else {
-            scene.buildMenu(dt);
+            scene.buildMenu(dt, ui.stage(), ui.stageMiddle);
             music = conductor.menu();
-            if (!scene.ready()) ui.mapLoading(false);
-            else if (firstStart) {
+            if (!scene.ready()) ui.mapLoading(false), curtain = 1;
+            else ui.curtain(curtain);
+            if (scene.ready() && firstStart) {
                 if (settings.preset() == Settings::High)
                     if (auto a = advice.frame(renderer.times().gpuTotal); a && *a != PresetAdvice::High) ui.advice = Settings::Preset(*a);
                 if (!offered && (offerWait += dt) > 0 && (advice.done() || offerWait > 4 || settings.preset() != Settings::High)) offered = ui.offerTutorial = true; // after the advice, so that the menu does not jump twice

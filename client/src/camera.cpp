@@ -4,22 +4,13 @@
 
 namespace wz {
 
-static const float kTan = std::tan(21 * kPi / 180); // half the height of the common frame
+static const float kTan = std::tan(kFrameAngle); // half the height of the common frame
 
 float cameraFov(float aspect) { return 2 * std::atan(kTan * std::max(1.f, kFrameAspect / aspect)); }
 
 glm::vec4 commonFrame(glm::vec2 s) {
     float w = std::min(s.x, s.y * kFrameAspect), h = std::min(s.y, s.x / kFrameAspect);
     return {(s.x - w) / 2, (s.y - h) / 2, w, h};
-}
-
-glm::vec3 groundInView(float d) {
-    float up = std::sin(kCameraPitch), back = std::cos(kCameraPitch);
-    auto z = [&](float edge) { // where the view through the upper (1) or lower (-1) edge meets the ground
-        float y = -up + back * edge * kTan, k = -d * up / y;
-        return d * back + (-back - up * edge * kTan) * k;
-    };
-    return {d * kTan * kFrameAspect, -z(1), z(-1)};
 }
 
 float farthestGround(float d, float aspect) {

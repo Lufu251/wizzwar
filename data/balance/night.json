@@ -1,0 +1,40 @@
+{
+  // The Long Night: one to eight wizards against the dead. Two numbers in brackets for a count: [for one wizard, more for each further one].
+  "pause": 12,        // seconds to breathe between two waves. Everyone is healed, and the fallen return
+  "rise": 1.8,        // seconds that a grave glows before somebody climbs out
+  "between": [3.5, 0.7], // seconds between two graves: for one wizard, for eight
+  "atOnce": [2, 1.4],   // how many are up at the same time. Never more than eight, the others wait in their graves
+
+  // "health": like a wizard's 100       "speed", "turn", "size": shares of what a wizard has
+  // "warning": seconds that the elements are to be seen before the spell comes       "pause": seconds between two spells, [least, most]
+  // "lead": how well they aim at where somebody is going to be, 0..1
+  // Their spells do exactly what the same spells of a wizard do.
+  "enemies": {
+    "thrower":     { "health": 65,  "speed": 0.62, "turn": 0.6,  "size": 1.0,  "warning": 0.8, "pause": [1.0, 1.9], "lead": 0.7 },
+    "frostbinder": { "health": 70,  "speed": 0.80, "turn": 0.8,  "size": 1.0,  "warning": 0.9, "pause": [0.6, 1.4], "lead": 0.3 },
+    "bulwark":     { "health": 140, "speed": 0.60, "turn": 0.05, "size": 1.25, "warning": 1.0, "pause": [1.2, 2.0], "lead": 0.0 },
+    "sapper":      { "health": 45,  "speed": 0.95, "turn": 1.0,  "size": 0.85, "warning": 0.8, "pause": [2.0, 3.2], "lead": 0.5 },
+    "lich":        { "health": 720, "speed": 0.70, "turn": 0.8,  "size": 1.4,  "warning": 1.1, "pause": [0.7, 1.5], "lead": 0.5 }
+  },
+  "lich": {
+    "healthMore": 0.85,  // for each further wizard, as a share of the health above. The only enemy that grows
+    "raise": [1, 0.6],   // how many it calls at once
+    "raiseTime": 3.0,    // seconds that it stands still for that
+    "raisePause": 11,    // seconds until it does it again
+    "raiseBreak": 0.12   // taking this share of its health meanwhile stops it
+  },
+
+  // "phases": 1 = teleports, lightning and raising; 2 = Blizzard below two thirds of its health; 3 = Vortex below one third
+  "waves": [
+    { "thrower": [3, 2.5] },
+    { "thrower": [4, 2.5], "sapper": [1, 1.2] },
+    { "thrower": [3, 1.5], "frostbinder": [3, 2.5] },
+    { "thrower": [4, 2], "bulwark": [1, 1], "sapper": [2, 1.5] },
+    { "lich": [1, 0], "phases": 1 },
+    { "frostbinder": [5, 3], "sapper": [3, 2] },
+    { "bulwark": [3, 2], "thrower": [5, 3] },
+    { "bulwark": [2, 2], "frostbinder": [4, 2.5], "sapper": [3, 1.5] },
+    { "thrower": [5, 3], "frostbinder": [3, 2], "bulwark": [2, 1.5], "sapper": [2, 1.5] },
+    { "lich": [1, 0], "thrower": [1, 1], "phases": 3 }
+  ]
+}

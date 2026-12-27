@@ -2,8 +2,9 @@
 #include "gfx/renderer.hpp"
 #include "keys.hpp"
 #include "recent.hpp"
-#include "types.hpp"
+#include "protocol.hpp"
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace wz {
@@ -18,6 +19,10 @@ struct Settings {
     std::string name = "Wizard", address = "127.0.0.1";
     int port = 27500;
     std::vector<RecentServer> servers; // where the player has been
+    PlaySetup play;                    // the last match against bots
+    PlaySetup night{1, BotLevel::Normal, u8(Mode::LongNight), ""}; // the last night without other people
+    std::string lastMap = "pumpkin_hollow"; // of the last match, behind the menu
+    HostSetup host;                    // the last game that friends could join. The password is not stored
     GraphicsOptions gfx;
     bool fullscreen = false;
     int fpsLimit = 0; // 0 = none
@@ -27,8 +32,11 @@ struct Settings {
     bool showKeys = true;    // the elements with their keys, at the lower left
     bool showPings = true, showEmotes = true; // of the others
     enum Learned { Clearing = 1, Magicks = 2 };
+    int lessons = 0;         // of the tutorial: one bit for each that was done, the last one for the first match
     int learned = 0;         // what the player has done before: the hints for it are gone
     Bindings keys = defaultBindings();
+    std::optional<WizardLook> look;      // nothing: every game gives out another one
+    u16 lookCode() const { return look ? packLook(*look) : u16(0); }
     MagickSet magicks = kDefaultMagicks; // taken into a fight, as far as the server has room for them
     bool simulateLag = false;
     int simLatency = 100, simJitter = 5;

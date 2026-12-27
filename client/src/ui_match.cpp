@@ -18,7 +18,13 @@ const char* signalText(Signal s) {
 
 static bool sameTeam(const Session& s, u8 a, u8 b) {
     const RosterEntry *p = s.known(a), *q = s.known(b);
-    return p && q && isTeamMode(s.matchInfo.mode) && p->team == q->team;
+    return p && q && hasFriends(s.matchInfo.mode) && (isNight(s.matchInfo.mode) || p->team == q->team);
+}
+
+std::string Ui::nameOf(u8 id) const {
+    if (const RosterEntry* p = m_session.known(id)) return p->name;
+    const Foe f = id < m_foes.size() ? m_foes[id] : Foe::None;
+    return f == Foe::None ? "Training dummy" : f == Foe::Lich ? "The Lich" : foeName(f);
 }
 
 // ---------------------------------------------------------------- what happens
@@ -38,7 +44,8 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
         return;
     }
     if (e.type != EventType::Death) return;
-    auto name = [&](u8 id) { const RosterEntry* p = s.known(id); return p ? p->name : std::string("Training dummy"); };
+    auto name = [&](u8 id) { return nameOf(id); };
+    const bool foe = isNight(s.matchInfo.mode) && e.actor >= kMaxPlayers, lich = foe && e.actor < m_foes.size() && m_foes[e.actor] == Foe::Lich;
     if (e.actor == me) {
         m_death = deathStory(e, me, name, m_frozen, m_wet);
         m_deathSpell = unpackCause(e.value, e.elems);
@@ -69,7 +76,7 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
                 if (m_series > 1) n.more = name(e.actor);
                 n.colour = gold;
             }
-            m_personal.tell(n);
+            if (!foe || lich || m_series > 1) m_personal.tell(n); // there are many of them
             if (friendly) m_audio.play(Sound::Deny, 0.6f, 0.8f);
             else {
                 m_audio.play(Sound::Kill, 0.9f, 1 + 0.09f * float(std::min(m_series, 6) - 1));
@@ -77,6 +84,7 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
             }
         }
     }
+    if (foe && !lich) return; // and here only what happens to wizards
     KillEntry k;
     k.victim = name(e.actor);
     k.victimColor = nameColor(e.actor);
@@ -101,6 +109,13 @@ void Ui::connectionNews() {
     auto tell = [&](const std::string& news) { tellKill({.news = news}); };
     for (const RosterEntry& p : m_session.roster.players)
         if (p.lostFor && p.playing && m_lost.emplace(p.slot, p.name).second) tell(p.name + " lost the connection");
+    // Who plays on for whom
+    for (const RosterEntry& p : m_session.roster.players) {
+        if (!p.playing) continue;
+        const auto [it, fresh] = m_seats.try_emplace(p.slot, p.name, p.bot);
+        const auto before = std::exchange(it->second, {p.name, p.bot});
+        if (!fresh && before.first != p.name && before.second != p.bot && !m_lost.contains(p.slot)) tell(p.name + (p.bot == BotLevel::None ? " takes over from " : " plays on for ") + before.first);
+    }
     std::erase_if(m_lost, [&](const auto& l) {
         const RosterEntry* p = m_session.player(l.first);
         const bool same = p && p->name == l.second;
@@ -110,10 +125,57 @@ void Ui::connectionNews() {
     });
 }
 
+// Every kind of enemy comes for the first time in some wave. Before that, one sentence says what it does and what helps
+std::pair<std::string, std::string> Ui::newInWave(int wave) const {
+    if (!m_session.gd) return {};
+    const auto& waves = m_session.gd->night.waves;
+    if (wave < 1 || wave > int(waves.size())) return {};
+    for (int f = int(Foe::Lich); f > 0; --f) {
+        auto in = [&](int w) { return waves[size_t(w - 1)].foes[size_t(f)].one > 0; };
+        if (!in(wave)) continue;
+        bool before = false;
+        for (int w = 1; w < wave; ++w) before |= in(w);
+        if (before) continue;
+        switch (Foe(f)) {
+        case Foe::Thrower: return {"Throwers", "They throw rocks from afar: step aside when you see the elements above them"};
+        case Foe::Frostbinder: return {"Frostbinders", "First water, then cold, and you are frozen. Fire keeps you dry and warm"};
+        case Foe::Bulwark: return {"Bulwarks", "Their shield throws beams back. Use rocks or lightning, or get behind them"};
+        case Foe::Sapper: return {"Sappers", "They lay mines and run. Walk around them, or set them off with a spell cast around you"};
+        case Foe::Lich: return {"The Lich", "When it calls the dead, it stands still. Hit it then, and the spell breaks"};
+        default: break;
+        }
+    }
+    if (wave == int(waves.size())) return {"The last wave", "The Lich is back, and stronger. Everybody together"};
+    return {};
+}
+
+void Ui::nightNews(const WorldView& v) {
+    const ActorState* lich = nullptr;
+    int alive = 0;
+    for (const ActorState& a : v.actors) {
+        if (a.foe == Foe::Lich && (a.status & StAlive)) lich = &a;
+        alive += a.id < kMaxPlayers && (a.status & StAlive);
+    }
+    if (alive == 1 && m_lastAlive > 1) {
+        const bool me = std::any_of(v.actors.begin(), v.actors.end(), [&](const ActorState& a) { return a.id == m_session.slot && (a.status & StAlive); });
+        m_banner.tell({.text = me ? "You are the last one standing: stay alive!" : "Only one wizard is left", .colour = warn, .stays = 3, .weight = 3});
+    }
+    m_lastAlive = alive;
+    if (v.foesLeft == 1 && m_lastLeft > 1 && !lich) m_banner.tell({.text = "One enemy left", .colour = bright, .stays = 2, .key = "left"});
+    m_lastLeft = v.foesLeft;
+    const int state = lich ? lich->state : 0, fresh = state & ~m_lastState;
+    if (fresh & FoePhase3) m_banner.tell({.text = "The Lich opens a vortex: keep your distance", .colour = strange, .stays = 3, .weight = 4, .key = "lich"});
+    else if (fresh & FoePhase2) m_banner.tell({.text = "The Lich calls a blizzard: leave the circle", .colour = strange, .stays = 3, .weight = 4, .key = "lich"});
+    else if (fresh & FoeRaising) m_banner.tell({.text = "The Lich calls the dead: hit it now!", .colour = good, .stays = 2.5f, .weight = 3, .key = "lich"});
+    else if (fresh & FoeBroken) m_banner.tell({.text = "The spell is broken!", .colour = gold, .stays = 2, .weight = 3, .key = "lich"});
+    m_lastState = state;
+}
+
 // How the match goes, compared with the frame before
 void Ui::matchNews(const WorldView& v) {
     const Mode mode = m_session.matchInfo.mode;
     if (v.phase != Phase::Playing || mode == Mode::Sandbox) return void(m_lastTimer = 0);
+    if (isNight(mode)) return nightNews(v);
     const auto passed = [&](float at) { return m_lastTimer > at && v.timer <= at; };
     if (isTeamMode(mode)) {
         const RosterEntry* p = m_session.player(m_session.slot);
@@ -165,10 +227,17 @@ void Ui::banner(ImDrawList* d, const WorldView& v, float dt) {
     if (v.phase == Phase::Countdown) {
         big = std::to_string(std::max(1, int(std::ceil(v.timer))));
         const int rounds = m_session.matchInfo.roundsToWin, kills = m_session.matchInfo.killsToWin, score = m_session.matchInfo.scoreToWin;
-        small = mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back"
+        small = isNight(mode) ? "Survive ten waves. Whoever falls returns after the wave. Spells hurt friends too"
+              : mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back"
               : mode == Mode::LastWizardStanding ? std::format("Be the last one standing. {} {} to win the match", rounds, rounds == 1 ? "round" : "rounds")
               : mode == Mode::Capture ? std::format("Stand in the circles to hold them. First to {}. Spells hurt friends too", score)
                                       : std::format("First to {} kills. Spells hurt friends too", kills);
+    } else if (v.phase == Phase::RoundEnd && isNight(mode)) { // first the good news, then what comes next
+        const float since = (m_session.gd ? m_session.gd->night.pause : 12) - v.timer;
+        const auto [enemy, help] = newInWave(v.round + 1);
+        if (since < 3.5f || enemy.empty()) {
+            if (since < 4.5f) big = std::format("Wave {} survived!", v.round), small = "Everybody is back, with full health", col = gold;
+        } else big = "Next: " + enemy, small = help, col = bright;
     } else if (v.phase == Phase::RoundEnd) {
         const RosterEntry* p = v.winner == kNoActor ? nullptr : m_session.known(v.winner);
         big = v.winner == kNoActor ? "Nobody survived" : v.winner == m_session.slot ? "You win the round!" : (p ? p->name : std::string("Somebody")) + " wins the round";
@@ -178,7 +247,7 @@ void Ui::banner(ImDrawList* d, const WorldView& v, float dt) {
     } else if (me && !(me->status & StAlive) && !m_lived) { // joined or came back while the match is running
         big = "Get ready";
         col = gold;
-        small = mode == Mode::LastWizardStanding ? "You join in the next round" : std::format("You join in {:.0f}", std::ceil(v.respawnIn));
+        small = isNight(mode) ? "You join when this wave is over" : mode == Mode::LastWizardStanding ? "You join in the next round" : std::format("You join in {:.0f}", std::ceil(v.respawnIn));
     }
     if (finale > 0) return; // first the last blow, then the result
     const Box& b = m_hud.banner;
@@ -282,7 +351,7 @@ void Ui::killFeed(ImDrawList* d, float dt) {
 // Who, with what, the last hits, what to do about it, and when it goes on. Below the fight, which one wants to watch now
 void Ui::deathCard(ImDrawList* d, const WorldView& v, const ActorState&) {
     const Box& b = m_hud.death;
-    const bool back = v.respawnIn > 0 || m_session.matchInfo.mode != Mode::LastWizardStanding;
+    const bool back = v.respawnIn > 0 || (m_session.matchInfo.mode != Mode::LastWizardStanding && !isNight(m_session.matchInfo.mode));
     const float pad = px(18), r = px(40), left = b.x0 + pad + 2 * r + px(20), right = b.x1 - pad, room = right - left, size = px(small);
     const float in = std::min(1.f, m_deadFor / 0.15f);
     // The spell at the upper right
@@ -341,7 +410,7 @@ void Ui::deathCard(ImDrawList* d, const WorldView& v, const ActorState&) {
     } else {
         d->AddCircle(im(c), r - px(6), faded(line, 0.7f * in), 40, px(4));
         icon(d, Element::Arcane, c, px(20), 0.9f * in);
-        text(d, m_body, size, {c.x, c.y + r - px(1)}, faded(soft, in), "Out", 0.5f, false);
+        text(d, m_body, size, {c.x, c.y + r - px(1)}, faded(soft, in), isNight(m_session.matchInfo.mode) ? "Next wave" : "Out", 0.5f, false);
     }
 }
 
@@ -349,7 +418,7 @@ void Ui::deathCard(ImDrawList* d, const WorldView& v, const ActorState&) {
 
 void Ui::sendSignal(Signal s) {
     const Mode mode = m_session.matchInfo.mode;
-    if (isPing(s) && !isTeamMode(mode) && mode != Mode::Sandbox) return deny("Pings are for teams");
+    if (isPing(s) && !hasFriends(mode) && mode != Mode::Sandbox) return deny("Pings are for teams");
     if (m_signalTokens < 1) return deny("Not so fast"); // the server would ignore it
     m_signalTokens -= 1;
     m_session.signal(s, m_pingAt);
@@ -457,7 +526,7 @@ void Ui::playerTable(const WorldView& v, bool details) {
     columns.push_back({"Deaths", 92});
     if (details) {
         columns.push_back({"Damage", 104});
-        if (teams) columns.push_back({"Healed", 100});
+        if (hasFriends(mode)) columns.push_back({"Healed", 100});
         if (mode == Mode::Capture) columns.push_back({"On points", 120});
     }
     columns.push_back({"Ping", details ? 104.f : 130.f});
@@ -498,7 +567,7 @@ void Ui::playerTable(const WorldView& v, bool details) {
             const std::string says = e != m_emotes.end() ? signalText(e->second.kind) : "";
             const float room = ImGui::GetContentRegionAvail().x - (says.empty() ? 0 : wide(m_title, px(body), says) + px(24));
             ImGui::PushStyleColor(ImGuiCol_Text, nameColor(p.slot));
-            ImGui::TextUnformatted(fit(m_body, px(body), p.name + (me ? "  (you)" : ""), room).c_str());
+            ImGui::TextUnformatted(fit(m_body, px(body), shownName(p) + (me ? "  (you)" : ""), room).c_str());
             ImGui::PopStyleColor();
             if (!says.empty()) {
                 ImGui::SameLine(0, px(12));
@@ -513,10 +582,11 @@ void Ui::playerTable(const WorldView& v, bool details) {
             if (details) {
                 const MatchLine* l = lineOf(p.slot);
                 number(l ? std::to_string(l->damage) : "-", bright);
-                if (teams) number(l ? std::to_string(l->healed) : "-", bright);
+                if (hasFriends(mode)) number(l ? std::to_string(l->healed) : "-", bright);
                 if (mode == Mode::Capture) number(l ? std::format("{} s", l->onPoint) : "-", bright);
             }
-            if (p.lostFor) number(std::format("lost, {} s", p.lostFor), warn);
+            if (p.bot != BotLevel::None) number(botLevelName(p.bot), quiet);
+            else if (p.lostFor) number(std::format("lost, {} s", p.lostFor), warn);
             else number(std::format("{} ms", p.ping), p.ping < 70 ? good : p.ping < 140 ? warn : bad);
         }
         ImGui::EndTable();
@@ -529,13 +599,52 @@ void Ui::scoreboard(const WorldView& v) {
         title(m_session.roster.mapTitle.c_str(), number);
         const MatchStartMsg& m = m_session.matchInfo;
         const std::string goal = m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
-                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : "Practice: nothing counts";
+                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? "The Long Night: survive ten waves. Whoever falls returns after the wave" : "Practice: nothing counts";
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(goal.c_str()).x) / 2);
         note(goal);
         ImGui::Spacing();
         playerTable(v, false);
     }
     endPanel();
+}
+
+// Always a next step. Together with others it begins once everybody has chosen, or when the time is up
+void Ui::summaryButtons() {
+    m_menu = true;
+    const bool night = isNight(m_session.matchInfo.mode);
+    const float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
+    if (m_training.playing()) {
+        if (button("Main menu", {third, 58})) return leaveMatch();
+        ImGui::SameLine();
+        if (m_firstMatch) {
+            if (button("Host a game for friends", {third, 58})) {
+                leaveMatch();
+                return trail.open(Screen::Host);
+            }
+        } else if (button(night ? "Change the group" : "Change the match", {third, 58})) {
+            paused = m_fromResults = true;
+            trail.open(night ? Screen::Night : Screen::Play);
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_nextStep != 0);
+        if (button(night ? "Try again" : m_firstMatch || m_settings.play.map.empty() ? "Next match" : "Play again", {third, 58}, true)) m_nextStep = 1, m_session.setReady(true);
+        ImGui::EndDisabled();
+        return;
+    }
+    int here = 0, ready = 0;
+    for (const RosterEntry& p : m_session.roster.players)
+        if (p.playing && p.bot == BotLevel::None && !p.lostFor) ++here, ready += p.ready;
+    if (button(m_training.hosting() ? "End the game" : "Leave", {third, 58})) {
+        if (!m_training.hosting() || here < 2) return leaveMatch();
+        paused = m_askLeave = m_fromResults = true; // that would be the end for the others too
+    }
+    ImGui::SameLine();
+    if (button(m_nextStep == 2 ? "Waiting for the others" : night ? "Back to the lobby" : "To the lobby", {third, 58})) m_nextStep = 2, m_session.toLobby();
+    ImGui::SameLine();
+    if (button((m_nextStep == 1 ? std::format("Ready ({} of {})###next", ready, here) : std::string(night && m_session.roster.mode == Mode::LongNight ? "Try again###next" : "Ready for the next match###next")).c_str(), {third, 58}, m_nextStep != 1)) {
+        m_nextStep = m_nextStep == 1 ? 0 : 1;
+        m_session.setReady(m_nextStep == 1);
+    }
 }
 
 void Ui::summary(const WorldView& v) {
@@ -549,7 +658,13 @@ void Ui::summary(const WorldView& v) {
     std::string who = "Draw";
     Colour col = bright;
     bool won = false;
-    if (v.winner != kNoActor && teams) {
+    const bool night = isNight(mode);
+    const int waves = m_session.gd ? int(m_session.gd->night.waves.size()) : 10;
+    if (night) {
+        won = v.winner == 0;
+        who = won ? "You survived the night!" : v.winner == kNoActor ? "The night is over" : "The dead have won";
+        col = won ? gold : bright;
+    } else if (v.winner != kNoActor && teams) {
         who = std::string(look::team(v.winner).name) + " team wins!";
         col = look::team(v.winner).text;
         won = me && me->team == v.winner;
@@ -565,7 +680,8 @@ void Ui::summary(const WorldView& v) {
     if (teams && v.winner != kNoActor)
         for (float side : {-1.f, 1.f}) teamSign(d, v.winner, {middle + side * (wide(m_title, size, who) / 2 + px(38)), o.y + size / 2}, px(20), col);
     ImGui::Dummy({1, px(56)});
-    const std::string result = teams ? std::format("{}  {} : {}", v.winner == kNoActor ? "Nobody" : won ? "Victory" : "Defeat", v.teamScore[0], v.teamScore[1]) : won ? "Victory" : v.winner == kNoActor ? "Nobody" : "Defeat";
+    std::string result = teams ? std::format("{}  {} : {}", v.winner == kNoActor ? "Nobody" : won ? "Victory" : "Defeat", v.teamScore[0], v.teamScore[1]) : won ? "Victory" : v.winner == kNoActor ? "Nobody" : "Defeat";
+    if (night) result = won ? std::format("All {} waves in {}", waves, clock(float(m_session.fought))) : std::format("You reached wave {} of {} in {}", v.round, waves, clock(float(m_session.fought)));
     o = ImGui::GetCursorScreenPos();
     text(d, m_title, px(look::heading), {middle, o.y - px(4)}, v.winner == kNoActor ? soft : won ? gold : soft, v.winner == kNoActor && teams ? std::format("{} : {}", v.teamScore[0], v.teamScore[1]) : result, 0.5f, false);
     ImGui::Dummy({1, px(34)});
@@ -577,10 +693,10 @@ void Ui::summary(const WorldView& v) {
     if (me && mine) {
         struct Tile { const char* name; std::string value; };
         std::vector<Tile> tiles = {{"Kills", std::to_string(me->kills)}, {"Deaths", std::to_string(me->deaths)}, {"Damage", std::to_string(mine->damage)}};
-        if (teams) tiles.push_back({"Healed", std::to_string(mine->healed)});
+        if (hasFriends(mode)) tiles.push_back({"Healed", std::to_string(mine->healed)});
         if (mode == Mode::Capture) tiles.push_back({"On points", std::format("{} s", mine->onPoint)});
         else tiles.push_back({"Longest life", std::format("{} s", mine->longestLife)});
-        if (!teams) tiles.push_back({"Froze", std::to_string(mine->freezes)});
+        if (!hasFriends(mode)) tiles.push_back({"Froze", std::to_string(mine->freezes)});
         const float full = ImGui::GetContentRegionAvail().x, between = px(gap), best = mine->best ? px(290) : 0, h = px(92), w = (full - best - (best > 0 ? between : 0) - between * float(tiles.size() - 1)) / float(tiles.size());
         o = ImGui::GetCursorScreenPos();
         float x = o.x;
@@ -623,7 +739,14 @@ void Ui::summary(const WorldView& v) {
     }
     playerTable(v, true);
     ImGui::Spacing();
-    std::string foot = v.timer > 0 ? std::format("Back to the lobby in {:.0f}", std::ceil(v.timer)) : "";
+    if (m_firstMatch && m_training.playing()) {
+        if (!(m_settings.lessons >> kFirstMatch & 1)) m_settings.lessons |= 1 << kFirstMatch, settingsChanged = true;
+        const char* t = "Your first match is done. Play on, or invite your friends.";
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(t).x) / 2);
+        note(t, gold);
+    }
+    summaryButtons();
+    std::string foot = v.timer > 0 && !m_training.playing() ? std::format("Back to the lobby in {:.0f}", std::ceil(v.timer)) : "";
     if (m_settings.keys[size_t(Action::Emote)].code) foot += (foot.empty() ? "" : "     ") + std::format("Hold {}: emotes", keyName(Action::Emote));
     if (!foot.empty()) {
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(foot.c_str()).x) / 2);

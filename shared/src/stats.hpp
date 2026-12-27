@@ -53,6 +53,7 @@ struct SpellStats {
 
 struct PlayerRecord { // one stay on a place. Somebody who comes back after a lost connection continues theirs
     u8 slot = 0, team = 0;
+    BotLevel bot = BotLevel::None;
     float seconds = 0;     // on the field or waiting to return to it
     float life = 0, longestLife = 0;
     int casts = 0, hits = 0, friendHits = 0;
@@ -80,7 +81,7 @@ public:
     MatchEnd end = MatchEnd::None;
 
     PlayerRecord* player(u8 slot) { return slot < kMaxPlayers && m_record[slot] >= 0 ? &players[size_t(m_record[slot])] : nullptr; }
-    void join(u8 slot, u8 team);
+    void join(u8 slot, u8 team, BotLevel bot = BotLevel::None);
     void leave(u8 slot) { if (slot < kMaxPlayers) m_record[slot] = -1; }
 
     // Called by the simulation. by: who gets the credit, for a reflected beam not the one who cast it

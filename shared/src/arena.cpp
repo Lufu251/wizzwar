@@ -121,8 +121,8 @@ Arena parseArena(const std::string& id, const std::string& text) {
         a.checksum = mapChecksum(text);
         a.title = child(j, "title").get<std::string>().substr(0, 48);
         std::string mode = child(j, "mode").get<std::string>();
-        if (mode != "tdm" && mode != "lws" && mode != "capture") throw std::runtime_error("\"mode\" must be \"tdm\", \"lws\" or \"capture\"");
-        a.defaultMode = mode == "lws" ? Mode::LastWizardStanding : mode == "capture" ? Mode::Capture : Mode::TeamDeathmatch;
+        if (mode != "tdm" && mode != "lws" && mode != "capture" && mode != "night") throw std::runtime_error("\"mode\" must be \"tdm\", \"lws\", \"capture\" or \"night\"");
+        a.defaultMode = mode == "night" ? Mode::LongNight : mode == "lws" ? Mode::LastWizardStanding : mode == "capture" ? Mode::Capture : Mode::TeamDeathmatch;
 
         const json& b = child(j, "bounds");
         if (b.contains("circle")) {
@@ -295,6 +295,14 @@ Arena parseArena(const std::string& id, const std::string& text) {
                 if (a.blocked(s.pos, 0.6f))
                     throw std::runtime_error(std::string(what) + " spawn at " + std::to_string(s.pos.x) + ", " + std::to_string(s.pos.y) + " is inside an obstacle");
         };
+        if (a.defaultMode == Mode::LongNight) {
+            spawns("graves", 1, 0, [&](int, Spawn s) { a.graves.push_back(s.pos); });
+            a.altar = readVec2(child(j, "altar"));
+            if (a.graves.size() < kMaxDummies || a.graves.size() > 40) throw std::runtime_error("needs 8 to 40 \"graves\"");
+            for (vec2 g : a.graves)
+                if (a.blocked(g, 0.7f)) throw std::runtime_error("the grave at " + std::to_string(g.x) + ", " + std::to_string(g.y) + " has no room for anybody to climb out");
+            if (a.blocked(a.altar, 1.2f)) throw std::runtime_error("\"altar\" needs 1.2 units of free ground around it");
+        }
         check(a.teamSpawns[0], "team");
         check(a.teamSpawns[1], "team");
         check(a.ffaSpawns, "ffa");
@@ -305,7 +313,9 @@ Arena parseArena(const std::string& id, const std::string& text) {
         if (points.size() != 1 && points.size() != kMaxPoints) throw std::runtime_error("\"points\" needs 1 or 3 places");
         for (const json& p : points) {
             a.points.push_back(readVec2(p));
-            if (a.blocked(a.points.back(), 1.6f)) throw std::runtime_error("a capture point needs 1.6 units of free ground around it");
+            if (a.blocked(a.points.back(), 1.6f)) // something may stand right in the middle, with room to walk all around it
+                for (int i = 0; i < 24; ++i)
+                    if (a.blocked(a.points.back() + dirFromAngle(2 * kPi * float(i) / 24) * 2.5f, 0.7f)) throw std::runtime_error("a capture point needs 1.6 units of free ground around it, or room to walk around whatever stands on it");
         }
 
         if (a.blocked(a.safeEnd, 1.6f)) throw std::runtime_error("\"safeEnd\" needs 1.6 units of free ground around it, the shrinking circle closes there");

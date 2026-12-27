@@ -1,5 +1,6 @@
 #include "matchlog.hpp"
 #include "log.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace wz {
@@ -17,7 +18,7 @@ static std::string timeText(std::time_t t, const char* format, bool utc) {
     std::strftime(buf, sizeof buf, format, &tm);
     return buf;
 }
-static const char* modeId(Mode m) { return m == Mode::TeamDeathmatch ? "tdm" : m == Mode::LastWizardStanding ? "lws" : m == Mode::Capture ? "capture" : "sandbox"; }
+static const char* modeId(Mode m) { return m == Mode::TeamDeathmatch ? "tdm" : m == Mode::LastWizardStanding ? "lws" : m == Mode::Capture ? "capture" : m == Mode::LongNight ? "night" : "sandbox"; }
 
 json toJson(const MatchReport& r) {
     const MatchStats& s = r.stats;
@@ -31,6 +32,8 @@ json toJson(const MatchReport& r) {
     j["map"] = r.map;
     j["mapVersion"] = std::format("{:016x}", r.mapSum);
     j["modifiers"] = json::array(); // there are none yet
+    const auto bots = std::count_if(s.players.begin(), s.players.end(), [](const PlayerRecord& p) { return p.bot != BotLevel::None; });
+    j["bots"] = bots; // wizzwar_stats leaves such matches out unless it is told otherwise
     j["seconds"] = rounded(s.seconds);
     j["end"] = r.shutdown ? "shutdown" : s.end == MatchEnd::Score ? "score" : s.end == MatchEnd::Time ? "time" : "players left";
     j["early"] = early;
@@ -42,11 +45,14 @@ json toJson(const MatchReport& r) {
         json o = {{"number", i + 1}, {"seconds", rounded(p.seconds)}, {"casts", p.casts}, {"hits", p.hits}, {"friendHits", p.friendHits}, {"damage", rounded(p.damage)}, {"friendDamage", rounded(p.friendDamage)},
                   {"kills", p.kills}, {"friendKills", p.friendKills}, {"selfKills", p.selfKills}, {"deaths", p.deaths}, {"longestLife", rounded(p.longestLife)}};
         if (teams) o["team"] = teamName(p.team);
+        if (p.bot != BotLevel::None) o["bot"] = p.bot == BotLevel::Easy ? "easy" : p.bot == BotLevel::Normal ? "normal" : "hard";
         players.push_back(o);
     }
     j["players"] = players;
     json& result = j["result"];
-    if (r.winner == kNoActor || r.shutdown || (!teams && !winner)) result["winner"] = nullptr;
+    if (isNight(r.mode)) { // wizards or the dead. "rounds" is the wave they reached
+        result["winner"] = r.winner == kNoActor || r.shutdown ? json(nullptr) : json(r.winner == 0 ? "wizards" : "dead");
+    } else if (r.winner == kNoActor || r.shutdown || (!teams && !winner)) result["winner"] = nullptr;
     else if (teams) result["winner"] = teamName(r.winner);
     else result["winner"] = winner;
     if (teams) result["score"] = {{"blue", r.teamScore[0]}, {"red", r.teamScore[1]}};

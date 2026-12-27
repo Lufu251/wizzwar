@@ -26,6 +26,8 @@ enum class EventType : u8 {
     Respawn,
     PointTaken,  // Capture: value = which point, flags = team it belongs to now
     PointLost,   // the same, flags = team that no longer has it
+    Rising,      // an enemy climbs out of the ground at pos after a seconds: value = Foe
+    FoePhase,    // the Lich gets angrier: value = FoeState
     Hit,         // how a spell struck actor, for effects only: other = attacker, value = damage * 10, pos2 = direction, a = push speed, elems, flags
     Count
 };
@@ -59,6 +61,11 @@ struct GameEvent {
 
 struct Actor {
     bool used = false, dummy = false;
+    Foe foe = Foe::None;   // an enemy with a will of its own. Those are dummies too: they use their places and nobody plays them
+    float size = 1;        // share of a wizard's, for everything that hits
+    float strength = 1;    // enemies: their health as a share of what the balance data say
+    bool raised = false;   // by a Lich: does not come back
+    u8 state = 0;          // FoeState, for the players to see
     u8 team = 0;
     MagickSet magicks = kAllMagicks; // taken along; every life starts with these
     PlayerCore core;
@@ -67,6 +74,7 @@ struct Actor {
     u16 resistMask = 0;
     float resistTime = 0;
     float regen = 0, regenTime = 0; // heal shield: health per second and seconds left
+    float tired = 0;       // health from its own healing, mines and walls lately. The more, the less the next healing does
     float wet = 0, burn = 0, freezeImmune = 0;
     u8 burnSource = kNoActor;
     bool burnReflected = false, lastHitReflected = false; // by a beam that came off a barrier
@@ -83,6 +91,8 @@ struct Actor {
     struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; bool warded = true; } sustained; // same, for the Hit event
     std::array<vec2, 32> history{};
 };
+
+enum FoeState : u8 { FoeRaising = 1, FoeBroken = 2, FoePhase2 = 4, FoePhase3 = 8 }; // raising: calls more of them. broken: that was stopped
 
 struct Projectile {
     u16 id;
@@ -106,6 +116,7 @@ struct Structure {
     u32 castSeq = 0; // together with index: which piece of which cast
     u8 index = 0;
     Cause cause{};
+    bool carried = false; // by a Bulwark: goes where they go
     bool solid() const { return kind == StructureKind::SolidWall; } // for wizards, projectiles, lightning, sprays and bursts
     bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // all that a barrier does
 };
@@ -123,7 +134,10 @@ public:
     void setMagicks(u8 id, MagickSet magicks);
     void removeActor(u8 id);
     bool leave(u8 id); // takes a wizard off the field. True if that was a kill for the last enemy: then the body stays for a moment
+    u8 addFoe(Foe kind, float strength = 1, u8 slot = kNoActor); // one of the places of the dummies. Whoever calls it also gives it inputs
     void spawn(u8 id, const Spawn& at);
+    void crumble(u8 id); // falls apart without anybody's doing
+    float maxHealth(u8 id) const; // the only place that knows
     void clearSpells();
     void refresh(u8 id); // training: full health, no effects, nothing to wait for
     void setCooldowns(bool on);
@@ -172,6 +186,8 @@ private:
     u8 beamCredit(u8 caster, u8 mirrorOwner, u8 victim) const;
     void stepProjectiles();
     void stepStructures();
+    void carryBarriers();
+    float girth(u8 id) const { return gd.wizard.radius * actors[id].size; }
     void stepStorms();
     void stepStorm(Storm& s);
     bool sheltered(u8 id) const; // stands in a Sanctuary of their own side
@@ -183,6 +199,8 @@ private:
     void rememberHit(u8 victim, u8 attacker);
     void forget(u8 id); // everything of this wizard that is still around
     void damageStructure(Structure& s, float amount);
+    void damageStructure(Structure& s, const Payload& p, float scale); // stone withstands stone better than anything else
+    void healTiring(u8 id, float amount); // gets weaker the more often it happens
     void removeDeadStructures();
     void explodeMine(const Structure& s);
     void freeze(u8 id, float duration);
@@ -201,6 +219,7 @@ private:
     bool m_noCooldowns = false;
     bool m_reflected = false; // the damage being dealt comes from a reflected beam
     bool m_burning = false;   // from flames on the victim. Only told to the players
+    bool m_placed = false; // the hit comes from a mine or a wall
     Cause m_cause;            // and from this cast
     u32 m_casts = 0;
 };

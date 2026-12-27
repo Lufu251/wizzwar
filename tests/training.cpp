@@ -591,6 +591,7 @@ struct Pupil : Practice {
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count(), dt = std::min(0.1, now - last);
         last = now;
         tut.update(training, session, v, float(dt));
+        tut.travel(training);
         if (session.state != S::Match) return;
         for (acc += dt; acc >= double(kDt); acc -= double(kDt)) {
             InputCmd in;
@@ -618,30 +619,29 @@ void press(InputCmd& in, std::initializer_list<Element> e) {
 }
 } // namespace
 
-TEST(net_tutorial_can_be_played_from_the_first_to_the_last_step) {
+TEST(net_tutorial_can_be_played_the_basics) {
     using enum Element;
     Pupil p;
-    p.training.options = {7, DummyMode::Walk, false};
     p.tut.start(p.training, "Ada");
     REQUIRE(p.tut.on() && p.training.active() && p.tut.step() == 0);
     int t = 0;
     auto at = [&](const WorldView& v) { const ActorState* d = p.dummy(v); return d ? d->pos : p.session.self.pos + vec2(1, 0); };
-    CHECK(p.untilStep(1, 20, [&](InputCmd& in, const WorldView&) { // walk
+    REQUIRE(p.untilStep(1, 20, [&](InputCmd& in, const WorldView&) { // walk
         if (p.tut.marker()) in.aim = *p.tut.marker(), in.buttons = BtnMove;
     }));
-    CHECK(p.untilStep(2, 20, [&](InputCmd& in, const WorldView& v) { // a rock, then a mix
+    REQUIRE(p.untilStep(2, 20, [&](InputCmd& in, const WorldView& v) { // a rock, then a mix
         in.aim = at(v);
         const int beat = ++t % 120;
         if (beat == 1 && p.tut.task() == 0) press(in, {Earth});
         if (beat == 1 && p.tut.task() == 1) press(in, {Fire, Arcane});
         if (beat > 10 && beat < 50) in.buttons = BtnCast;
     }));
-    CHECK(p.untilStep(3, 20, [&](InputCmd& in, const WorldView&) {
+    REQUIRE(p.untilStep(3, 20, [&](InputCmd& in, const WorldView&) {
         const int beat = ++t % 100;
         if (beat == 1) in.buttons = BtnClear, press(in, {p.tut.task() ? Life : Fire});
         if (beat == 10) in.buttons = p.tut.task() ? BtnSelf : BtnArea;
     }));
-    CHECK(p.untilStep(4, 20, [&](InputCmd& in, const WorldView& v) {
+    REQUIRE(p.untilStep(4, 20, [&](InputCmd& in, const WorldView& v) {
         in.aim = at(v);
         const int beat = ++t % 100;
         if (beat == 1) in.buttons = BtnClear;
@@ -649,14 +649,22 @@ TEST(net_tutorial_can_be_played_from_the_first_to_the_last_step) {
         if (beat == 15) press(in, {Cold});
         if (beat > 25 && beat < 40) in.buttons = BtnCast;
     }));
-    CHECK(p.untilStep(5, 25, [&](InputCmd& in, const WorldView& v) {
+    REQUIRE(p.untilStep(5, 25, [&](InputCmd& in, const WorldView& v) {
         in.aim = at(v);
         const int beat = ++t % 100;
         if (glm::length(in.aim - p.session.self.pos) > 5) in.buttons = BtnMove;
         if (beat == 1) press(in, {p.tut.task() ? Lightning : Water});
         if (beat > 10 && beat < 60) in.buttons |= BtnCast;
     }));
-    CHECK(p.untilStep(6, 40, [&](InputCmd& in, const WorldView& v) { // raises a barrier whenever the elements are to be seen
+    CHECK(p.tut.learned() == 0x1F);
+}
+TEST(net_tutorial_can_be_played_shields_and_friends) {
+    using enum Element;
+    Pupil p;
+    p.tut.start(p.training, "Ada", int(Tutorial::Step::Reflect));
+    int t = 0;
+    auto at = [&](const WorldView& v) { const ActorState* d = p.dummy(v); return d ? d->pos : p.session.self.pos + vec2(1, 0); };
+    REQUIRE(p.untilStep(6, 40, [&](InputCmd& in, const WorldView& v) { // raises a barrier whenever the elements are to be seen
         in.aim = at(v);
         const ActorState* d = p.dummy(v);
         ++t;
@@ -665,13 +673,57 @@ TEST(net_tutorial_can_be_played_from_the_first_to_the_last_step) {
             if (t % 30 == 10) in.buttons = BtnCast;
         }
     }));
-    CHECK(p.untilStep(7, 20, [&](InputCmd& in, const WorldView&) {
+    REQUIRE(p.untilStep(7, 40, [&](InputCmd& in, const WorldView& v) { // the same with a wall
+        in.aim = at(v);
+        const ActorState* d = p.dummy(v);
+        ++t;
+        if (p.tut.task() == 0 || (d && d->queue.n > 0)) {
+            if (p.session.self.queue.empty() && t % 30 == 0) press(in, {Shield, Earth});
+            if (t % 30 == 10) in.buttons = BtnCast;
+        }
+    }));
+    REQUIRE(p.untilStep(8, 40, [&](InputCmd& in, const WorldView& v) { // mines around the place where the dummy walks
+        in.aim = at(v);
+        const int beat = ++t % 240;
+        if (glm::length(in.aim - p.session.self.pos) > 5) in.buttons = BtnMove;
+        if (beat == 1) in.buttons |= BtnClear, press(in, {Shield, Arcane});
+        if (beat == 10) in.buttons |= BtnCast;
+    }));
+    REQUIRE(p.untilStep(9, 30, [&](InputCmd& in, const WorldView& v) { // the other one, then the friend
+        const ActorState* d = p.tut.target(v, p.session.self.pos);
+        if (!d) return;
+        CHECK(p.tut.friendly(d->id) == (p.tut.task() == 1));
+        in.aim = d->pos;
+        const int beat = ++t % 100;
+        if (beat == 1) in.buttons = BtnClear, press(in, {p.tut.task() ? Life : Earth});
+        if (p.tut.task() == 1 && glm::length(d->pos - p.session.self.pos) > 3) in.buttons |= BtnMove;
+        if (beat > 10 && beat < 50) in.buttons |= BtnCast;
+    }));
+    CHECK(p.tut.learned() == 0x1E0);
+}
+TEST(net_tutorial_can_be_played_to_the_end) {
+    using enum Element;
+    Pupil p;
+    p.training.options = {7, DummyMode::Walk, false};
+    p.tut.start(p.training, "Ada", int(Tutorial::Step::Magick));
+    int t = 0;
+    auto at = [&](const WorldView& v) { const ActorState* d = p.dummy(v); return d ? d->pos : p.session.self.pos + vec2(1, 0); };
+    REQUIRE(p.untilStep(10, 20, [&](InputCmd& in, const WorldView&) {
         const int beat = ++t % 100;
         if (beat == 1) in.buttons = BtnClear, press(in, {Fire, Fire, Earth});
         if (beat == 10) in.buttons = BtnMagick;
     }));
-    CHECK(p.tut.step() == 7 && !p.tut.finished());
-    CHECK(p.untilStep(8, 100, [&](InputCmd& in, const WorldView& v) { // the fight. The first rocks miss on purpose, so that the player falls too
+    REQUIRE(p.untilStep(11, 30, [&](InputCmd& in, const WorldView& v) { // on another map, from the far side of the bridge into the chasm
+        in.aim = at(v);
+        if (!p.dummy(v)) return;
+        const vec2 stand{-9.5f, 1.4f};
+        if (p.session.self.cast == CastState::None && glm::length(p.session.self.pos - stand) > 0.8f) return void((in.aim = stand, in.buttons = BtnMove));
+        const int beat = ++t % 100;
+        if (beat == 1) press(in, {Water});
+        if (beat > 10 && beat < 90) in.buttons |= BtnCast;
+    }));
+    CHECK(p.tut.step() == 11 && !p.tut.finished() && p.training.map == "ruined_chapel");
+    REQUIRE(p.untilStep(12, 60, [&](InputCmd& in, const WorldView& v) { // the fight. The first rocks miss on purpose, so that the player falls too
         const ActorState* d = p.dummy(v);
         if (!d) return;
         in.aim = d->pos;
@@ -680,6 +732,7 @@ TEST(net_tutorial_can_be_played_from_the_first_to_the_last_step) {
         if (beat > 5 && beat < 35) in.buttons = BtnCast;
     }));
     CHECK(p.tut.finished() && p.session.state == S::Match);
+    CHECK(p.tut.learned() == 0xE00);
     std::printf("    %.0f s, %d falls\n", double(p.input) / 60, p.deaths);
     for (int i = 0; i < 100; ++i) p.play([](InputCmd&, const WorldView&) {});
     CHECK(!p.dummy(p.session.view(1))); // nobody disturbs the end
@@ -704,11 +757,11 @@ TEST(net_tutorial_dying_skipping_and_repeating) {
     p.tut.repeat();
     run(1);
     CHECK(p.tut.step() == int(Tutorial::Step::Reflect) && !p.tut.hint() && p.session.self.alive);
-    p.tut.skip();
-    p.tut.skip();
-    run(1.5f);
+    while (p.tut.step() < int(Tutorial::Step::Fight)) p.tut.skip();
+    run(3);
     CHECK(p.tut.step() == int(Tutorial::Step::Fight) && p.tut.count() == 0); // the ones from the step before do not count
     p.tut.skip();
+    CHECK(p.tut.learned() == 0); // skipped is not done
     CHECK(p.tut.finished() && !p.tut.praise() && !p.tut.marker() && p.tut.tasks().empty());
     p.tut.skip();
     CHECK(p.tut.finished());
@@ -720,18 +773,18 @@ TEST(net_tutorial_dying_skipping_and_repeating) {
 TEST(tutorial_every_text_names_real_keys_and_every_place_can_be_reached) {
     Session session;
     Training training{session, WZ_DATA_DIR};
-    Arena a = loadMap(Tutorial::kMap);
-    CHECK(a.dummySpawns.size() >= 3);
     Tutorial t;
     t.start(training, "Ada");
     REQUIRE(t.on());
+    Arena a = loadMap(t.map());
+    CHECK(a.dummySpawns.size() >= 3);
     CHECK(t.marker() && !a.blocked(*t.marker(), 1.2f) && a.lineOfSight(a.sandboxSpawns[0].pos, *t.marker()));
     const std::set<std::string> keys = {"move", "cast", "area", "self", "magick", "clear"};
     for (int i = 0; i < Tutorial::kSteps; ++i, t.skip()) {
         CHECK(!t.tasks().empty() && t.title()[0]);
         for (const Tutorial::Task& x : t.tasks())
             for (std::string s : {std::string(x.text), std::string(x.hint)}) {
-                CHECK(s.size() > 20 && s.size() < 170);
+                CHECK(s.size() > 15 && s.size() < (s == x.text ? 60u : 90u)); // one short sentence
                 for (size_t b = 0; (b = s.find('{', b)) != std::string::npos; ++b) {
                     const size_t e = s.find('}', b);
                     REQUIRE(e != std::string::npos);
@@ -741,4 +794,21 @@ TEST(tutorial_every_text_names_real_keys_and_every_place_can_be_reached) {
             }
     }
     CHECK(t.finished());
+    // One can be started alone, and the keys to press follow what is in the queue
+    using enum Element;
+    t.start(training, "Ada", int(Tutorial::Step::Cast));
+    CHECK(t.step() == int(Tutorial::Step::Cast) && t.prompt({}) == "{earth}");
+    ElementSet q;
+    pushElement(q, Earth);
+    CHECK(t.prompt(q) == "Hold {cast}");
+    pushElement(q, Fire);
+    CHECK(t.prompt(q) == "{clear}");
+    t.start(training, "Ada", int(Tutorial::Step::Mix));
+    q = {};
+    pushElement(q, Cold);
+    CHECK(t.prompt(q) == "{water}");
+    pushElement(q, Water);
+    CHECK(t.prompt(q) == "{cast}");
+    t.start(training, "Ada", int(Tutorial::Step::Fight));
+    CHECK(training.map == "ruined_chapel");
 }

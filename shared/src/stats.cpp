@@ -56,7 +56,7 @@ std::string spellTitle(const SpellName& s) {
     return spellGroup(SpellKey(c));
 }
 
-void MatchStats::join(u8 slot, u8 team) {
+void MatchStats::join(u8 slot, u8 team, BotLevel bot) {
     if (slot >= kMaxPlayers) return;
     m_record[slot] = -1;
     if (players.size() >= 200) return; // somebody who keeps coming and going must not fill the memory
@@ -64,6 +64,7 @@ void MatchStats::join(u8 slot, u8 team) {
     PlayerRecord p;
     p.slot = slot;
     p.team = team;
+    p.bot = bot;
     players.push_back(p);
 }
 

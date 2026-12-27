@@ -29,6 +29,7 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
     s.safeRadius = m.safeRadius;
     s.round = u8(std::min(m.round, 255));
     s.winner = m.winner;
+    s.foesLeft = u8(std::min(m.foesLeft, 255));
     for (int i = 0; i < 2; ++i) s.teamScore[i] = i16(m.teamScore[i]);
     s.points = m.points;
     for (u8 i = 0; i < kMaxActors; ++i) {
@@ -47,6 +48,8 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
         o.cast = a.core.cast;
         o.castTime = a.core.castTime;
         o.resistMask = u16(a.resistMask | (a.regenTime > 0 ? 1u << int(Element::Life) : 0u));
+        o.foe = a.foe;
+        if (a.foe != Foe::None) o.most = u16(std::min(m.world.maxHealth(i), 6500.f)), o.state = a.state;
         s.actors.push_back(o);
     }
     for (const Projectile& p : m.world.projectiles) s.projectiles.push_back({p.id, p.owner, p.kind, p.spell, p.pos, p.vel, p.castSeq, p.index});
@@ -59,8 +62,8 @@ void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq) {
     const Actor& a = m.world.actors[slot];
     s.self = a.core;
     s.ackSeq = ackSeq;
-    s.times = {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect};
-    s.respawnIn = a.used && !a.core.alive && m.mode != Mode::LastWizardStanding ? std::max(0.f, m.respawnDelay() - a.deadTime) : 0;
+    s.times = {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect, a.tired / m.gd.self.healReserve * m.gd.self.healRecovery};
+    s.respawnIn = a.used && !a.core.alive && m.mode != Mode::LastWizardStanding && !isNight(m.mode) ? std::max(0.f, m.respawnDelay() - a.deadTime) : 0;
 }
 
 } // namespace wz

@@ -15,7 +15,7 @@
     "spreadMaxDegrees": 46, "spreadMinDegrees": 12, "extraElementScale": 0.35, "moveSpeedScale": 0.7
   },
   "beam":  { "range": 17, "width": 0.25, "maxDuration": 3.5, "damageScale": 0.78, "healScale": 1.3,   // healScale: for Life
-             "structureScale": 1.3,   // damage to walls and barriers
+             "structureScale": 1.3,   // damage to walls
              "turnRate": 1.9, "moveSpeedScale": 0.35,
              "maxReflections": 3 },   // off pure Shield barriers; "range" is the length of the whole path
   "lightning": { "range": 10, "coneDegrees": 34, "jumpRange": 5.5, "maxTargets": 4, "jumpFalloff": 0.75, "damageScale": 1.0,
@@ -28,15 +28,21 @@
   "area":  { "radius": 4.6, "damageScale": 0.9, "cooldown": 1.1 },
   // Middle mouse. Damaging elements hurt the caster!
   // It also bursts around the caster and hits everyone close: burstRadius and burstScale are shares of the area cast. Not with Shield.
-  "self":  { "damageScale": 0.6, "healScale": 1.5, "cooldown": 0.9, "burstRadius": 0.5, "burstScale": 0.4 },
+  "self":  { "damageScale": 0.6, "healScale": 1.5, "cooldown": 0.9, "burstRadius": 0.5, "burstScale": 0.4,
+             // Healing oneself tires: every point of health makes the next ones weaker, and at "healReserve" points nothing comes any more.
+             // "healRecovery": seconds until a wizard has recovered from all of it. Mines and walls with Life tire everybody. So nobody lasts by healing more than
+             // healReserve / healRecovery per second. The beams and bursts of friends always heal in full
+             "healReserve": 84, "healRecovery": 12 },
   "ward":  { "absorb": 30, "duration": 8, "resistance": 0.75, "resistanceDuration": 12,
              "healPerSecondScale": 0.357, "healDuration": 8 },   // with Life: a heal shield. It absorbs nothing, one Life heals 5 per second
 
   // Shield forms. "distance" is from the caster, ring* is used by the area version.
   // The barrier only reflects beams. Wizards and everything else pass through it.
-  "barrier":    { "health": 55,  "duration": 7,  "distance": 1.9, "halfLength": 1.9, "halfThickness": 0.18, "ringRadius": 2.6 },
+  "barrier":    { "health": 55,  "duration": 7,  "distance": 1.9, "halfLength": 1.9, "halfThickness": 0.18, "ringRadius": 2.6,
+                  "beamScale": 0.3 },   // damage by beams: it is made to send them back
   "solidWall":  { "health": 110, "duration": 11, "distance": 2.4, "halfLength": 2.3, "halfThickness": 0.4,  "ringRadius": 3.0,
-                  "touchDamageScale": 0.8, "touchReach": 0.6 },   // other elements in the wall work on whoever is this close to it
+                  "touchDamageScale": 0.8, "touchReach": 0.6,   // other elements in the wall work on whoever is this close to it
+                  "otherDamage": 2.5 },   // everything but Earth harms it this many times as much: only rocks are as hard as the wall
   "stormWall":  { "health": 1,   "duration": 6,  "distance": 2.8, "halfLength": 2.8, "halfThickness": 0.55, "ringRadius": 3.4,
                   "damageScale": 1.4 },
   "mines":      { "health": 1,   "duration": 18, "distance": 2.6, "count": 4, "spacing": 1.35, "ringRadius": 2.9,

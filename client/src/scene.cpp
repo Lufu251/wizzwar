@@ -12,7 +12,7 @@ glm::vec3 playerColor(u8 slot, u8 team, Mode mode) {
     static constexpr glm::vec3 ffa[kMaxPlayers] = {{0.10f, 0.30f, 1.0f}, {1.0f, 0.10f, 0.08f}, {0.12f, 0.75f, 0.15f}, {1.0f, 0.62f, 0.04f},
                                                    {0.60f, 0.12f, 0.95f}, {0.05f, 0.75f, 0.80f}, {1.0f, 0.25f, 0.55f}, {0.80f, 0.80f, 0.75f}};
     if (!isTeamMode(mode)) return ffa[slot % kMaxPlayers];
-    float k = float(hatOf(slot % kLooks)) / 3; // differs within a team however the slots are spread
+    float k = float(lookOfPlace(slot).hat) / 3; // differs within a team however the slots are spread
     const look::Team& t = look::team(team);
     return glm::mix(t.robe[0], t.robe[1], k);
 }
@@ -122,15 +122,17 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
       m_looksOfMaps([this](const std::string& name) { // the models never change after this constructor, so other threads may read them
           auto it = m_props.find(name);
           return it == m_props.end() ? Bounds{} : Bounds{it->second.data.boundsMin, it->second.data.boundsMax};
-      }, [&r](const GroundPicture& g, const MapMeshes& m) { return r.addMap(g.rgba.data(), uint32_t(g.w), uint32_t(g.h), g.half, m); }) {
+      }, [&r](const GroundPicture& g, const MapMeshes& m) { return r.addMap({g.rgba.data(), g.w, g.h}, {g.field.data(), g.fw, g.fh}, g.half, m); }) {
     // Load every model now so that joining a match does not stutter
     struct File { std::filesystem::path path; ModelData data; std::string error; };
-    std::vector<File> files = {{assetDir / "models/wizard.glb", {}, {}}, {assetDir / "models/dummy.glb", {}, {}}};
+    std::vector<File> files;
+    static constexpr const char* people[] = {"wizard", "dummy", "skeleton_mage", "skeleton_warrior", "skeleton_rogue"};
+    for (const char* name : people) files.push_back({assetDir / "models" / (std::string(name) + ".glb"), {}, {}});
     std::error_code ec;
     for (const auto& f : std::filesystem::directory_iterator(assetDir / "models", ec)) {
         auto ext = f.path().extension();
         std::string name = f.path().stem().string();
-        if ((ext == ".glb" || ext == ".gltf") && name != "wizard" && name != "dummy") files.push_back({f.path(), {}, {}});
+        if ((ext == ".glb" || ext == ".gltf") && std::find(std::begin(people), std::end(people), name) == std::end(people)) files.push_back({f.path(), {}, {}});
     }
     {
         ImageCache images;
@@ -146,6 +148,8 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
         if (!f.error.empty()) logInfo("{}", f.error);
     m_wizard = loadCharacter(files[0].path, std::move(files[0].data), true);
     m_dummy = loadCharacter(files[1].path, std::move(files[1].data), false);
+    m_foes[3] = loadCharacter(files[2].path, ModelData(files[2].data), true, &m_dummy);
+    for (size_t k = 0; k < 3; ++k) m_foes[k] = loadCharacter(files[k + 2].path, std::move(files[k + 2].data), false, &m_dummy);
     std::vector<Vertex> v;
     std::vector<uint32_t> i;
     makeRock(v, i);
@@ -172,7 +176,7 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
             m_shapes[k] = r.addMesh(v, i, {1, 1, 1});
         }
     }
-    for (size_t k = 2; k < files.size(); ++k) {
+    for (size_t k = std::size(people); k < files.size(); ++k) {
         if (!files[k].error.empty()) continue;
         std::string name = files[k].path.stem().string();
         if (name.find("jackolantern") != std::string::npos) lightFace(files[k].data);
@@ -270,7 +274,7 @@ void Scene::drawAmbience(float dt) {
     int n = 0;
     for (const Mood::Fire& x : m.fires) {
         ++n;
-        if (x.bowl) mesh(m_rock, glm::scale(glm::translate(glm::mat4(1), x.pos - glm::vec3(0, 0.22f, 0)), glm::vec3(0.5f, 0.22f, 0.5f) * x.size), {0.09f, 0.085f, 0.10f}, 1);
+        if (x.bowl) mesh(m_rock, glm::scale(glm::translate(glm::mat4(1), x.pos - glm::vec3(0, 0.22f, 0)), glm::vec3(0.5f, 0.22f, 0.5f) * x.size), {0.09f, 0.085f, 0.10f}, 1, {0, 0, 0}, MeshMetal);
         if (!m_sides.sees(x.lightPos, std::max(x.radius, 4.f))) continue; // early enough that the flame already burns when it comes into view
         float seed = float(n) * 1.7f, flick = 0.86f + 0.09f * std::sin(m_time * 9.3f + seed) + 0.05f * std::sin(m_time * 23.7f + seed * 3);
         fx.flame(frame, x.pos, x.size * 0.55f, dt);
@@ -282,7 +286,7 @@ void Scene::drawAmbience(float dt) {
         for (int k = 0; k < 5; ++k) {
             float a = float(k) * 1.4f + float(n);
             glm::mat4 g = glm::rotate(glm::translate(glm::mat4(1), x.pos), k ? 0.55f : 0.08f, glm::vec3(std::cos(a), 0, std::sin(a)));
-            mesh(m_crystal, glm::scale(g, glm::vec3(0.9f, k ? 0.75f + 0.12f * float(k % 3) : 1.35f, 0.9f) * x.size), x.color * 0.5f, 1, x.color * pulse * 0.75f);
+            mesh(m_crystal, glm::scale(g, glm::vec3(0.9f, k ? 0.75f + 0.12f * float(k % 3) : 1.35f, 0.9f) * x.size), x.color * 0.5f, 1, x.color * pulse * 0.75f, MeshIce);
         }
         if (m_sides.sees(x.pos, x.radius + 1)) fx.light(frame, x.pos + glm::vec3(0, 0.9f, 0), x.color, x.power * pulse, x.radius, 0.35f, false);
     }
@@ -309,16 +313,16 @@ void Scene::drawArena(float safeRadius, int round) {
     frame.safeCenter = m_arena->safeCenter(safeRadius, round);
     for (const Zone& z : m_arena->water) {
         glm::mat4 m = glm::rotate(glm::translate(glm::mat4(1), at(z.box.pos, 0)), -z.box.angle, {0, 1, 0});
-        mesh(m_shapes[size_t(z.isCircle ? Shape::Disc : Shape::Cube)], glm::scale(m, {z.box.half.x, 0.056f, z.box.half.y}), m_map->mood.water, 1, {0, 0, 0}, MeshWater, false);
+        mesh(m_shapes[size_t(z.isCircle ? Shape::Disc : Shape::Cube)], glm::scale(m, {z.box.half.x + 0.3f, 0.056f, z.box.half.y + 0.3f}), m_map->mood.water, 1, {0, 0, 0}, MeshWater, false); // the shader draws the shore
     }
     if (!m_arena->gaps.empty()) { // one large surface far below, seen through the holes in the ground
         GapFill fill = m_arena->gaps[0].fill;
         float deep = m_map->ground->depth();
         frame.lava = fill == GapFill::Lava;
-        if (m_map->gapWalls >= 0) mesh(m_renderer.mapMesh(m_map->gapWalls), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted, false);
-        glm::mat4 m = glm::scale(glm::translate(glm::mat4(1), {0, -deep + (deep > 2 ? 0.3f : 0.f), 0}), {m_arena->half.x + 40, 1, m_arena->half.y + 40});
-        if (fill == GapFill::Water) mesh(m_abyss, m, m_map->mood.water * 0.32f, 1, {0, 0, 0}, MeshWater, false);
-        else mesh(m_abyss, m, m_map->mood.abyss, 1, {0, 0, 0}, MeshAbyss, false), frame.meshes.back().param = fill == GapFill::Lava;
+        if (m_map->gapWalls >= 0) mesh(m_renderer.mapMesh(m_map->gapWalls), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshBelow, false);
+        glm::mat4 m = glm::scale(glm::translate(glm::mat4(1), {0, -deep + (deep > 2 ? 0.3f : 0.f), 0}), {m_arena->half.x + 190, 1, m_arena->half.y + 190});
+        if (fill == GapFill::Water) mesh(m_abyss, m, m_map->mood.water * 0.32f, 1, {0, 0, 0}, MeshWater | MeshBelow, false);
+        else mesh(m_abyss, m, m_map->mood.abyss, 1, {0, 0, 0}, MeshAbyss | MeshBelow, false), frame.meshes.back().param = fill == GapFill::Lava;
     }
     for (const MapLook::Plants& p : m_map->foliage)
         if (m_sides.sees(at(p.mid, 0), 7)) mesh(m_renderer.mapMesh(p.mesh), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
@@ -330,10 +334,11 @@ void Scene::drawArena(float safeRadius, int round) {
     g.flags = MeshGround;
     g.shadow = false;
     frame.meshes.push_back(g);
-    auto place = [&](const std::string& name, const glm::mat4& base, bool shadow, glm::vec3 tint = glm::vec3(1), bool solid = true) {
+    auto flag = [](Material m) { return m == Material::Dull ? 0u : uint32_t(MeshStone) << (uint32_t(m) - 1); };
+    auto place = [&](const std::string& name, const glm::mat4& base, bool shadow, glm::vec3 tint = glm::vec3(1), bool solid = true, uint32_t more = 0) {
         const GpuModel& m = prop(name);
         const std::vector<glm::mat4>& rest = m_restPoses.at(m_props.contains(name) ? name : "__missing");
-        for (size_t i = 0; i < m.prims.size(); ++i) mesh(m.prims[i], base * rest[size_t(m.data.primitives[i].node)], m_map->mood.scenery * tint, 1, {0, 0, 0}, solid ? uint32_t(MeshProp) : 0u, shadow);
+        for (size_t i = 0; i < m.prims.size(); ++i) mesh(m.prims[i], base * rest[size_t(m.data.primitives[i].node)], m_map->mood.scenery * tint, 1, {0, 0, 0}, (solid ? uint32_t(MeshProp) : 0u) | more, shadow);
     };
     if (!t.floorModel.empty()) {
         int nx = std::min(60, int(std::ceil(m_arena->half.x / t.floorTile))), nz = std::min(60, int(std::ceil(m_arena->half.y / t.floorTile)));
@@ -350,8 +355,8 @@ void Scene::drawArena(float safeRadius, int round) {
         glm::vec3 from(p.m[3]);
         // The shadow can be on the screen when the piece that casts it is not
         if (p.shadow ? !m_sides.sees(from, from + fall * std::max(0.f, from.y + bottom), p.reach * stretch + 2) : !m_sides.sees(from, p.reach + 1)) continue;
-        if (p.model.empty()) mesh(m_shapes[size_t(p.shape)], p.m, p.color, 1, p.glow, p.prop ? uint32_t(MeshProp) : 0u, p.shadow);
-        else place(p.model, p.m, p.shadow, p.color, p.prop);
+        if (p.model.empty()) mesh(m_shapes[size_t(p.shape)], p.m, p.color, 1, p.glow, (p.prop ? uint32_t(MeshProp) : 0u) | flag(p.material), p.shadow);
+        else place(p.model, p.m, p.shadow, p.color, p.prop, flag(p.material));
     }
     for (const Prop& p : m_arena->props) {
         glm::mat4 m = glm::translate(glm::mat4(1), at(p.pos, p.y));
@@ -374,7 +379,7 @@ void Scene::drawPoints(const WorldView& v) {
         // A crystal floats over the middle, high enough that it never looks like something to hide behind
         float y = 3.0f + 0.15f * std::sin(m_time * 1.6f + float(i));
         glm::mat4 g = glm::rotate(glm::translate(glm::mat4(1), wz::at(at, y)), m_time * (p.contested ? 3.f : 0.8f), {0, 1, 0});
-        mesh(m_crystal, glm::scale(g, {2.0f, 2.2f, 2.0f}), rim * 0.4f, 1, rim * pulse * 0.6f);
+        mesh(m_crystal, glm::scale(g, {2.0f, 2.2f, 2.0f}), rim * 0.4f, 1, rim * pulse * 0.6f, MeshIce);
         frame.particles.push_back({wz::at(at, y + 0.5f), 2.2f, glm::vec4(rim * 0.5f, 0.35f)});
         fx.light(frame, wz::at(at, 2.4f), rim, 3.2f, r * 2.2f, 0.6f, false);
     }
@@ -493,7 +498,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     else if (v.phase == Phase::MatchEnd) { // a winner stands next to the table of results: ourselves if we won
         auto won = [&](const ActorState& a) {
             const RosterEntry* p = s.player(a.id);
-            return (a.status & StAlive) && v.winner != kNoActor && v.winner == (isTeamMode(s.mode) ? (p ? p->team : kNoActor) : a.id);
+            return (a.status & StAlive) && v.winner != kNoActor && v.winner == (hasFriends(s.mode) ? (p ? p->team : kNoActor) : a.id);
         };
         if (!me || !won(*me))
             for (const ActorState& a : v.actors)
@@ -526,12 +531,13 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     fx.soundLoop("ambience", m_map->mood.ambience, 9000, m_focus);
 
     for (const ActorState& a : v.actors)
-        if (a.status & StAlive) frame.movers.push_back({at(a.pos, 0), 1.15f});
+        if (a.status & StAlive) frame.movers.push_back({at(a.pos, 0), 1.15f * gd->foe(a.foe).size}), frame.bodies.push_back({at(a.pos, 1.05f * gd->foe(a.foe).size), gd->foe(a.foe).size});
     for (const ProjectileState& p : v.projectiles) frame.movers.push_back({at(p.pos, 0), 1.5f});
     drawArena(v.safeRadius, v.round);
     drawPoints(v);
     if (!free) peek(v, dt);
     drawAmbience(dt);
+    fx.drawGraves(frame, dt);
     applyHits();
     applyCasts(s.slot);
 
@@ -540,11 +546,13 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     for (const ActorState& a : v.actors) {
         bool dummy = a.status & StDummy;
         const RosterEntry* p = s.player(a.id);
-        int look = (previewLook >= 0 && a.id == s.slot ? previewLook : a.id) % kLooks;
-        glm::vec3 color = dummy ? glm::vec3(0.8f) : playerColor(u8(previewLook >= 0 && a.id == s.slot ? previewLook : a.id), p ? p->team : 0, s.mode);
-        bool victory = !dummy && (v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && v.winner != kNoActor && v.winner == (isTeamMode(s.mode) ? (p ? p->team : kNoActor) : a.id);
+        WizardLook look = unpackLook(p ? p->look : u16(0), a.id);
+        if (previewLook >= 0 && a.id == s.slot) look = previewWear ? *previewWear : lookOfPlace(previewLook);
+        glm::vec3 color = a.foe == Foe::Lich ? glm::vec3(0.11f, 0.035f, 0.22f) : dummy ? glm::vec3(0.8f) : playerColor(u8(previewLook >= 0 && a.id == s.slot ? previewLook : a.id), p ? p->team : 0, s.mode);
+        bool victory = !dummy && (v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && v.winner != kNoActor && v.winner == (hasFriends(s.mode) ? (p ? p->team : kNoActor) : a.id);
+        if (isNight(s.mode)) victory = !dummy && ((v.phase == Phase::RoundEnd && v.timer > gd->night.pause - 2.6f) || (v.phase == Phase::MatchEnd && v.winner == 0)); // a short cheer, then get ready
         Look& l = m_looks[a.id];
-        drawWizard(a, l, dummy ? m_dummy : m_wizard, color, look, a.id == s.slot, victory, dt);
+        drawWizard(a, l, body(a), color, a.foe == Foe::Lich ? WizardLook{} : look, a.id == s.slot, victory, dt);
         if (!(a.status & StAlive)) continue;
         fx.status(frame, a.pos, a.status, dt);
         fx.hasteTrail(frame, a.id, a.pos, a.status & StHaste, dt);
@@ -563,7 +571,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
                 if (t.kind == StructureKind::Barrier || t.kind == StructureKind::SolidWall) walls.push_back({t.box, t.kind == StructureKind::Barrier, t.owner});
             std::vector<BeamTarget> targets;
             for (const ActorState& o : v.actors)
-                if (o.status & StAlive) targets.push_back({o.id, o.pos});
+                if (o.status & StAlive) targets.push_back({o.id, o.pos, gd->foe(o.foe).size});
             fx.beamPath(frame, a.id, traceBeam(a.pos, dir, a.id, *gd, *m_arena, walls, targets), l.staff, a.spell, a.castTime, dt);
         } else if (a.cast == CastState::Charging) {
             bool rock = a.spell.has(Element::Earth);
@@ -583,6 +591,17 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     }
     std::erase_if(m_looks, [&](const auto& kv) { return std::none_of(v.actors.begin(), v.actors.end(), [&](const ActorState& a) { return a.id == kv.first; }); });
 
+    for (const ProjectileState& p : v.projectiles)
+        if (me && (me->status & StAlive) && p.owner != s.slot && !m_warned.contains(p.id)) {
+            const vec2 to = me->pos - p.pos;
+            const float fast = glm::length(p.vel), away = glm::length(to);
+            if (fast < 1 || away < 7 || away > fast * 1.3f) continue;
+            if (const float t = glm::dot(to, p.vel) / fast; t < 0 || glm::length(to - p.vel / fast * t) > 1.6f) continue; // flies past
+            m_warned.insert(p.id);
+            m_audio.warn(Sound::Incoming, p.pos, m_tune("sound.incoming.volume"), p.kind == ProjectileKind::Rock ? 0.85f : 1.25f);
+        }
+    std::erase_if(m_warned, [&](u16 id) { return std::none_of(v.projectiles.begin(), v.projectiles.end(), [&](const ProjectileState& p) { return p.id == id; }); });
+
     for (const ProjectileState& p : v.projectiles) {
         if (p.kind == ProjectileKind::Rock) {
             float charge = (glm::length(p.vel) - gd->rock.speedMin) / std::max(0.1f, gd->rock.speedMax - gd->rock.speedMin); // the speed tells how long it was charged
@@ -597,7 +616,20 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     frame.saturation = me && !(me->status & StAlive) && v.phase == Phase::Playing ? 0.45f : m_map->mood.saturation;
 }
 
-void Scene::buildMenu(float dt) {
+void Scene::findStage() {
+    m_stage.arena = m_arena;
+    float best = -1;
+    for (const Spawn& s : m_arena->ffaSpawns)
+        for (int i = 0; i < 16; ++i) { // from where can this place be seen best?
+            const vec2 pos = s.pos, dir = dirFromAngle(kPi / 2 + float(i) * kPi / 8);
+            float room = 0, behind = 0;
+            while (room < 9 && !m_arena->blocked(pos + dir * (room + 0.5f), 1.2f)) room += 0.5f;
+            while (behind < 6 && !m_arena->blocked(pos - dir * (behind + 0.5f), 0.4f)) behind += 0.5f;
+            if (const float k = std::min(room, 6.f) * 3 - std::abs(behind - 4) - 0.02f * float(i); k > best) best = k, m_stage.pos = pos, m_stage.dir = dir;
+        }
+}
+
+void Scene::buildMenu(float dt, const std::optional<WizardLook>& shown, float middle) {
     m_time += dt;
     frame.clear();
     frame.time = m_time;
@@ -606,8 +638,17 @@ void Scene::buildMenu(float dt) {
     fx.update(dt);
     VkExtent2D e = m_renderer.extent();
     float a = m_time * 0.05f + 1.2f;
-    frame.focus = {0, 1, 0};
-    frame.eye = glm::vec3(std::cos(a) * 24, 13, std::sin(a) * 24);
+    frame.focus = {0, 3.2f, 0};
+    frame.eye = glm::vec3(std::cos(a) * 25, 8.5f, std::sin(a) * 25); // low enough for the sky
+    if (m_stage.arena != m_arena) findStage(), m_stage.near_ = 0;
+    m_stage.near_ = glm::clamp(m_stage.near_ + (shown ? dt : -dt) / 0.7f, 0.f, 1.f);
+    const float close = glm::smoothstep(0.f, 1.f, m_stage.near_);
+    if (close > 0) {
+        const vec2 side{-m_stage.dir.y, m_stage.dir.x};
+        const float away = 5.4f, aside = (1 - 2 * middle) * away * std::tan(glm::radians(21.f)) * (e.height ? float(e.width) / float(e.height) : 1.6f); // the panel covers the rest
+        frame.eye = glm::mix(frame.eye, at(m_stage.pos + m_stage.dir * away - side * aside, 2.7f), close);
+        frame.focus = glm::mix(frame.focus, at(m_stage.pos - side * aside, 1.15f), close);
+    }
     frame.view = glm::lookAt(frame.eye, frame.focus, {0, 1, 0});
     frame.nearZ = 1;
     frame.farZ = 220;
@@ -615,8 +656,25 @@ void Scene::buildMenu(float dt) {
     m_sides = ViewSides(frame.proj * frame.view);
     drawArena(0, 1);
     drawAmbience(dt);
+    if (close > 0) {
+        static const GameData rules{};
+        const GameData* const none = std::exchange(gd, &rules);
+        ActorState a;
+        a.id = 0;
+        a.pos = m_stage.pos;
+        a.facing = std::atan2(m_stage.dir.y, m_stage.dir.x) + 0.45f * std::sin(m_time * 0.5f) - 0.15f;
+        a.status = StAlive;
+        Look& l = m_looks[0];
+        if (shown && *shown != m_stage.look) { // shows off what is new
+            if (l.seen) startAction(l, m_wizard, {0, CastKind::Self, {}, 0, {}}, m_stage.dir);
+            m_stage.look = *shown;
+        }
+        drawWizard(a, l, m_wizard, playerColor(0, 0, Mode::TeamDeathmatch), m_stage.look, false, false, dt);
+        fx.light(frame, at(m_stage.pos + m_stage.dir * 2.2f, 2.6f), {1.0f, 0.86f, 0.66f}, 1.5f * close, 5, 0, false);
+        gd = none;
+    }
     fx.build(frame, m_time);
-    frame.fade = 0.75f;
+    frame.fade = glm::mix(0.75f, 1.f, close);
     frame.saturation = m_map->mood.saturation;
 }
 

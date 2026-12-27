@@ -87,6 +87,7 @@ void Fx::clear() {
     m_particles.clear();
     m_bolts.clear();
     m_rings.clear();
+    m_ripples.clear();
     meteors.clear();
     texts.clear();
     m_chunks.clear();
@@ -96,6 +97,7 @@ void Fx::clear() {
     m_charge.clear();
     hits.clear();
     killedBy.clear();
+    m_blow.clear();
     fallen.clear();
     trauma = 0;
     kick = kickVel = {};
@@ -140,7 +142,16 @@ void Fx::smoke(glm::vec3 pos, glm::vec3 color, int n, float speed, float size, f
         add(p);
     }
 }
-void Fx::ring(vec2 pos, float radius, glm::vec3 color, float life) { m_rings.push_back({pos, radius, 0, life, color, m_tag}); }
+void Fx::ripple(vec2 pos, float strength) {
+    if (!arena || (!arena->inWater(pos) && !(hole(pos) < 0 && !arena->gaps.empty() && arena->gaps[0].fill == GapFill::Water))) return;
+    m_ripples.push_back({pos.x, pos.y, 0, strength});
+    if (m_ripples.size() > size_t(kMaxRipples)) // the weakest one goes
+        m_ripples.erase(std::min_element(m_ripples.begin(), m_ripples.end(), [](const glm::vec4& a, const glm::vec4& b) { return a.w * (1.5f - a.z) < b.w * (1.5f - b.z); }));
+}
+void Fx::ring(vec2 pos, float radius, glm::vec3 color, float life) {
+    m_rings.push_back({pos, radius, 0, life, color, m_tag});
+    ripple(pos, std::min(1.2f, 0.4f + radius * 0.2f));
+}
 
 void Fx::trail(glm::vec3 pos, const ElementSet& s, float dt, bool rock) {
     for (int k = 0; k < s.n; ++k) {
@@ -392,7 +403,9 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
                 break;
             }
         } else smoke(at(e.pos, 1), {0.5f, 0.45f, 0.6f}, 14, 3, 1, 0.9f);
-        m_audio.playAt(Sound::Death, e.pos, 0.35f);
+        if (e.actor >= kMaxPlayers) bones(e.pos, m_blow.contains(e.actor) ? m_blow[e.actor] : vec2(0));
+        m_blow.erase(e.actor);
+        m_audio.playAt(e.actor < kMaxPlayers ? Sound::Death : Sound::Bones, e.pos, e.actor < kMaxPlayers ? 0.35f : 0.8f, rnd(0.88f, 1.12f));
         break;
     case EventType::Respawn:
         ring(e.pos, 1.8f, {0.8f, 0.9f, 1.4f}, 0.6f);
@@ -401,11 +414,39 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         scatter(Element::Life, at(e.pos, 0.3f), {0, 0}, 14, 3, 0.26f, 0.8f);
         if (own) m_audio.play(Sound::Respawn, 0.6f);
         break;
+    case EventType::Rising: // somebody is about to climb out of the ground here
+        graves.push_back({e.pos, 0, std::max(e.a, 0.1f)});
+        sound("rise", Sound::Rise, e.pos, 0.9f, rnd(0.9f, 1.1f));
+        break;
+    case EventType::FoePhase:
+        ring(e.pos, 7, {0.7f, 0.4f, 1.6f}, 0.7f);
+        ring(e.pos, 4, {0.4f, 1.3f, 0.8f}, 0.5f);
+        column(e.pos, 1.1f, 9, {0.7f, 0.5f, 1.8f}, 0.9f);
+        warp(at(e.pos, 1.5f), 4, -0.35f, 0.7f);
+        trauma = std::min(1.f, trauma + 0.45f);
+        m_audio.playAt(Sound::LichRage, e.pos, 1.3f);
+        break;
     default: break;
     }
 }
 
 // ---------------------------------------------------------------- per frame
+
+// The ground glows green and brighter, and a ring closes. When it is closed, somebody stands there
+void Fx::drawGraves(SceneFrame& f, float dt) {
+    const glm::vec3 green{0.30f, 1.0f, 0.55f};
+    for (const Grave& g : graves) {
+        const float k = std::min(1.f, g.age / g.life), out = 1 - glm::clamp((g.age - g.life) / 0.5f, 0.f, 1.f), in = std::min(1.f, g.age * 5) * out;
+        fxRing(f, g.pos, 0, 1.25f, 6, glm::vec4(green * (0.4f + 0.9f * k), 0.45f * in), 0.066f, true);
+        fxRing(f, g.pos, 1.0f + 1.5f * (1 - k), 1.16f + 1.5f * (1 - k), 4, glm::vec4(green * 1.7f, 0.9f * in), 0.07f, true);
+        light(f, at(g.pos, 0.5f), green, 7 * in * (0.3f + k), 6, 0.7f, false);
+        for (int i = 0; i < 3; ++i) {
+            const float t = std::fmod(time * 0.9f + float(i) / 3 + g.pos.x, 1.f);
+            f.particles.push_back({at(g.pos + dirFromAngle(time * 1.3f + float(i) * 2.1f) * 0.6f, 0.1f + 2.2f * t), 0.42f * (1 - t) + 0.08f, glm::vec4(green * 1.4f, 0.7f * in * (1 - t))});
+        }
+        if (g.age < g.life && g.age > g.life * 0.45f && rnd(0, 1) < dt * 14) chips(at(g.pos + vec2(rnd(-0.6f, 0.6f), rnd(-0.6f, 0.6f)), 0.1f), {0, 0}, 1, 3, 0.11f, 0.12f); // earth flies up
+    }
+}
 
 void Fx::update(float dt) {
     time += dt;
@@ -429,6 +470,8 @@ void Fx::update(float dt) {
     std::erase_if(m_marks, [](const Mark& m) { return m.age >= m.life; });
     for (Flash& x : m_flashes) x.age += dt;
     std::erase_if(m_flashes, [](const Flash& x) { return x.age >= x.life; });
+    for (Grave& g : graves) g.age += dt;
+    std::erase_if(graves, [](const Grave& g) { return g.age > g.life + 0.5f; });
     trauma = std::max(0.f, trauma - tune("camera.decay") * dt);
     for (float left = std::min(dt, 0.1f); left > 1e-5f; left -= 1.f / 120) { // spring that brings the camera back
         float h = std::min(left, 1.f / 120);
@@ -452,6 +495,8 @@ void Fx::update(float dt) {
     updateShapes(dt);
     for (Ring& r : m_rings) r.age += dt;
     std::erase_if(m_rings, [](const Ring& r) { return r.age >= r.life; });
+    for (glm::vec4& r : m_ripples) r.z += dt;
+    std::erase_if(m_ripples, [](const glm::vec4& r) { return r.z >= 1.5f; });
     for (FloatText& t : texts) {
         t.age += dt;
         t.pos.y = std::min(t.pos.y + dt * 1.2f, 4.6f);
@@ -532,6 +577,7 @@ void Fx::build(SceneFrame& f, float) {
         float t = 1 - x.age / x.life;
         f.lights.push_back({x.pos, x.radius, x.color * t * t, 1.6f, true});
     }
+    f.ripples = m_ripples;
     for (const Ring& r : m_rings) {
         float t = r.age / r.life, grow = 1 - (1 - t) * (1 - t), out = std::max(0.05f, r.radius * grow);
         if (r.age >= 0) fxRing(f, r.pos, out * 0.45f, out, 19, glm::vec4(r.color, 0.9f * (1 - t * t)));

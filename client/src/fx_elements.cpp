@@ -629,7 +629,7 @@ void Fx::areaBurst(vec2 pos, const ElementSet& s, float radius) {
     }
     ring(pos, radius, mix * 1.5f, 0.42f); // stops exactly where the damage stops
     flash(at(pos, 1.6f), mix, 20, radius * 1.9f, 0.3f);
-    dust(pos, 6, radius * 1.6f, 0.6f, 0.7f);
+    dust(pos, 4, radius * 1.6f, 0.5f, 0.6f);
     sound("area", Sound::Area, pos, 0.8f);
     addTrauma(pos, 0.14f);
 }
@@ -1247,7 +1247,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         }
         // The rune shows Arcane or Life, the ring where it goes off
         fxDecal(f, s.box.pos, 0.72f, time * 0.6f + phase, 10, glm::vec4(base * 1.6f, armed ? 0.95f : 0.3f), 0.075f);
-        if (armed) fxRing(f, s.box.pos, trigger * 0.95f, trigger, 4, glm::vec4(color * 1.2f, 0.35f + 0.3f * pulse), 0.07f);
+        if (armed) fxRing(f, s.box.pos, trigger * 0.95f, trigger, 4, glm::vec4(color * 1.2f, 0.26f + 0.22f * pulse), 0.07f);
         ParticleInstance p; // symbol, so the element is readable without its colour
         p.pos = at(s.box.pos, symbol);
         p.size = 0.19f;
@@ -1460,7 +1460,7 @@ void Fx::updateShapes(float dt) {
 void Fx::drawShapes(SceneFrame& f) const {
     for (const Rune& r : m_runes) {
         float t = r.age / r.life, grow = 1 - std::pow(1 - std::min(1.f, t * 4), 3.f);
-        fxDecal(f, r.pos, r.size * grow, time * 0.9f + r.pos.x, 10, glm::vec4(r.color, std::min(1.f, (1 - t) * 2)), 0.072f);
+        fxDecal(f, r.pos, r.size * grow, time * 0.9f + r.pos.x, 10, glm::vec4(r.color, 0.7f * std::min(1.f, (1 - t) * 1.6f)), 0.072f);
     }
     for (const Warp& w : m_warps) {
         float t = w.age / w.life;

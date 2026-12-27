@@ -77,6 +77,7 @@ struct StepEnv {
     const Arena& arena;
     std::span<const Obb> walls;   // solid spell walls. Barriers do not stop anyone
     std::span<const vec2> others; // wizards to bump into
+    float speed = 1, turn = 1;    // shares of what a wizard has. Only enemies differ
 };
 
 // Advances one tick and appends anything that was cast.
@@ -103,7 +104,7 @@ bool pathClear(vec2 a, vec2 b, const Arena& arena, std::span<const Obb> walls);
 
 // The path of a beam. Pure Shield barriers reflect it like a mirror, everything else stops it.
 struct BeamWall { Obb box; bool mirror; u8 owner; };
-struct BeamTarget { u8 id; vec2 pos; };
+struct BeamTarget { u8 id; vec2 pos; float size = 1; }; // size: share of a wizard's
 struct BeamLeg {
     vec2 from, to;
     u8 target = kNoActor;     // the wizard it ends on
@@ -115,7 +116,7 @@ struct BeamLeg {
 std::vector<BeamLeg> traceBeam(vec2 from, vec2 dir, u8 caster, const GameData& gd, const Arena& arena, std::span<const BeamWall> walls, std::span<const BeamTarget> targets);
 
 // The path of a lightning cast through the wizards it can reach.
-struct LightningTarget { u8 id; vec2 pos; };
+struct LightningTarget { u8 id; vec2 pos; float size = 1; };
 struct LightningBolt { vec2 from, to; u8 target; int wall; float scale; }; // target kNoActor: fizzled, into walls[wall] if that is >= 0
 std::vector<LightningBolt> planLightning(const CastEvent& c, const GameData& gd, const Arena& arena, std::span<const Obb> walls, std::span<const LightningTarget> targets);
 

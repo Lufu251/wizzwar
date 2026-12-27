@@ -3,20 +3,41 @@
 
 namespace wz {
 
-void Training::start(const std::string& id, const std::string& playerName) {
+void Training::begin(const std::string& playerName, const std::function<std::unique_ptr<LocalServer>()>& make) {
     stop();
     m_session.disconnect(); // from any other server too
     error.clear();
-    map = id;
     m_ready = false;
     try {
-        m_server = std::make_unique<LocalServer>(m_dataDir, id, options);
+        m_server = make();
     } catch (const std::exception& e) {
-        error = std::string("The training could not start: ") + e.what();
+        failed = m_kind;
+        error = std::string(m_kind == Kind::Host ? "The game could not be opened. " : "This could not start: ") + e.what();
         logInfo("{}", error);
         return;
     }
-    m_session.connect("127.0.0.1", m_server->port(), playerName, m_server->password(), false, true);
+    m_session.connect("127.0.0.1", m_server->port(), playerName, m_server->password(), false, true, m_server->hostKey());
+}
+void Training::start(const std::string& id, const std::string& playerName) {
+    map = id;
+    m_kind = Kind::Practice;
+    begin(playerName, [&] { return std::make_unique<LocalServer>(m_dataDir, id, options); });
+}
+void Training::play(const PlaySetup& setup, const std::string& playerName) {
+    map = setup.map;
+    m_kind = Kind::Bots;
+    night = setup.mode == u8(Mode::LongNight);
+    begin(playerName, [&] { return std::make_unique<LocalServer>(m_dataDir, setup); });
+}
+
+void Training::host(const HostSetup& setup, const std::string& playerName) {
+    map.clear();
+    m_kind = Kind::Host;
+    begin(playerName, [&] {
+        HostSetup s = setup;
+        if (s.name.empty()) s.name = playerName + "'s game";
+        return std::make_unique<LocalServer>(m_dataDir, s);
+    });
 }
 
 void Training::stop() {
@@ -27,12 +48,13 @@ void Training::stop() {
 
 void Training::update() {
     if (!m_server) return;
-    if (m_session.state == Session::State::Lobby && !m_ready) { // nobody else to wait for
+    if (m_session.state == Session::State::Lobby && !m_ready && !hosting()) { // nobody else to wait for
         m_ready = true;
         m_session.setReady(true);
     }
     if (m_session.state == Session::State::Offline) {
-        error = m_session.error.empty() ? "The training has ended." : "The training has ended: " + m_session.error;
+        failed = m_kind;
+        error = std::string(m_kind == Kind::Host ? "Your game has ended" : m_kind == Kind::Bots ? "The match has ended" : "The practice has ended") + (m_session.error.empty() ? "." : ": " + m_session.error);
         m_session.error.clear();
         m_server.reset();
     }
@@ -43,13 +65,6 @@ void Training::apply(int reset) {
     if (m_server && m_session.state == Session::State::Match) m_session.training(options, reset);
 }
 
-std::vector<std::string> Training::maps() const {
-    std::vector<std::string> v;
-    std::error_code ec; // no such folder: no maps
-    for (const auto& f : std::filesystem::directory_iterator(m_dataDir / "maps", ec))
-        if (f.path().extension() == ".json") v.push_back(f.path().stem().string());
-    std::sort(v.begin(), v.end());
-    return v;
-}
+std::vector<std::string> Training::maps() const { return mapFiles(m_dataDir); }
 
 } // namespace wz

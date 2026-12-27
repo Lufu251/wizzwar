@@ -3,10 +3,19 @@ WIZZWAR @VERSION@
 You need a graphics card and driver with Vulkan 1.3.
 
 HOW TO PLAY
-1. One of you hosts: start wizzwar_server and open UDP port 27500 in the router.
-2. Everyone else starts wizzwar, chooses Play and enters the host's address.
-New here? Choose Tutorial in the main menu, it takes about five minutes. To play
-alone, choose Training. Neither needs a server.
+New here? Choose Tutorial in the main menu: twelve short lessons, then a first
+match against easy bots.
+Alone: Play starts a match with and against bots, The Long Night is ten waves of
+skeletons. Practice lets you try out everything. None of them needs a network.
+With friends:
+1. One of you chooses Host a game. The game runs on that computer and ends when
+   its owner leaves.
+2. Everyone else chooses Join a game. Games in the same network are in the list;
+   otherwise enter the address of the host.
+3. For friends over the internet, the host has to open UDP port 27500 in the
+   router. The page "Friends over the internet" explains it step by step.
+A game that keeps running without you: start wizzwar_server instead, see
+docs/hosting.md.
 Lost the connection? The game brings you back by itself. After a crash, start it
 again and choose Return to match.
 Everybody needs the same version of the game.
@@ -28,7 +37,7 @@ Mouse wheel            zoom
 Esc, F3, F11           menu, network statistics, fullscreen
 
 Keep all files of this folder together, the game needs them.
-The settings of the server are in data/server.json. It writes one small file per
+The settings of wizzwar_server are in data/server.json. It writes one small file per
 match without names into the folder matches; wizzwar_stats matches adds them up.
 
 More: https://github.com/Lufu251/wizzwar

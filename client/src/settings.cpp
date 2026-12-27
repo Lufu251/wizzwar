@@ -1,6 +1,6 @@
 #include "settings.hpp"
 #include "elements.hpp"
-#include "json_util.hpp"
+#include "lookfile.hpp"
 #include "log.hpp"
 #include "style.hpp"
 #include <SDL3/SDL.h>
@@ -63,12 +63,14 @@ template <class S, class F> static void fields(S& s, F&& f) {
     f("showPings", s.showPings);
     f("showEmotes", s.showEmotes);
     f("learned", s.learned);
+    f("lessons", s.lessons);
     f("cameraShake", s.cameraShake);
     f("cameraShift", s.cameraShift);
     f("masterVolume", s.masterVolume);
     f("effectsVolume", s.effectsVolume);
     f("uiVolume", s.uiVolume);
     f("musicVolume", s.musicVolume);
+    f("lastMap", s.lastMap);
     f("simulateLag", s.simulateLag);
     f("simLatency", s.simLatency);
     f("simJitter", s.simJitter);
@@ -116,6 +118,33 @@ void Settings::load(const std::filesystem::path& file) {
                 if (x.is_string()) known |= magickBit(magickFromKey(x.get<std::string>()));
             if (known) magicks = known;
         }
+        look = readLook(j);
+        if (const json p = j.value("play", json()); p.is_object()) try {
+            PlaySetup s;
+            s.wizards = glm::clamp(wholeNumber(p.at("wizards")), 2, kMaxPlayers);
+            s.bots = BotLevel(glm::clamp(wholeNumber(p.at("bots")), int(BotLevel::Easy), int(BotLevel::Hard)));
+            const int mode = wholeNumber(p.at("mode"));
+            s.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
+            s.map = p.value("map", "").substr(0, 64);
+            play = s;
+        } catch (const std::exception&) {}
+        if (const json p = j.value("night", json()); p.is_object()) try {
+            const int wizards = glm::clamp(wholeNumber(p.at("wizards")), 1, kMaxPlayers), bots = glm::clamp(wholeNumber(p.at("bots")), int(BotLevel::Easy), int(BotLevel::Hard));
+            night.wizards = wizards;
+            night.bots = BotLevel(bots);
+        } catch (const std::exception&) {}
+        if (const json p = j.value("host", json()); p.is_object()) try {
+            HostSetup s;
+            s.name = p.value("name", "").substr(0, 32);
+            s.port = glm::clamp(wholeNumber(p.at("port")), 1, 65535);
+            s.places = glm::clamp(wholeNumber(p.at("places")), 2, kMaxPlayers);
+            s.play.places = u8(glm::clamp(wholeNumber(p.at("bots")), 0, kMaxPlayers));
+            s.play.bots = BotLevel(glm::clamp(wholeNumber(p.at("strength")), int(BotLevel::Easy), int(BotLevel::Hard)));
+            const int mode = wholeNumber(p.at("mode"));
+            s.play.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
+            s.play.map = p.value("map", "").substr(0, 64);
+            host = s;
+        } catch (const std::exception&) {}
         if (const json m = j.value("servers", json()); m.is_array())
             for (auto it = m.rbegin(); it != m.rend(); ++it) // the newest is remembered last
                 if (it->is_object()) try {
@@ -133,6 +162,7 @@ void Settings::load(const std::filesystem::path& file) {
     } catch (const std::exception& e) {
         logInfo("settings: {}", e.what());
     }
+    if (lastMap.empty() || lastMap.size() > 64 || !std::all_of(lastMap.begin(), lastMap.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; })) lastMap = Settings().lastMap; // a name, never a path
     port = glm::clamp(port, 1, 65535);
     if (gfx.msaa != 1 && gfx.msaa != 2 && gfx.msaa != 4 && gfx.msaa != 8) gfx.msaa = 4;
     gfx.shadowSize = glm::clamp(gfx.shadowSize, 0, 4096);
@@ -158,6 +188,10 @@ void Settings::save(const std::filesystem::path& file) const {
     j["magicks"] = json::array();
     for (int i = 0; i < kMagickCount; ++i)
         if (hasMagick(magicks, Magick(i))) j["magicks"].push_back(magickKey(Magick(i)));
+    if (look) j["look"] = writeLook(*look);
+    j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", play.mode == kNoVote ? 0 : int(play.mode)}, {"map", play.map}};
+    j["night"] = {{"wizards", night.wizards}, {"bots", int(night.bots)}};
+    j["host"] = {{"name", host.name}, {"port", host.port}, {"places", host.places}, {"bots", int(host.play.places)}, {"strength", int(host.play.bots)}, {"mode", host.play.mode == kNoVote ? 0 : int(host.play.mode)}, {"map", host.play.map}};
     j["servers"] = json::array();
     for (const RecentServer& r : servers) j["servers"].push_back({{"name", r.name}, {"address", r.address}, {"port", r.port}});
     for (int i = 0; i < kActionCount; ++i) j["keys"][kActionKeys[i]] = {keys[size_t(i)].mouse, keys[size_t(i)].code};

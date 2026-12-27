@@ -5,12 +5,13 @@
 static const char* kUsage =
     "wizzwar_stats FOLDER [options]     adds up the matches that a server has recorded\n"
     "  --map NAME          only this map, for example ember_rift\n"
-    "  --mode MODE         only tdm, lws or capture\n"
+    "  --mode MODE         only tdm, lws, capture or night\n"
     "  --since YYYY-MM-DD  only matches from this day on\n"
     "  --balance ID        only matches with this version of the balance files\n"
     "  --groups            beams, rocks, mines and so on instead of every single mix\n"
     "  --top N             length of the lists (default: 10)\n"
-    "  --early             also count matches that ended early\n";
+    "  --early             also count matches that ended early\n"
+    "  --bots              also count matches with bots\n";
 
 int main(int argc, char** argv) {
     using namespace wz;
@@ -30,6 +31,7 @@ int main(int argc, char** argv) {
         else if (a == "--top") o.top = std::atoi(value().c_str());
         else if (a == "--groups") o.groups = true;
         else if (a == "--early") o.early = true;
+        else if (a == "--bots") o.bots = true;
         else if (a.starts_with("-") || !folder.empty()) {
             std::fputs(kUsage, stderr);
             return a == "--help" ? 0 : 2;

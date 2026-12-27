@@ -197,6 +197,29 @@ const Phrase kFight[] = {
      {{{81, 4}, {77, 2}, {73, 2}, {81, 3}, {74, 1}, {73, 4}, {74, 2}, {79, 2}, {75, 3}, {79, 1}, {81, 2}, {76, 2}, {73, 4}}}},
 };
 
+// The Long Night: darker, with bells
+const Phrase kNight[] = {
+    {{Dm, Dm, Gm, Dm, Bb, Gm, A, A},
+     {{{74, 3}, {77, 1}, {76, 2}, {74, 2}, {70, 3}, {74, 1}, {69, 4}, {77, 3}, {74, 1}, {79, 2}, {77, 2}, {76, 4}, {73, 4}}}},
+    {{Dm, Eb, Dm, Eb, Gm, Bbm, A, A},
+     {{{81, 2}, {79, 2}, {79, 3}, {75, 1}, {77, 2}, {74, 2}, {75, 4}, {74, 2}, {79, 2}, {77, 3}, {73, 1}, {76, 2}, {73, 2}, {69, 4}}}},
+    {{Bb, Dm, C, Gm, Bb, Dm, Eb, A},
+     {{{77, 4}, {81, 3}, {77, 1}, {79, 4}, {74, 2}, {70, 2}, {74, 2}, {77, 2}, {81, 4}, {79, 2}, {75, 2}, {73, 4}}}},
+    {{Dm, Dm, Bbm, Bbm, Dm, Dm, Asus, A},
+     {{{69, 1.5f}, {74, 0.5f}, {77, 2}, {81, 4}, {82, 3}, {77, 1}, {73, 4}, {74, 1.5f}, {77, 0.5f}, {81, 2}, {86, 4}, {81, 2}, {79, 2}, {76, 2}, {73, 2}}}},
+};
+// For the Lich: half a tone up and down again, without rest
+const Phrase kLich[] = {
+    {{Dm, Eb, Dm, Eb, Bbm, Dm, Eb, A},
+     {{{74, 1}, {75, 1}, {74, 2}, {79, 2}, {75, 2}, {77, 1}, {79, 1}, {77, 2}, {75, 4}, {73, 2}, {77, 2}, {81, 4}, {82, 2}, {79, 2}, {81, 2}, {73, 2}}}},
+    {{Dm, Bbm, Eb, A, Dm, Bbm, Eb, A},
+     {{{81, 3}, {77, 1}, {85, 2}, {82, 2}, {79, 3}, {75, 1}, {76, 2}, {73, 2}, {81, 3}, {86, 1}, {85, 4}, {87, 2}, {82, 2}, {81, 4}}}},
+    {{Gm, Eb, Bbm, A, Gm, Eb, A, A},
+     {{{74, 2}, {70, 2}, {79, 4}, {77, 2}, {73, 2}, {76, 4}, {82, 2}, {79, 2}, {87, 3}, {86, 1}, {85, 4}, {81, 2}, {73, 2}}}},
+    {{Dm, Dm, Eb, Eb, Bbm, Bbm, A, A},
+     {{{74, 4}, {69, 2}, {74, 2}, {75, 4}, {79, 2}, {75, 2}, {77, 4}, {73, 2}, {77, 2}, {76, 2}, {79, 2}, {81, 4}}}},
+};
+
 constexpr int kMaxNotes = 220;
 struct Voice {
     const Note* note = nullptr; // null = free
@@ -263,7 +286,7 @@ struct Music::Impl {
     const Phrase* before = nullptr;
     struct { int pattern = 0, lead = 0; bool melody = true, still = false; } arrangement;
 
-    float beatSeconds() const { return mood == Tune::Calm ? 60.f / 78 : 60.f / 106; }
+    float beatSeconds() const { return 60.f / (mood == Tune::Calm ? 78.f : mood == Tune::Night ? 92.f : mood == Tune::Lich ? 124.f : 106.f); }
     int beats() const { return mood == Tune::Calm ? 3 : 4; }
     float random(float a, float b) { return a + (b - a) * float(rng() >> 8) / float(1 << 24); }
     bool chance(float p) { return random(0, 1) < p; }
@@ -332,7 +355,7 @@ struct Music::Impl {
     }
 
     void nextPhrase() {
-        const Phrase* all = mood == Tune::Calm ? kCalm : kFight;
+        const Phrase* all = mood == Tune::Calm ? kCalm : mood == Tune::Night ? kNight : mood == Tune::Lich ? kLich : kFight;
         phrase = part == 0 ? all : before;
         while (part > 0 && phrase == before) phrase = &all[chance(0.25f) ? 0 : rng() % 4];
         before = phrase;
@@ -429,6 +452,58 @@ struct Music::Impl {
         });
     }
 
+    void bell(float at, float pitch, float loud) { note(Celesta, pitch, at, loud, {.pan = 0.1f, .send = 0.75f}); } // far below its range it sounds like a church
+
+    void pauseBar() { // between two waves: held notes, a slow pulse, and the bell far away
+        const float beat = beatSeconds();
+        const Chord& c = phrase->chords[size_t(bar)];
+        const int root = within(c.bass, 38);
+        if (fresh()) {
+            const float len = float(lasts()) * 4 * beat;
+            chordOn(Strings, c, 0, len - 0.2f, 0.056f, 53, {.attack = 1.1f, .release = 1.8f, .send = 0.45f});
+            note(Strings, float(within(c.bass, 36)), 0, 0.080f, {.seconds = len - 0.2f, .attack = 0.8f, .release = 1.5f, .send = 0.15f});
+            if (bar >= 4) chordOn(Choir, c, 0.2f, len - 0.4f, 0.046f, 57, {.attack = 1.6f, .release = 2.0f, .send = 0.6f});
+        }
+        if (bar % 4 == 0) bell(0, 50, 0.20f);
+        note(BigDrum, 60, 0, 0.17f, {.send = 0.2f});
+        note(BigDrum, 60, 0.34f, 0.11f, {.send = 0.2f}); // a heart
+        const int wave[4] = {root, within(c.tones[2], root), root + 12, within(c.tones[1], root + 12)};
+        for (int i = 0; i < 4; ++i) note(Harp, float(wave[i]), float(i) * beat, (i ? 0.15f : 0.21f) * random(0.85f, 1.1f), {.pan = -0.25f + 0.1f * float(i), .send = 0.4f});
+        if (chance(0.45f)) note(Celesta, float(within(c.tones[size_t(rng() % 3)], 76)), beat * (1.5f + float(rng() % 3)), 0.060f, {.pan = random(-0.6f, 0.6f), .send = 0.8f});
+    }
+
+    void lichBar() {
+        const float beat = beatSeconds(), six = beat / 4;
+        const Chord& c = phrase->chords[size_t(bar)];
+        const int root = within(c.bass, 38), fifth = within(c.tones[2], root);
+        const bool wild = level >= 2;
+        if (fresh()) {
+            const float len = float(lasts()) * 4 * beat;
+            chordOn(Choir, c, 0, len - 0.12f, wild ? 0.085f : 0.068f, 57, {.attack = 0.18f, .release = 0.8f, .send = 0.5f});
+            chordOn(Strings, c, 0, len - 0.12f, 0.056f, 53, {.attack = 0.10f, .release = 0.6f, .send = 0.35f});
+            note(Strings, float(within(c.bass, 36)), 0, 0.10f, {.seconds = len - 0.12f, .attack = 0.08f, .release = 0.5f, .send = 0.1f});
+        }
+        if (bar % 4 == 0) bell(0, 50, 0.24f), bell(0, 51, 0.09f); // cracked
+        const int run[8] = {root, root, root + 1, root, fifth, root, root + 1, root};
+        for (int i = 0; i < 8; ++i) {
+            const float loud = (i % 2 == 0 ? 0.33f : 0.22f) * random(0.92f, 1.05f);
+            note(Spiccato, float(run[i]), float(i) * beat / 2, loud, {.seconds = 0.08f, .attack = 0.010f, .release = 0.18f, .pan = 0.28f, .send = 0.22f});
+            if (wild) note(Spiccato, float(run[i] + 12), float(i) * beat / 2 + six, loud * 0.55f, {.seconds = 0.05f, .attack = 0.010f, .release = 0.14f, .pan = -0.3f, .send = 0.25f});
+        }
+        auto hit = [&](Instrument i, int at, float loud, float pitch = 60) { note(i, pitch, float(at) * six, loud * random(0.9f, 1.06f), {.pan = i == Tick ? 0.35f : i == Tom ? -0.2f : 0.f, .send = i == BigDrum ? 0.14f : 0.24f}); };
+        for (int at : {0, 6, 10}) hit(BigDrum, at, at ? 0.27f : 0.40f, 58);
+        if (wild) hit(BigDrum, 14, 0.24f, 58);
+        for (int at = 2; at < 16; at += wild ? 2 : 4) hit(Tom, at, at % 4 == 2 ? 0.13f : 0.09f, 62);
+        if (bar % 4 == 3)
+            for (int at = 10; at < 16; ++at) hit(Tom, at, 0.07f + 0.018f * float(at - 10), 56.f + float(at - 10));
+        if (!arrangement.melody) return;
+        melody([&](int p, float at, float beats) {
+            const float len = beats * beat;
+            note(Horn, float(p - 12), at * beat, 0.150f, {.seconds = len * 0.9f, .attack = 0.04f, .release = 0.3f, .pan = -0.15f, .send = 0.35f});
+            if (wild) note(Choir, float(p), at * beat, 0.070f, {.seconds = len * 0.92f, .attack = 0.08f, .release = 0.4f, .send = 0.5f});
+        });
+    }
+
     void ending(bool won) {
         const float beat = beatSeconds();
         const Chord chords[2][3] = {{Gm, Eb, Dm}, {Bb, C, D}};
@@ -475,7 +550,12 @@ struct Music::Impl {
             bar = 0;
         }
         if (mood == Tune::Calm) calmBar();
-        else matchBar();
+        else if (mood == Tune::Lich) lichBar();
+        else if (mood == Tune::Night && level == 0) pauseBar();
+        else {
+            if (mood == Tune::Night && bar % 8 == 0) bell(0, 50, 0.17f);
+            matchBar();
+        }
         ++bar;
         untilBar = int(beatSeconds() * float(beats()) * kRate);
     }
@@ -485,10 +565,11 @@ struct Music::Impl {
         const Tune next = Tune(w / 4);
         level = w % 4;
         if (next == mood) return;
-        const bool end = next == Tune::Won || next == Tune::Lost, running = mood == Tune::Match;
+        const bool end = next == Tune::Won || next == Tune::Lost, running = isFight(mood);
         const int beat = int(beatSeconds() * kRate);
         if (end && running && sinceBeat % beat > 64) return; // wait for the beat
-        hush(end ? 0.7f : mood == Tune::Silent ? 0.1f : 2.2f);
+        if (isFight(next) && running && untilBar > 0) return; // or for the end of the bar
+        hush(end ? 0.7f : isFight(next) && running ? 1.1f : mood == Tune::Silent ? 0.1f : 2.2f);
         mood = next;
         phrase = nullptr;
         before = nullptr;

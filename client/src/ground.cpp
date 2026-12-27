@@ -151,6 +151,7 @@ Ground::Layer Ground::layer(const json& j) const {
     l.scale = j.value("scale", 1.f);
     l.angle = j.value("angle", 0.f) * kPi / 180;
     l.rough = j.value("rough", 0.25f);
+    l.gloss = j.value("gloss", l.pattern == Ice ? 1.f : l.pattern == Tiles ? 0.30f : l.pattern == Flagstones || l.pattern == Basalt || l.pattern == Cobble ? 0.20f : l.pattern == Snow ? 0.10f : 0.f);
     l.noise = j.value("noise", -1.f);
     l.noiseScale = j.value("noiseScale", 0.12f);
     l.width = j.value("width", 1.f);
@@ -352,9 +353,28 @@ GroundPicture Ground::paint(float texels, const std::atomic<bool>* stop) const {
                 t[3] = static_cast<unsigned char>(glm::clamp(0.5f + hole / (2 * kGapRange), 0.f, 1.f) * 255 + 0.5f);
             }
     };
+    // The second picture, with 6 texels per unit
+    g.fw = std::max(1, int(g.half.x * 12)), g.fh = std::max(1, int(g.half.y * 12));
+    g.field.resize(size_t(g.fw) * size_t(g.fh) * 4);
+    std::atomic<int> nextField{0};
+    auto workField = [&] {
+        for (int y; (y = nextField++) < g.fh && !(stop && *stop);)
+            for (int x = 0; x < g.fw; ++x) {
+                const vec2 p = (vec2(float(x), float(y)) + 0.5f) / vec2(float(g.fw), float(g.fh)) * 2.f * g.half - g.half;
+                const float water = m_water.empty() ? 20.f : sample(m_water, p);
+                float edge, gloss = top(p, edge).gloss;
+                gloss *= 0.55f + 0.45f * step(0.35f, 0.6f, fbm(p * 0.35f, 90));                   // worn in some places
+                if (water < 1.4f) gloss = std::max(gloss, 0.75f * (1 - step(0.3f, 1.4f, water))); // splashed
+                unsigned char* t = &g.field[(size_t(y) * size_t(g.fw) + size_t(x)) * 4];
+                t[0] = static_cast<unsigned char>(glm::clamp(gloss, 0.f, 1.f) * 255 + 0.5f);
+                t[1] = static_cast<unsigned char>(glm::clamp(0.5f + water / (2 * kGapRange), 0.f, 1.f) * 255 + 0.5f);
+                t[2] = 0, t[3] = 255;
+            }
+    };
+    auto both = [&] { work(), workField(); };
     std::vector<std::thread> threads;
-    for (unsigned i = 1; i < std::min(8u, std::max(2u, std::thread::hardware_concurrency()) - 1); ++i) threads.emplace_back(work);
-    work();
+    for (unsigned i = 1; i < std::min(8u, std::max(2u, std::thread::hardware_concurrency()) - 1); ++i) threads.emplace_back(both);
+    both();
     for (std::thread& t : threads) t.join();
     return g;
 }

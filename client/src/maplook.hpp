@@ -59,7 +59,8 @@ private:
 class MapLooks {
 public:
     static constexpr size_t kKept = 3; // the last ones that were shown or prepared
-    using Upload = std::function<std::shared_ptr<const MapOnCard>(const GroundPicture&, const MapMeshes&)>;
+    // Called in the thread that makes the map. What it returns is called by the main thread and gives the finished map
+    using Upload = std::function<std::function<std::shared_ptr<const MapOnCard>()>(const GroundPicture&, const MapMeshes&)>;
     MapLooks(std::function<Bounds(const std::string&)> bounds, Upload upload) : m_bounds(std::move(bounds)), m_upload(std::move(upload)) {}
     ~MapLooks();
     MapLooks(const MapLooks&) = delete;
@@ -73,6 +74,7 @@ public:
 private:
     struct Job {
         std::shared_ptr<MapLook> look;
+        std::function<std::shared_ptr<const MapOnCard>()> send;
         bool later = false;
         std::atomic<bool> stop{false}, done{false};
         std::exception_ptr error;

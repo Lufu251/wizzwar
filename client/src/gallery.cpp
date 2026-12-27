@@ -67,7 +67,7 @@ void Gallery::restart() {
             a.core.facing = i == 0 ? 0 : kPi;
         }
         a.health = i == 0 ? m_match.gd.wizard.health : lethal ? 1.f : m_match.gd.sandbox.dummyHealth;
-        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.ward = a.regenTime = a.protect = a.core.cooldown = 0;
+        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.ward = a.regenTime = a.tired = a.protect = a.core.cooldown = 0;
         a.resistMask = 0;
         a.core.queue.clear();
         a.core.cast = CastState::None;
@@ -207,6 +207,7 @@ void Gallery::draw(float dt, float shakeScale) {
     c.mode = m_match.mode;
     c.roster = &m_fighters;
     m_scene.previewLook = m_bots.empty() ? look : -1;
+    m_scene.previewWear = wear;
     m_scene.mapPicture = empty;
     m_scene.build(view(), c, paused ? 0.f : dt * speed, shakeScale, freeCamera ? &m_camera : nullptr);
     m_scene.previewLook = -1;
@@ -324,7 +325,7 @@ void Gallery::panel(Tuning& tune, const FrameTimes& times) {
     ImGui::Checkbox("Repeat", &running);
     ImGui::SameLine();
     ImGui::Checkbox("Victory", &victory);
-    ImGui::SliderInt("Look of the wizard", &look, 0, kLooks - 1);
+    ImGui::SliderInt("Look of the wizard", &look, 0, kMaxPlayers - 1);
     ImGui::Separator();
     ImGui::SliderFloat("Speed", &speed, 0.05f, 1, "%.2fx");
     for (float s : {1.f, 0.5f, 0.2f, 0.1f}) {

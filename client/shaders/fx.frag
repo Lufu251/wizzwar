@@ -75,9 +75,10 @@ void main() {
         break; }
     case 8: { // scorch mark: uv -1..1. r = heat, g = seed
         float r = length(inUv), n = noise(inUv * 3.5 + inColor.g * 40) * 0.6 + noise(inUv * 9 + inColor.g * 90) * 0.4;
-        a = smoothstep(1.0, 0.55, r + (n - 0.5) * 0.9) * 0.85;
+        float streak = noise(vec2(atan(inUv.y, inUv.x) * 5 + 20, r * 1.5 + inColor.g * 31)); // rays of soot
+        a = smoothstep(1.0, 0.15, r + (streak - 0.5) * 0.55 + (n - 0.5) * 0.35) * 0.62; // thin at the edge: burnt ground, no hole
         float ember = smoothstep(0.10, 0.0, abs(n - 0.5)) * smoothstep(0.85, 0.2, r);
-        c = vec3(0.012, 0.009, 0.010) + vec3(2.2, 0.42, 0.04) * ember * inColor.r * (0.7 + 0.3 * sin(t * 6 + n * 30));
+        c = vec3(0.030, 0.021, 0.018) + vec3(2.2, 0.42, 0.04) * ember * inColor.r * (0.7 + 0.3 * sin(t * 6 + n * 30));
         glow = 0;
         a *= smoothstep(1.0, 0.8, length(inUv)); // round, whatever the noise does
         break; }
@@ -187,7 +188,7 @@ void main() {
     case 10: { // rune circle: uv -1..1
         float r = length(inUv), g = atan(inUv.y, inUv.x) / 6.2831853;
         float w = fwidth(r) + 0.003;
-        a = smoothstep(w, 0.0, abs(r - 0.95) - 0.012) + smoothstep(w, 0.0, abs(r - 0.72) - 0.008);
+        a = smoothstep(w, 0.0, abs(r - 0.95) - 0.012) + 0.45 * smoothstep(w, 0.0, abs(r - 0.72) - 0.005);
         vec2 cell = vec2(fract(g * 18), (r - 0.835) / 0.09), id = vec2(floor(g * 18), 3);
         if (abs(cell.y) < 1) { // strokes on a 3 x 3 grid per sign
             vec2 k = vec2(cell.x * 1.5 - 0.25, cell.y * 0.5 + 0.5) * 3;
@@ -201,6 +202,8 @@ void main() {
     }
     a *= inColor.a;
     if ((inPatternAndFlag & 64) != 0) a *= smoothstep(0.498, 0.503, textureLod(textures[GROUND_TEXTURE], inGround / scene.ground.xy * 0.5 + 0.5, 0).a); // not over a hole
+    if (soft || inPattern == 5)
+        for (int k = 0; k < 16 && scene.bodies[k].z > 0; ++k) a *= overBody(scene.bodies[k], gl_FragCoord.xy);
     if (soft) a *= clamp((linearDepth(texture(depthTex, gl_FragCoord.xy * scene.viewport.zw).r) - linearDepth(gl_FragCoord.z)) / 0.5 + 0.2, 0, 1);
     outColor = vec4(c * a, a * (1 - glow));
 }

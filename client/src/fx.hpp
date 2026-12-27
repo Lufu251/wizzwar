@@ -68,6 +68,9 @@ public:
     void iceFly(SceneFrame& f, const ProjectileState& p, float dt);
     void structure(SceneFrame& f, const StructureState& s, float dt);
     void selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt); // resistances and the heal shield, one bit per element
+    struct Grave { vec2 pos; float age, life; };
+    std::vector<Grave> graves; // where somebody is about to climb out
+    void drawGraves(SceneFrame& f, float dt);
     void drawMeteors(SceneFrame& f, float dt);
     void hasteTrail(SceneFrame& f, u8 actor, vec2 pos, bool on, float dt);
     void crystal(SceneFrame& f, glm::vec3 pos, glm::vec3 dir, float length, float width, glm::vec3 glow, float turn) const;
@@ -76,6 +79,7 @@ public:
     void emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life);
     void scatter(Element e, glm::vec3 pos, vec2 dir, int count, float speed, float size, float life);
     void smoke(glm::vec3 pos, glm::vec3 color, int count, float speed, float size, float life, float alpha = 0.55f);
+    void ripple(vec2 pos, float strength); // something fell into the water. Nothing happens on land
     void ring(vec2 pos, float radius, glm::vec3 color, float life = 0.45f);
 
     // Fire spray and Earth projectile, stage by stage
@@ -164,6 +168,7 @@ private:
     void add(Particle p);
     void chunk(Chunk c);
     void chips(glm::vec3 pos, vec2 dir, int count, float speed, float size, float heat);
+    void bones(vec2 pos, vec2 dir); // a skeleton falls apart
     void mark(int pattern, vec2 pos, float size, float life, float heat);
     float reach(vec2 from, vec2 dir, float range) const; // until the first wall
     float hole(vec2 p) const;           // distance to the nearest hole in the ground, negative inside
@@ -189,6 +194,7 @@ private:
     std::vector<Chunk> m_chunks;
     std::vector<Bolt> m_bolts;
     std::vector<Ring> m_rings;
+    std::vector<glm::vec4> m_ripples; // x, z, age, strength
     std::vector<Mark> m_marks;
     std::vector<Flash> m_flashes;
     std::vector<Rune> m_runes;
@@ -201,6 +207,7 @@ private:
     vec2 m_lastImpact{0};
     float m_lastImpactAt = -10;
     struct Touch { vec2 pos; float at; };
+    std::map<u8, vec2> m_blow; // direction of the hit that killed
     std::map<int, Touch> m_bounces; // where beams come off barriers, by actor and leg
     float m_markStay = 1; // shortens the life of new marks on the ground
     std::map<u8, float> m_scorchTimer, m_charge;

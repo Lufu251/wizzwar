@@ -59,7 +59,7 @@ struct Lobby : Net {
     void join(size_t count) {
         while (all.size() < count) { // one after the other, so that all[n] is player n
             all.push_back(&add("P" + std::to_string(all.size())));
-            REQUIRE(until(4, [&] { return first().players.size() == all.size() && all.back()->state == S::Lobby; }));
+            REQUIRE(until(4, [&] { return size_t(std::count_if(first().players.begin(), first().players.end(), [](const RosterEntry& p) { return p.bot == BotLevel::None; })) == all.size() && all.back()->state == S::Lobby; }));
         }
     }
     const RosterMsg& first() const { return all[0]->roster; }

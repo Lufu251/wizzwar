@@ -11,6 +11,7 @@ namespace wz {
 struct SummaryOptions {
     std::string map = {}, mode = {}, balance = {}, since = {}; // empty = all. since: YYYY-MM-DD
     bool early = false;  // also matches that ended early
+    bool bots = false;   // also matches with bots
     bool groups = false; // beams, rocks, ... instead of every single mix
     int top = 10;
 };
@@ -26,7 +27,7 @@ private:
     struct Line { double casts = 0, hits = 0, damage = 0, kills = 0, friendKills = 0, selfKills = 0, reflectedKills = 0; };
     struct Place { int matches = 0, blue = 0, red = 0, draw = 0; double seconds = 0, contested = 0, held[2]{}; };
     SummaryOptions m_opt;
-    int m_matches = 0, m_early = 0, m_other = 0;
+    int m_matches = 0, m_early = 0, m_bots = 0, m_other = 0;
     double m_seconds = 0, m_deaths = 0, m_selfKills = 0, m_friendKills = 0;
     std::string m_first, m_last;
     std::map<std::string, Line> m_spells;

@@ -37,7 +37,7 @@ public:
     ~Device();
     Device(const Device&) = delete;
 
-    Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible);
+    Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool hostVisible, bool alone = false);
     void destroy(Buffer& b);
     Image createImage(VkExtent2D size, VkFormat format, VkImageUsageFlags usage, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     void destroy(Image& i);

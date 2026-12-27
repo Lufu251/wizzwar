@@ -83,6 +83,12 @@
     "bodyHit":     { "volume": 0.55, "vary": 0.10 },
     "hitConfirm":  { "volume": 0.42, "vary": 0.04 },
     "crumble":     { "volume": 0.80, "vary": 0.06 },
+    "rise":        { "volume": 0.70, "vary": 0.08 },   // somebody climbs out of a grave
+    "foeVoice":    { "volume": 0.62, "vary": 0.09 },   // an enemy is about to cast
+    "lichVoice":   { "volume": 0.80, "vary": 0.05 },
+    "lichCall":    { "volume": 0.60, "vary": 0 },
+    "boneStep":    { "volume": 0.16, "vary": 0.16 },
+    "incoming":    { "volume": 0.55, "vary": 0 },      // a shot from far away is about to hit us
     "ambience":    { "volume": 0.16, "vary": 0 },
     "stepWater":   { "volume": 0.12, "vary": 0.18 },
     "step":        { "volume": 0.13, "vary": 0.14 },

@@ -11,16 +11,20 @@ namespace wz {
 // Turns the plain blocks of a map into masonry, rock, crystals and hedges. Everything stays inside the outline of its block,
 // so what looks solid is solid. Loose decoration on the ground stays below knee height, so it never looks like cover.
 // The styles come from data/effects/arenas.json.
-enum class Shape : u8 { Cube, Brick, Drum, Rock, Prism, Blob, Cone, Cliff, CliffBox, Disc, Count };
+enum class Shape : u8 { Cube, Brick, Drum, Rock, Prism, Blob, Cone, Cliff, CliffBox, Peak, Disc, Count };
+
+enum class Material : u8 { Dull, Stone, Metal, Ice, Cloth }; // how it shines, see mesh.frag
 
 struct Piece {
     Shape shape = Shape::Cube;
+    Material material = Material::Dull;
     std::string model; // a model file instead of a shape; "color" tints it
     glm::mat4 m{1};
     glm::vec3 color{1}, glow{0};
     float reach = 1;   // size, for leaving out what is off the screen
     bool prop = true;  // opens up in front of hidden wizards
     bool shadow = true;
+    Piece& as(Material m) { return material = m, *this; }
 };
 struct GlowSpot { glm::vec3 pos, color; float power, radius; };
 

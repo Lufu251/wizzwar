@@ -38,14 +38,14 @@ MagickSet Ui::taken() {
 
 // ---------------------------------------------------------------- magicks to take along
 
-void Ui::magickRow(const char* label) {
+void Ui::magickRow(const char* label, bool look) { // look: with a button for the looks of the wizard
     const GameData* gd = rules();
     if (!gd) return;
     const float w = 170, top = ImGui::GetCursorPosY();
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(label);
     // Its elements and its name, one magick after the other, in as many lines as it takes
-    const float x0 = std::max(px(140), ImGui::CalcTextSize(label).x + px(46)), x1 = ImGui::GetContentRegionMax().x - px(w + 14), line = px(36), r = px(13); // below the other rows of the training panel
+    const float x0 = std::max(px(140), ImGui::CalcTextSize(label).x + px(46)), x1 = ImGui::GetContentRegionMax().x - px((look ? 2 * w + 10 : w) + 14), line = px(36), r = px(13); // below the other rows of the training panel
     const ImVec2 window = ImGui::GetWindowPos();
     ImDrawList* d = ImGui::GetWindowDrawList();
     float x = x0, y = top + px(5);
@@ -63,6 +63,10 @@ void Ui::magickRow(const char* label) {
     if (!set) text(d, m_body, px(small), {window.x + x0, window.y - ImGui::GetScrollY() + y + px(5)}, warn, "None", 0, false);
     ImGui::SetCursorPosY(y + line);
     const float end = ImGui::GetCursorPosY();
+    if (look) {
+        ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(2 * w + 10), top});
+        if (button("Your wizard", {w, 44})) trail.open(Screen::Wizard);
+    }
     ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(w), top});
     if (button("Change###magicks", {w, 44})) trail.open(Screen::Magicks);
     ImGui::SetCursorPosY(std::max(end, ImGui::GetCursorPosY()));
@@ -148,11 +152,18 @@ void Ui::outcomeCard(const Outcome& r, const ElementSet& s, const char* how, glm
     text(d, m_title, px(strong), {o.x + pad, o.y + px(170)}, gold, fit(m_title, px(strong), r.name, w - 2 * pad), 0, false);
     float y = o.y + px(205);
     const size_t numbers = size_t(r.damage >= 0.5f) + size_t(r.healing >= 0.5f); // these come first
+    const float room = w - 2 * pad - px(18);
+    auto needs = [&](float size) { // with this size of the text
+        float all = 0;
+        for (const std::string& f : r.facts) all += m_body->CalcTextSizeA(size, FLT_MAX, room, f.c_str()).y + px(4);
+        return all;
+    };
+    const float letters = y + needs(px(strong)) <= o.y + h - px(6) ? px(strong) : y + needs(px(body)) <= o.y + h - px(6) ? px(body) : px(small);
     for (size_t i = 0; i < r.facts.size(); ++i) {
-        const float room = w - 2 * pad - px(18), tall = m_body->CalcTextSizeA(px(small), FLT_MAX, room, r.facts[i].c_str()).y;
+        const float tall = m_body->CalcTextSizeA(letters, FLT_MAX, room, r.facts[i].c_str()).y;
         if (y + tall > o.y + h - px(6)) break;
-        d->AddNgonFilled({o.x + pad + px(5), y + px(11)}, px(4), i < numbers ? gold : line, 4);
-        d->AddText(m_body, px(small), {o.x + pad + px(18), y}, i < numbers ? white : bright, r.facts[i].c_str(), nullptr, room);
+        d->AddNgonFilled({o.x + pad + px(5), y + letters * 0.55f}, px(4), i < numbers ? gold : line, 4);
+        d->AddText(m_body, letters, {o.x + pad + px(18), y}, i < numbers ? white : bright, r.facts[i].c_str(), nullptr, room);
         y += tall + px(4);
     }
     ImGui::Dummy({w, h});
@@ -206,7 +217,7 @@ void Ui::bookMix(const GameData& gd) {
         }
         return;
     }
-    const float w = (full - 2 * gap) / 3, h = 366;
+    const float w = (full - 2 * gap) / 3, h = 400;
     outcomeCard(castForward(m_bookMix, gd), m_bookMix, "Forward: {cast}", {w, h});
     ImGui::SameLine(0, px(gap));
     outcomeCard(castAround(m_bookMix, gd), m_bookMix, "Around you: {area} + {cast}", {w, h}, true);
@@ -225,7 +236,7 @@ void Ui::bookMix(const GameData& gd) {
         t[0] = char(std::toupper(t[0]));
         for (const std::string& f : magickFacts(m, gd)) facts += (facts.empty() ? "" : "   ") + f;
         const float x = o.x + px(330);
-        text(d, m_body, px(small), {x, o.y + px(18)}, white, fit(m_body, px(small), t, o.x + px(full) - x - px(inside)), 0, false);
+        text(d, m_body, px(body), {x, o.y + px(16)}, white, fit(m_body, px(body), t, o.x + px(full) - x - px(inside)), 0, false);
         text(d, m_body, px(small), {x, o.y + px(52)}, soft, facts + (hasMagick(taken(), m) ? "   You take it along" : "   Not among those you take along"), 0, false);
         ImGui::Dummy({px(full), bar});
         return;
@@ -335,20 +346,20 @@ void Ui::bookEffects(const GameData& gd) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     keyNote("Each effect stands next to your elements while it lasts, with a ring that runs out: bad ones to the left, good ones to the right.");
     const float full = ImGui::GetContentRegionAvail().x;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(gap), px(8)});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(gap), px(5)});
     for (int i = 0; i < kEffects; ++i) {
         const Effect::Kind k = Effect::Kind(i);
-        const float seconds[] = {gd.wet.duration, gd.burning.duration, 0, 0, gd.haste.duration, gd.ward.duration, gd.ward.resistanceDuration, gd.ward.healDuration, 0};
+        const float seconds[] = {gd.wet.duration, gd.burning.duration, 0, 0, gd.self.healRecovery, gd.haste.duration, gd.ward.duration, gd.ward.resistanceDuration, gd.ward.healDuration, 0};
         static_assert(std::size(seconds) == kEffects);
         const ImVec2 o = ImGui::GetCursorScreenPos();
-        const float h = px(66);
+        const float h = px(61);
         plate(d, {o.x, o.y, o.x + full, o.y + h}, look::card, faded(helps(k) ? good : bad, 0.6f));
         const glm::vec2 c{o.x + px(40), o.y + h / 2};
         d->AddCircleFilled(im(c), px(25), ink, 36);
         ring(d, c, px(25), 0.7f, k == Effect::Kind::Haste ? gold : k == Effect::Kind::Safe ? bright : of(effectElement(k)), px(4));
         effectSign(d, {k, 1, 1, u16(k == Effect::Kind::Resist ? 1 << int(Fire) : 0)}, c, px(15));
-        text(d, m_title, px(strong), {o.x + px(84), o.y + px(seconds[i] > 0 ? 9 : 20)}, white, effectName(k), 0, false);
-        if (seconds[i] > 0) text(d, m_body, px(small), {o.x + px(84), o.y + px(39)}, soft, std::format("{:.0f} seconds", seconds[i]), 0, false);
+        text(d, m_title, px(strong), {o.x + px(84), o.y + px(seconds[i] > 0 ? 7 : 18)}, white, effectName(k), 0, false);
+        if (seconds[i] > 0) text(d, m_body, px(small), {o.x + px(84), o.y + px(36)}, soft, std::format("{}{:.0f} seconds", k == Effect::Kind::Tired ? "up to " : "", seconds[i]), 0, false);
         const float x = o.x + px(230), room = o.x + full - x - px(inside), tall = keyText(nullptr, {}, px(small), room, bright, effectText(k));
         keyText(d, {x, o.y + (h - tall) / 2 + px(5)}, px(small), room, bright, effectText(k));
         ImGui::Dummy({full, h});

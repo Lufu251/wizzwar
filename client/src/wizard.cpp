@@ -1,4 +1,5 @@
 #include "wizard.hpp"
+#include "looks.hpp"
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -10,7 +11,7 @@ namespace wz {
 static constexpr float kTau = 6.28318530718f;
 
 const std::set<std::string>& replacedMageParts() {
-    static const std::set<std::string> s = {"Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff", "Mage_Hat", "Mage_Cape", "Mage_Body"};
+    static const std::set<std::string> s = {"Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff", "Mage_Hat", "Mage_Cape", "Mage_Body", "Skeleton_Mage_Hat", "Skeleton_Mage_Body", "Skeleton_Staff"};
     return s;
 }
 
@@ -75,15 +76,18 @@ public:
         return int(m.jointNodes.size() - 1);
     }
     int nodeOf(int joint) const { return m.jointNodes[size_t(joint)]; }
-    void addSkinned(Shape& s, Part part, uint8_t looks = 255) {
-        s.p.looks = looks;
+    void addSkinned(Shape& s, Part part, Wear wear = Wear::Always, int variant = 0) {
+        s.p.wear = wear;
+        s.p.variant = variant;
         s.p.skinned = true;
         s.p.node = m.jointNodes[0];
         s.p.part = part;
         m.primitives.push_back(std::move(s.p));
         s = {};
     }
-    void addRigid(Shape& s, Part part, int node) {
+    void addRigid(Shape& s, Part part, int node, Wear wear = Wear::Always, int variant = 0) {
+        s.p.wear = wear;
+        s.p.variant = variant;
         s.p.node = node;
         s.p.part = part;
         m.primitives.push_back(std::move(s.p));
@@ -95,7 +99,7 @@ public:
 
 } // namespace
 
-std::vector<Dangle> dressWizard(ModelData& mage) {
+std::vector<Dangle> dressWizard(ModelData& mage, bool lich) {
     std::vector<Dangle> out;
     for (const char* need : {"chest", "spine", "hips", "head", "lowerarm.l", "lowerarm.r", "handslot.r"})
         if (mage.findNode(need) < 0) return out; // the placeholder box
@@ -163,7 +167,63 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
         for (int i = 0; i < kSides; ++i) ring.push_back({circle(kSides, i, r * (i % 2 ? 1.06f : 0.92f), y + (i % 2 ? -zig : zig), 0.86f), blend(chest, chest, 0)});
         return ring;
     };
-    skin(dark, {cape(1.29f, 0.19f, 0), cape(1.21f, 0.40f, 0), cape(1.03f, 0.55f, 0.045f)});
+    skin(dark, {cape(1.30f, 0.19f, 0), cape(1.22f, 0.43f, 0), cape(1.02f, 0.61f, 0.045f)}); // wide, so that shoulders show under the hat from above
+
+    // ---- patterns of the robe, a little in front of the cloth. The first robe has none
+    if (!lich) {
+        using V2 = glm::vec2;
+        static constexpr float kFall[5][2] = {{0.74f, 0.345f}, {0.52f, 0.47f}, {0.28f, 0.61f}, {0.13f, 0.70f}, {0.035f, 0.76f}}; // the skirt from the side: height, radius
+        static constexpr float kHold[5] = {0, 0.45f, 0.85f, 1, 1};
+        auto onSkirt = [&](float turns, float y) { // a point on it
+            int k = 0;
+            while (k < 3 && y < kFall[k + 1][0]) ++k;
+            const float f = glm::clamp((kFall[k][0] - y) / (kFall[k][0] - kFall[k + 1][0]), 0.f, 1.f), r = glm::mix(kFall[k][1], kFall[k + 1][1], f) + 0.012f;
+            const float x = (turns - std::floor(turns)) * kHem, share = glm::mix(kHold[k], kHold[k + 1], f);
+            const int a = int(x) % kHem, b = (a + 1) % kHem, wa = int((1 - (x - std::floor(x))) * share * 255), wb = int((x - std::floor(x)) * share * 255);
+            return RingPoint{{std::sin(kTau * turns) * r, y, std::cos(kTau * turns) * r}, Weights{{hem[a], hem[b], hips, 0}, {wa, wb, 255 - wa - wb, 0}}};
+        };
+        auto onMantle = [&](float turns, float f) { // f: 0 = at the neck side, 1 = the edge
+            const float r = glm::mix(0.43f, 0.61f, f) + 0.014f;
+            return RingPoint{{std::sin(kTau * turns) * r, glm::mix(1.22f, 1.02f, f) + 0.012f, std::cos(kTau * turns) * r * 0.86f}, blend(chest, chest, 0)};
+        };
+        auto both = [](Shape& s, const RingPoint& a, const RingPoint& b, const RingPoint& c) {
+            s.tri(a.pos, b.pos, c.pos, a.w, b.w, c.w);
+            s.tri(a.pos, c.pos, b.pos, a.w, c.w, b.w);
+        };
+        auto star = [&](Shape& s, auto on) { // on: from the plane of the star to the cloth
+            for (int i = 0; i < 8; ++i) {
+                auto p = [&](int k) { return V2(std::sin(kTau * float(k) / 8), std::cos(kTau * float(k) / 8)) * (k % 2 ? 0.36f : 1.f); };
+                both(s, on(V2(0)), on(p(i)), on(p(i + 1)));
+            }
+        };
+        Shape stars, stripes, bands;
+        for (int i = 0; i < 14; ++i) {
+            const float turns = (float(i) + 0.5f) / 14, y = i % 2 ? 0.24f : 0.47f, size = i % 2 ? 0.095f : 0.07f, wide = size / (kTau * (i % 2 ? 0.64f : 0.50f));
+            if (turns < 0.05f || turns > 0.95f || std::abs(turns - 0.5f) < 0.08f) continue; // the strips in front, the emblem behind
+            star(stars, [&](V2 p) { return onSkirt(turns + p.x * wide, y + p.y * size * 0.85f); });
+        }
+        for (int i = 0; i < 9; ++i) star(stars, [&](V2 p) { return onMantle((float(i) + 0.5f) / 9 + p.x * 0.021f, 0.55f - p.y * 0.36f); });
+        for (int i = 0; i < 8; ++i) {
+            const float turns = (float(i) + 0.5f) / 8, half = 0.030f;
+            for (int k = 0; k < 3; ++k) {
+                const RingPoint a = onSkirt(turns - half, kFall[k][0]), b = onSkirt(turns + half, kFall[k][0]), c = onSkirt(turns + half, kFall[k + 1][0]), d = onSkirt(turns - half, kFall[k + 1][0]);
+                both(stripes, a, b, c), both(stripes, a, c, d);
+            }
+            const RingPoint a = onMantle(turns - half, 0.05f), b = onMantle(turns + half, 0.05f), c = onMantle(turns, 0.92f); // and wedges over the shoulders
+            both(bands, a, b, c);
+        }
+        t.addSkinned(bands, Part::Trim, Wear::Robe, 1);
+        t.addSkinned(stripes, Part::ClothDark, Wear::Robe, 1);
+        t.addSkinned(stars, Part::Trim, Wear::Robe, 2);
+        for (int i = 0; i < 32; ++i) { // a zigzag around the skirt and an edge on the mantle
+            const float a = float(i) / 32, b = float(i + 1) / 32, up = i % 2 ? 0.06f : 0, next = i % 2 ? 0 : 0.06f;
+            const RingPoint p = onSkirt(a, 0.36f + up), q = onSkirt(b, 0.36f + next), r = onSkirt(b, 0.285f + next), s = onSkirt(a, 0.285f + up);
+            both(bands, p, q, r), both(bands, p, r, s);
+            const RingPoint e = onMantle(a, 0.70f), f = onMantle(b, 0.70f), g = onMantle(b, 0.98f), h = onMantle(a, 0.98f);
+            both(bands, e, f, g), both(bands, e, g, h);
+        }
+        t.addSkinned(bands, Part::Trim, Wear::Robe, 3);
+    }
     skin(trim, {cape(1.31f, 0.20f, 0), cape(1.255f, 0.265f, 0)}); // collar
 
     // ---- wide sleeves
@@ -200,7 +260,28 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
     // ---- hat: wide wavy brim, tall cone that folds over backwards
     constexpr int kHat = 12;
     glm::vec3 hatAt(0, 1.79f, -0.03f);
-    auto tilt = [&](glm::vec3 p) { return hatAt + glm::angleAxis(-0.17f, glm::vec3(1, 0, 0)) * p; };
+    auto tilt = [&](glm::vec3 p) { return hatAt + glm::angleAxis(-0.22f, glm::vec3(1, 0, 0)) * p; };
+    if (lich) { // a crown of tall spikes, set with small crystals. The skull is wider than a head
+        const Weights on = blend(head, head, 0);
+        constexpr int kSpikes = 7;
+        auto at = [&](float turns, float r, float y) { return glm::vec3(std::sin(kTau * turns) * r, 1.93f + y, std::cos(kTau * turns) * r - 0.01f); };
+        auto band = [&](float r, float y) {
+            Ring q;
+            for (int i = 0; i < kSpikes * 2; ++i) q.push_back({at(float(i) / (kSpikes * 2), r, y), on});
+            return q;
+        };
+        Shape gold, gems;
+        skin(gold, {band(0.43f, -0.06f), band(0.475f, -0.05f), band(0.49f, 0.09f), band(0.44f, 0.10f), band(0.42f, -0.02f)});
+        for (int i = 0; i < kSpikes; ++i) {
+            const float m = float(i) / kSpikes, half = 0.30f / kSpikes, tall = i ? 0.44f - 0.05f * float(i % 2) : 0.60f; // the one in front is the tallest
+            const glm::vec3 a = at(m - half, 0.48f, 0.08f), b = at(m + half, 0.48f, 0.08f), c0 = at(m, 0.41f, 0.08f), tip = at(m, 0.60f, tall);
+            for (auto [p, q] : {std::pair{a, b}, {b, c0}, {c0, a}}) gold.tri(p, q, tip, on, on, on);
+            const glm::vec3 g = at(m, 0.515f, 0.02f), up(0, 0.055f, 0), out = glm::normalize(g - at(m, 0, 0.02f)) * 0.03f, side = at(m + half * 0.55f, 0.505f, 0.02f) - g;
+            for (auto [p, q] : {std::pair{up, -side}, {-side, -up}, {-up, side}, {side, up}}) gems.tri(g + p, g + q, g + out, on, on, on);
+        }
+        t.addSkinned(gold, Part::Trim);
+        t.addSkinned(gems, Part::Crystal);
+    }
     int h1 = t.addJoint("wz_hat1", t.nodeOf(head), tilt({0, 0.24f, 0}));
     out.push_back({t.nodeOf(h1), tilt({0, 0.58f, -0.10f}) - tilt({0, 0.24f, 0}), 260, 17, 0.3f});
     int h2 = t.addJoint("wz_hat2", t.nodeOf(h1), tilt({0, 0.58f, -0.10f}));
@@ -221,18 +302,15 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
     Weights onHead = blend(head, head, 0);
     // Four silhouettes. Every hat has seven rings from the band to the tip and hangs on the same three joints.
     struct Hat { glm::vec4 ring[7]; float lean[7]; float brim, wave; }; // x, y, z, radius
-    static const Hat hats[4] = {
-        {{{0, 0.05f, 0, 0.50f}, {0, 0.28f, -0.01f, 0.385f}, {0, 0.55f, -0.08f, 0.285f}, {0, 0.75f, -0.22f, 0.205f}, {0, 0.82f, -0.40f, 0.135f}, {0, 0.80f, -0.57f, 0.065f}, {0, 0.74f, -0.72f, 0.004f}}, {0, 0, 0.25f, 0.75f, 1.35f, 1.8f, 2}, 0.845f, 0.085f}, // folded back
-        {{{0, 0.05f, 0, 0.50f}, {0, 0.33f, -0.01f, 0.40f}, {0, 0.66f, -0.04f, 0.29f}, {0, 0.98f, -0.10f, 0.185f}, {0, 1.24f, -0.20f, 0.105f}, {0, 1.42f, -0.31f, 0.05f}, {0, 1.54f, -0.42f, 0.004f}}, {0, 0, 0.1f, 0.2f, 0.4f, 0.55f, 0.6f}, 0.76f, 0.04f}, // tall
-        {{{0, 0.05f, 0, 0.52f}, {0, 0.24f, 0, 0.47f}, {0, 0.38f, -0.02f, 0.36f}, {0.02f, 0.47f, -0.05f, 0.23f}, {0.07f, 0.54f, -0.10f, 0.12f}, {0.15f, 0.57f, -0.16f, 0.06f}, {0.23f, 0.54f, -0.22f, 0.004f}}, {0, 0, 0.1f, 0.2f, 0.4f, 0.6f, 0.8f}, 1.04f, 0.15f}, // broad and floppy
-        {{{0, 0.05f, 0, 0.50f}, {0.05f, 0.30f, -0.01f, 0.385f}, {0.17f, 0.54f, -0.04f, 0.285f}, {0.14f, 0.78f, -0.08f, 0.205f}, {-0.06f, 0.95f, -0.12f, 0.145f}, {-0.29f, 1.01f, -0.14f, 0.08f}, {-0.50f, 0.95f, -0.14f, 0.004f}}, {0, 0, 0.05f, 0.05f, 0.1f, 0.1f, 0.1f}, 0.845f, 0.11f}, // crooked
+    static const Hat hats[kHats] = {
+        {{{0, 0.05f, 0, 0.50f}, {0, 0.28f, -0.01f, 0.385f}, {0, 0.55f, -0.08f, 0.285f}, {0, 0.75f, -0.22f, 0.205f}, {0, 0.82f, -0.40f, 0.135f}, {0, 0.80f, -0.57f, 0.065f}, {0, 0.74f, -0.72f, 0.004f}}, {0, 0, 0.25f, 0.75f, 1.35f, 1.8f, 2}, 0.70f, 0.07f}, // folded back
+        {{{0, 0.05f, 0, 0.50f}, {0, 0.33f, -0.01f, 0.40f}, {0, 0.66f, -0.04f, 0.29f}, {0, 0.98f, -0.10f, 0.185f}, {0, 1.24f, -0.20f, 0.105f}, {0, 1.42f, -0.31f, 0.05f}, {0, 1.54f, -0.42f, 0.004f}}, {0, 0, 0.1f, 0.2f, 0.4f, 0.55f, 0.6f}, 0.65f, 0.035f}, // tall
+        {{{0, 0.05f, 0, 0.52f}, {0, 0.24f, 0, 0.47f}, {0, 0.38f, -0.02f, 0.36f}, {0.02f, 0.47f, -0.05f, 0.23f}, {0.07f, 0.54f, -0.10f, 0.12f}, {0.15f, 0.57f, -0.16f, 0.06f}, {0.23f, 0.54f, -0.22f, 0.004f}}, {0, 0, 0.1f, 0.2f, 0.4f, 0.6f, 0.8f}, 0.85f, 0.12f}, // broad and floppy
+        {{{0, 0.05f, 0, 0.50f}, {0.05f, 0.30f, -0.01f, 0.385f}, {0.17f, 0.54f, -0.04f, 0.285f}, {0.14f, 0.78f, -0.08f, 0.205f}, {-0.06f, 0.95f, -0.12f, 0.145f}, {-0.29f, 1.01f, -0.14f, 0.08f}, {-0.50f, 0.95f, -0.14f, 0.004f}}, {0, 0, 0.05f, 0.05f, 0.1f, 0.1f, 0.1f}, 0.70f, 0.09f}, // crooked
     };
     const Weights hang[7] = {onHead, blend(head, h1, 0.6f), blend(h1, h2, 0.45f), blend(h2, h3, 0.25f), blend(h2, h3, 0.75f), blend(h3, h3, 0), blend(h3, h3, 0)};
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < (lich ? 0 : kHats); ++k) {
         const Hat& hat = hats[k];
-        uint8_t looks = 0;
-        for (int l = 0; l < kLooks; ++l)
-            if (hatOf(l) == k) looks |= uint8_t(1 << l);
         Shape hCloth, hDark, hTrim, hLeather;
         std::vector<Ring> cone;
         for (int r = 0; r < 7; ++r) cone.push_back(hatRing(glm::vec3(hat.ring[r]), hat.ring[r].w, hat.lean[r], hang[r]));
@@ -271,16 +349,16 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
                 hTrim.tri(tilt(p), tilt(r), tilt(c - glm::vec3(0, 0.12f, 0)), hang[6], hang[6], hang[6]);
             }
         }
-        t.addSkinned(hCloth, Part::Cloth, looks);
-        t.addSkinned(hDark, Part::ClothDark, looks);
-        t.addSkinned(hTrim, Part::Trim, looks);
-        t.addSkinned(hLeather, Part::Leather, looks);
+        t.addSkinned(hCloth, Part::Cloth, Wear::Hat, k);
+        t.addSkinned(hDark, Part::ClothDark, Wear::Hat, k);
+        t.addSkinned(hTrim, Part::Trim, Wear::Hat, k);
+        t.addSkinned(hLeather, Part::Leather, Wear::Hat, k);
     }
 
-    // ---- emblem of each look: on the front and back of the hat band, and large on the back of the robe
+    // ---- emblems: on the front and back of the hat band, and large on the back of the robe
     using V2 = glm::vec2;
     auto turned = [](float a, float r) { return V2(std::sin(a) * r, std::cos(a) * r); };
-    for (int look = 0; look < kLooks; ++look) {
+    for (int look = 0; look < (lich ? 0 : kEmblems); ++look) {
         std::vector<std::array<V2, 3>> sign;
         auto star = [&](int points, float in, float out) {
             for (int i = 0; i < points * 2; ++i) sign.push_back({V2(0), turned(kTau * float(i) / float(points * 2), i % 2 ? in : out), turned(kTau * float(i + 1) / float(points * 2), i % 2 ? out : in)});
@@ -320,14 +398,14 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
             for (float side : {1.f, -1.f}) put([&](V2 p) { return tilt(glm::vec3(p.x * 0.17f * side, 0.14f + p.y * 0.17f, side * (0.585f - p.y * 0.075f - 0.12f * p.x * p.x * 0.4f))); }, onHead);
             put([&](V2 p) { return glm::vec3(-p.x * 0.20f, 0.37f + p.y * 0.20f, -(0.60f - p.y * 0.105f - 0.035f * p.x * p.x)); }, Weights{{hem[4], hips, 0, 0}, {166, 89, 0, 0}});
         }
-        t.addSkinned(emblem, Part::Trim, uint8_t(1 << look));
+        t.addSkinned(emblem, Part::Trim, Wear::Emblem, look);
     }
     t.addSkinned(cloth, Part::Cloth);
     t.addSkinned(dark, Part::ClothDark);
     t.addSkinned(trim, Part::Trim);
     t.addSkinned(leather, Part::Leather);
 
-    // ---- staff: gnarled shaft, three claws, a floating crystal. Stands along the hand slot's y axis.
+    // ---- staff: gnarled shaft, four different heads, a floating crystal. Stands along the hand slot's y axis.
     int slot = mage.findNode("handslot.r");
     Shape wood, gold, crystal;
     auto tube = [](Shape& s, const std::vector<std::pair<glm::vec3, float>>& path, int sides) {
@@ -346,21 +424,45 @@ std::vector<Dangle> dressWizard(ModelData& mage) {
     };
     tube(wood, {{{0, -0.98f, 0}, 0.012f}, {{0.01f, -0.85f, 0}, 0.045f}, {{-0.012f, -0.4f, 0.01f}, 0.042f}, {{0.012f, 0, 0}, 0.046f}, {{-0.01f, 0.5f, -0.01f}, 0.045f}, {{0.01f, 0.95f, 0}, 0.055f}, {{0, 1.14f, 0}, 0.075f}}, 6);
     tube(gold, {{{0, 1.06f, 0}, 0.09f}, {{0, 1.10f, 0}, 0.105f}, {{0, 1.15f, 0}, 0.09f}, {{0, 1.16f, 0}, 0.02f}}, 8);
+    t.addRigid(wood, Part::Wood, slot);
+    t.addRigid(gold, Part::Trim, slot);
     for (int i = 0; i < 3; ++i) {
         float a = kTau * float(i) / 3;
         glm::vec3 d(std::cos(a), 0, std::sin(a));
         auto at = [&](float r, float y) { return d * r + glm::vec3(0, y, 0); };
         tube(wood, {{at(0.04f, 1.12f), 0.045f}, {at(0.17f, 1.23f), 0.045f}, {at(0.235f, 1.40f), 0.038f}, {at(0.20f, 1.57f), 0.028f}, {at(0.10f, 1.68f), 0.006f}}, 5);
     }
+    t.addRigid(wood, Part::Wood, slot, Wear::Staff, 0); // the first staff: claws
     glm::vec3 c(0, 1.43f, 0);
+    auto bow = [&](float from, float to, int n, float r, auto thick) { // part of a circle around the crystal
+        std::vector<std::pair<glm::vec3, float>> path;
+        for (int i = 0; i <= n; ++i) {
+            const float f = float(i) / float(n), a = kTau * glm::mix(from, to, f);
+            path.push_back({c + glm::vec3(std::sin(a), std::cos(a), 0) * r, thick(f)});
+        }
+        return path;
+    };
+    if (!lich) {
+        tube(gold, bow(0.09f, 0.91f, 10, 0.29f, [](float f) { return 0.006f + 0.062f * std::sin(f * kTau / 2); }), 5); // a crescent, open at the top
+        t.addRigid(gold, Part::Trim, slot, Wear::Staff, 1);
+        tube(gold, bow(0, 1, 12, 0.27f, [](float) { return 0.032f; }), 5); // a ring with four points
+        for (int i = 1; i < 8; i += 2) {
+            const float a = kTau * float(i) / 8;
+            const glm::vec3 d(std::sin(a), std::cos(a), 0);
+            tube(gold, {{c + d * 0.27f, 0.045f}, {c + d * 0.43f, 0.004f}}, 4);
+        }
+        t.addRigid(gold, Part::Trim, slot, Wear::Staff, 2);
+        tube(wood, {{{0, 1.08f, 0}, 0.06f}, {{0.17f, 1.20f, 0}, 0.055f}, {{0.29f, 1.40f, 0}, 0.050f}, {{0.24f, 1.64f, 0}, 0.046f}, {{0.05f, 1.77f, 0}, 0.042f}, {{-0.14f, 1.73f, 0}, 0.034f}, {{-0.22f, 1.60f, 0}, 0.024f}, {{-0.17f, 1.50f, 0}, 0.006f}}, 6); // a crook, the crystal hangs in it
+        t.addRigid(wood, Part::Wood, slot, Wear::Staff, 3);
+        tube(gold, {{{0, 1.60f, 0}, 0.014f}, {{0.02f, 1.78f, 0}, 0.014f}}, 4);
+        t.addRigid(gold, Part::Trim, slot, Wear::Staff, 3);
+    }
     for (int i = 0; i < 6; ++i) {
         float a = kTau * float(i) / 6, b = kTau * float(i + 1) / 6;
         glm::vec3 p(std::cos(a) * 0.125f, 0.02f, std::sin(a) * 0.125f), q(std::cos(b) * 0.125f, 0.02f, std::sin(b) * 0.125f);
         crystal.tri(c + p, c + q, c + glm::vec3(0, 0.21f, 0));
         crystal.tri(c + q, c + p, c - glm::vec3(0, 0.19f, 0));
     }
-    t.addRigid(wood, Part::Wood, slot);
-    t.addRigid(gold, Part::Trim, slot);
     t.addRigid(crystal, Part::Crystal, slot);
     ModelNode tip;
     tip.name = kStaffTipNode;

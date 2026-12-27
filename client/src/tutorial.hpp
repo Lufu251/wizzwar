@@ -7,15 +7,23 @@ namespace wz {
 
 class Tutorial {
 public:
-    enum class Step { Walk, Cast, Around, Mix, Soak, Reflect, Magick, Fight, Count };
+    enum class Step { Walk, Cast, Around, Mix, Soak, Reflect, Walls, Mines, Friends, Magick, Edges, Fight, Count };
+    enum class At { Nothing, Place, Dummy, Friend }; // what the arrow in the world points at
     static constexpr int kSteps = int(Step::Count);
     static constexpr float kHintAfter = 20, kPraise = 1.6f; // seconds
-    static constexpr const char* kMap = "pumpkin_hollow";
 
     // In all texts {name} stands for a key: {move} {cast} {area} {self} {magick} {clear} or an element such as {fire}
-    struct Task { const char* text; const char* hint; int count = 1; };
+    struct Task {
+        const char* text;
+        const char* hint;            // after a while without success
+        int count = 1;               // how often
+        std::vector<Element> mix = {}; // to be pressed,
+        const char* then = "";       // and what follows. Both are shown next to the wizard
+        At at = At::Nothing;
+    };
 
-    void start(Training& t, const std::string& playerName); // begins with the first step. Training::error says if it could not
+    void start(Training& t, const std::string& playerName, int step = 0); // Training::error says if it could not
+    void travel(Training& t); // every frame, when nothing uses the match any more: some lessons are on another map
     void leave(Training& t);                                // the options for the training are as before again
     void update(Training& t, const Session& s, const WorldView& v, float dt); // every frame while a match is shown
     void onEvent(const GameEvent& e, const Session& s);
@@ -28,6 +36,13 @@ public:
     bool finished() const { return m_on && m_step == kSteps; }
     int step() const { return m_step; }
     const char* title() const;
+    static const char* name(int step);
+    const char* map() const;
+    int learned() const { return m_learned; } // one bit for each lesson that was done, not skipped
+    std::string prompt(const ElementSet& queue) const; // the keys to press next, in the form of the texts
+    const ActorState* target(const WorldView& v, vec2 from) const;
+    bool friendly(u8 id) const;
+    bool oops() const { return m_oops > 0; } // a friend was hit a moment ago
     std::vector<Task> tasks() const;
     int task() const { return m_task; }   // the one that is next, tasks().size() when all are done
     int count() const { return m_count; } // how often that one has been done
@@ -47,6 +62,12 @@ private:
     float m_wet = 100;  // seconds since the dummy was wet
     int m_standing = 0; // dummies in the fight, once all are there
     TrainingOptions m_before;
+    std::string m_player;
+    int m_learned = 0;
+    std::vector<Obb> m_walls;
+    vec2 m_friend{0};
+    float m_oops = 0;
+    u32 m_hitFriend = 0;
 };
 
 } // namespace wz

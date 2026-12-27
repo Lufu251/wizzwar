@@ -39,13 +39,15 @@ struct ModelNode {
     Trs rest;
 };
 enum class Part { Original, Cloth, ClothDark, Trim, Leather, Wood, Crystal }; // what our own wizard parts are made of
+enum class Wear { Always, Hat, Emblem, Robe, Staff };
 struct ModelPrimitive {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     int node = 0;
     bool skinned = false;
     Part part = Part::Original;
-    uint8_t looks = 255;       // wizard variants that wear it, one bit each
+    Wear wear = Wear::Always;  // which choice of the player it belongs to
+    int variant = 0;           // and which of the possibilities it is
     int image = -1;            // index into ModelData::images
     glm::vec4 baseColor{1};
     glm::vec3 emissive{0};

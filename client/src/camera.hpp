@@ -1,12 +1,10 @@
 // The camera during a match: follows the wizard, leans towards the cursor, stays on the map. No rendering, so the tests can run it.
 #pragma once
-#include "types.hpp"
+#include "view.hpp"
 
 namespace wz {
 
-constexpr float kCameraPitch = 54 * kPi / 180;
 constexpr float kLookHeight = 0.8f; // the camera looks at a point this far above the ground
-constexpr float kFrameAspect = 16.f / 9; // everyone sees this much, whatever the shape of the screen
 
 // Vertical field of view that fits the common 16:9 picture into a screen of this shape.
 float cameraFov(float aspect);
@@ -24,7 +22,7 @@ struct CameraTuning {              // data/effects/effects.json, "camera"
 class CameraRig {
 public:
     CameraTuning tune;
-    float wantedDistance = 25;
+    float wantedDistance = kCameraDistance;
     float zoom = 1;      // multiplies the distance for a moment
     bool glide = false;  // never jumps to a target that is far away
 
@@ -37,11 +35,9 @@ public:
 
 private:
     vec2 m_follow{0}, m_followVel{0}, m_shift{0}, m_shiftVel{0}, m_focus{0};
-    float m_distance = 25, m_distanceVel = 0;
+    float m_distance = kCameraDistance, m_distanceVel = 0;
 };
 
-// How much ground the common frame shows around the point the camera looks at: to each side, upwards, downwards.
-glm::vec3 groundInView(float distance);
 // How far the farthest corner of the ground on the screen is from that point, on a screen of this shape. At most kFarCorner.
 constexpr float kFarCorner = 72;
 float farthestGround(float distance, float aspect);

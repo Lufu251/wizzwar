@@ -46,7 +46,7 @@ float GameData::sprayRange(const ElementSet& s) const {
     return s.has(Element::Fire) || s.has(Element::Water) || s.has(Element::Steam) ? spray.fireWaterRange : spray.range;
 }
 
-static constexpr const char* kFiles[] = {"elements", "forms", "statuses", "magicks", "match"};
+static constexpr const char* kFiles[] = {"elements", "forms", "statuses", "magicks", "match", "bots", "night"};
 
 std::string loadBalanceText(const std::filesystem::path& dir) {
     json all = json::object();
@@ -125,7 +125,8 @@ GameData parseGameData(const std::string& text) {
         {
             const json& j = sec(f, "forms", "self");
             d.self = {num(j, "damageScale", 0, 50), num(j, "healScale", 0, 50), num(j, "cooldown", 0.05f, 30),
-                      num(j, "burstRadius", 0, 2) * d.area.radius, num(j, "burstScale", 0, 5) * d.area.damageScale};
+                      num(j, "burstRadius", 0, 2) * d.area.radius, num(j, "burstScale", 0, 5) * d.area.damageScale,
+                      num(j, "healReserve", 1, 10000), num(j, "healRecovery", 0.1f, 120)};
         }
         {
             const json& j = sec(f, "forms", "ward");
@@ -141,6 +142,8 @@ GameData parseGameData(const std::string& text) {
         d.barrier = wall("barrier", nullptr);
         d.solidWall = wall("solidWall", "touchDamageScale");
         d.stormWall = wall("stormWall", "damageScale");
+        d.barrier.frailty = num(sec(f, "forms", "barrier"), "beamScale", 0, 50);
+        d.solidWall.frailty = num(sec(f, "forms", "solidWall"), "otherDamage", 0, 50);
         {
             const json& j = sec(f, "forms", "mines");
             d.mine = {num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "distance", 0, 20), 0.3f, 0.3f,
@@ -229,6 +232,68 @@ GameData parseGameData(const std::string& text) {
         section = "match";
         d.countdown = num(t, "countdown", 0, 30);
         d.matchEndDelay = num(t, "matchEndDelay", 1, 120);
+
+        const json& bots = child(root, "bots");
+        for (auto [level, name] : {std::pair{BotLevel::Easy, "easy"}, {BotLevel::Normal, "normal"}, {BotLevel::Hard, "hard"}}) {
+            const json& j = sec(bots, "bots", name);
+            d.bots[size_t(level)] = {num(j, "reaction", 0.05f, 2), num(j, "aimError", 0, 90) * kDeg, num(j, "pressTime", 0.02f, 2), num(j, "pause", 0, 10), int(num(j, "elements", 1, kQueueSize)),
+                                     num(j, "lead", 0, 1), num(j, "combos", 0, 1), num(j, "magicks", 0, 1), num(j, "dodge", 0, 1), num(j, "choice", 0, 1)};
+        }
+
+        const json& night = child(root, "night");
+        section = "night";
+        auto head = [](const json& j, const std::string& what) { // [for one wizard, for each further one]
+            if (!j.is_array() || j.size() != 2 || !j[0].is_number() || !j[1].is_number()) throw std::runtime_error("\"" + what + "\" needs two numbers");
+            const GameData::Head h{j[0].get<int>(), j[1].get<float>()};
+            if (h.one < 0 || h.one > 100 || !(h.more >= 0 && h.more <= 20)) throw std::runtime_error("\"" + what + "\" is out of range");
+            return h;
+        };
+        auto pair = [](const json& j, const char* key, float lo, float hi) { // [least, most]
+            const json& v = child(j, key);
+            if (!v.is_array() || v.size() != 2 || !v[0].is_number() || !v[1].is_number()) throw std::runtime_error(std::string("\"") + key + "\" needs two numbers");
+            const vec2 r{v[0].get<float>(), v[1].get<float>()};
+            if (!(r.x >= lo && r.x <= r.y && r.y <= hi)) throw std::runtime_error(std::string("\"") + key + "\" is out of range");
+            return r;
+        };
+        static constexpr const char* kFoes[kFoeCount] = {"", "thrower", "frostbinder", "bulwark", "sapper", "lich"};
+        for (int f = 1; f < kFoeCount; ++f) {
+            const json& j = sec(child(night, "enemies"), "night/enemies", kFoes[f]);
+            const vec2 pause = pair(j, "pause", 0, 60);
+            d.foes[size_t(f)] = {num(j, "health", 1, 1000), num(j, "speed", 0.1f, 3), num(j, "turn", 0.01f, 5), num(j, "size", 0.5f, 2), num(j, "warning", 0.3f, 10), pause.x, pause.y, num(j, "lead", 0, 1)};
+        }
+        {
+            const json& j = sec(night, "night", "lich");
+            d.night.lichHealthMore = num(j, "healthMore", 0, 5);
+            d.night.raiseTime = num(j, "raiseTime", 0.5f, 20), d.night.raisePause = num(j, "raisePause", 0, 120), d.night.raiseBreak = num(j, "raiseBreak", 0.01f, 1);
+            d.night.raise = head(child(j, "raise"), "raise");
+        }
+        section = "night";
+        d.night.pause = num(night, "pause", 1, 120), d.night.rise = num(night, "rise", 0.2f, 20);
+        {
+            const json& b = child(night, "between");
+            if (!b.is_array() || b.size() != 2 || !b[0].is_number() || !b[1].is_number()) throw std::runtime_error("\"between\" needs two numbers");
+            d.night.between = {glm::clamp(b[0].get<float>(), 0.f, 20.f), glm::clamp(b[1].get<float>(), 0.f, 20.f)};
+        }
+        d.night.atOnce = head(child(night, "atOnce"), "atOnce");
+        if (d.night.atOnce.one < 1) throw std::runtime_error("\"atOnce\" is out of range");
+        const json& waves = child(night, "waves");
+        if (!waves.is_array() || waves.empty() || waves.size() > 50) throw std::runtime_error("\"waves\" needs 1 to 50 entries");
+        for (const json& w : waves) {
+            GameData::Wave v;
+            int all = 0;
+            for (const auto& [key, value] : w.items()) {
+                if (key == "phases") {
+                    v.phases = int(num(w, "phases", 1, 3));
+                    continue;
+                }
+                const auto f = std::find_if(std::begin(kFoes) + 1, std::end(kFoes), [&](const char* n) { return key == n; });
+                if (f == std::end(kFoes)) throw std::runtime_error("unknown enemy \"" + key + "\"");
+                v.foes[size_t(f - std::begin(kFoes))] = head(value, key);
+                all += v.foes[size_t(f - std::begin(kFoes))].one;
+            }
+            if (all < 1) throw std::runtime_error("every wave needs an enemy");
+            d.night.waves.push_back(v);
+        }
     } catch (const std::exception& e) {
         throw std::runtime_error("balance data, " + section + ": " + e.what());
     }

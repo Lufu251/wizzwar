@@ -1,4 +1,4 @@
-// A simple player made of dice: walks to a place, turns to an enemy and fires one spell after the other.
+// A simple player made of dice, not the bot that plays in the game (see shared/src/bot.hpp): walks to a place, turns to an enemy and fires one spell after the other.
 // Used for measurements and long test runs. The same seed always gives the same inputs.
 #pragma once
 #include "core.hpp"
@@ -7,9 +7,9 @@
 
 namespace wz {
 
-class Bot {
+class DiceBot {
 public:
-    explicit Bot(u32 seed) : m_rng(seed) {}
+    explicit DiceBot(u32 seed) : m_rng(seed) {}
 
     // Call once per tick. goal: where to stay around, enemy: whom to fire at
     InputCmd next(vec2 self, vec2 goal, vec2 enemy) {

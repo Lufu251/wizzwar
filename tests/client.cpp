@@ -2,14 +2,16 @@
 #include "test.hpp"
 #include "advice.hpp"
 #include "conductor.hpp"
-#include "json_util.hpp"
+#include "lookfile.hpp"
 #include "maplook.hpp"
 #include "pacer.hpp"
 #include "recent.hpp"
 #include "spectator.hpp"
 #include "trail.hpp"
 #include "voices.hpp"
+#include "protocol.hpp"
 #include <chrono>
+#include <set>
 
 using namespace wz;
 
@@ -118,12 +120,60 @@ TEST(whole_numbers_from_edited_files_stay_in_range) {
     }
 }
 
+// ---- what the wizards wear
+TEST(looks_every_combination_survives_the_way_through_the_network) {
+    CHECK(packLook(WizardLook{}) == 1 && kLookCodes == 512);
+    std::set<u16> codes;
+    for (int h = 0; h < kHats; ++h)
+        for (int e = 0; e < kEmblems; ++e)
+            for (int r = 0; r < kRobes; ++r)
+                for (int s = 0; s < kStaffs; ++s) {
+                    const WizardLook l{h, e, r, s};
+                    const u16 code = packLook(l);
+                    CHECK(validLook(code) && code > 0 && unpackLook(code, 3) == l && readLook({{"look", writeLook(l)}}) == l);
+                    codes.insert(code);
+                }
+    CHECK(codes.size() == kLookCodes);
+}
+TEST(looks_nonsense_is_refused) {
+    HelloMsg h;
+    MagicksMsg m;
+    RosterMsg r;
+    r.players.emplace_back();
+    for (u16 code : {u16(0), u16(1), kLookCodes}) {
+        h.look = m.look = r.players[0].look = code;
+        const auto a = encode(h), b = encode(m), c = encode(r);
+        auto x = decode<HelloMsg>(a.data(), a.size());
+        auto y = decode<MagicksMsg>(b.data(), b.size());
+        auto z = decode<RosterMsg>(c.data(), c.size());
+        CHECK(x && x->look == code && y && y->look == code && z && z->players[0].look == code);
+    }
+    for (u16 code : {u16(kLookCodes + 1), u16(0xffff)}) {
+        h.look = m.look = r.players[0].look = code;
+        const auto a = encode(h), b = encode(m), c = encode(r);
+        CHECK(!decode<HelloMsg>(a.data(), a.size()) && !decode<MagicksMsg>(b.data(), b.size()) && !decode<RosterMsg>(c.data(), c.size()));
+        CHECK(unpackLook(code, 5) == lookOfPlace(5)); // and would not hurt either
+    }
+}
+TEST(looks_from_old_and_edited_settings) {
+    CHECK(!readLook(json::parse(R"({"name": "Old"})")) && !readLook(json::parse(R"({"look": 3})")) && !readLook(json::parse(R"({"look": {"hat": 1}})")) && !readLook(json::parse(R"({"look": {"hat": "x", "emblem": 1, "robe": 1, "staff": 1}})")));
+    CHECK(readLook(json::parse(R"({"look": {"hat": 99, "emblem": -4, "robe": 1.7, "staff": 1e30}})")) == (WizardLook{kHats - 1, 0, 1, kStaffs - 1}));
+}
+TEST(looks_without_a_choice_differ_within_every_group) {
+    for (int a = 0; a < kMaxPlayers; ++a)
+        for (int b = a + 1; b < kMaxPlayers; ++b) {
+            const WizardLook x = lookOfPlace(a), y = lookOfPlace(b);
+            CHECK(x.emblem != y.emblem && (x.hat != y.hat) + (x.robe != y.robe) + (x.staff != y.staff) >= 1);
+            if (b < 4) CHECK(x.hat != y.hat && x.robe != y.robe && x.staff != y.staff);
+        }
+}
+
 // ---- the maps in memory
 namespace {
 struct Workshop { // MapLooks without a graphics card
     json all = parseJson(readTextFile(std::string(WZ_DATA_DIR) + "/effects/arenas.json"), "arenas.json");
     int sent = 0;
-    MapLooks looks{[](const std::string&) { return Bounds{{-1, 0, -1}, {1, 2, 1}}; }, [this](const GroundPicture& g, const MapMeshes&) { sent += g.w > 0; return nullptr; }};
+    MapLooks looks{[](const std::string&) { return Bounds{{-1, 0, -1}, {1, 2, 1}}; }, [this](const GroundPicture& g, const MapMeshes&) { return [this, some = g.w > 0] { sent += some; return nullptr; }; }};
     static Arena map(const std::string& id) { return parseArena(id, readTextFile(std::string(WZ_DATA_DIR) + "/maps/" + id + ".json")); }
     std::shared_ptr<const MapLook> get(const Arena& a, bool wait = true, float plants = 0.3f) { return looks.get(a, all[a.id], plants, wait); }
     void prepare(const Arena& a) { looks.prepare(a, all[a.id], 0.3f); }
@@ -361,6 +411,35 @@ TEST(conductor_last_wizard_standing_starts_again_with_every_round) {
     Fight two(Mode::LastWizardStanding, 5, 2); // otherwise it would be the highest level all the time
     CHECK(two.level() == 1);
 }
+TEST(conductor_the_night_breathes_and_the_lich_has_its_own_tune) {
+    Fight f(Mode::LongNight, 0, 3);
+    using C = Conductor::Choice;
+    auto now = [&] { return f.c.match(f.v, f.s); };
+    f.v.phase = Phase::Countdown;
+    CHECK((now() == C{Tune::Night, 0}));
+    f.v.phase = Phase::Playing;
+    CHECK((now() == C{Tune::Night, 1}));
+    f.v.actors[1].status = f.v.actors[2].status = 0;
+    CHECK((now() == C{Tune::Night, 2})); // everything depends on one
+    f.v.phase = Phase::RoundEnd;
+    for (ActorState& a : f.v.actors) a.status = StAlive;
+    CHECK((now() == C{Tune::Night, 0}));
+    f.v.phase = Phase::Playing;
+    f.v.round = 2;
+    CHECK((now() == C{Tune::Night, 1}));
+    ActorState lich;
+    lich.id = 8;
+    lich.foe = Foe::Lich;
+    lich.status = StAlive;
+    f.v.actors.push_back(lich);
+    CHECK((now() == C{Tune::Lich, 1}));
+    f.v.actors[3].state = FoePhase2;
+    CHECK((now() == C{Tune::Lich, 2}));
+    f.v.actors.pop_back();
+    CHECK((now() == C{Tune::Lich, 2})); // until the wave is over
+    f.v.round = 3;
+    CHECK((now() == C{Tune::Night, 1}));
+}
 TEST(conductor_plays_an_ending_when_the_match_is_decided) {
     Fight f(Mode::LastWizardStanding, 5, 4);
     f.v.phase = Phase::RoundEnd;
@@ -425,6 +504,8 @@ TEST(music_goes_through_all_moods_without_clicks_or_overload) {
     };
     const double calm = run(Tune::Calm, 0, 12), quiet = run(Tune::Match, 0, 12), fight = run(Tune::Match, 2, 12);
     CHECK(calm > 0.005 && quiet > 0.005 && fight > quiet);
+    const double pause = run(Tune::Night, 0, 12), night = run(Tune::Night, 1, 12), lich = run(Tune::Lich, 2, 14);
+    CHECK(pause > 0.005 && night > pause && lich > night * 0.8);
     run(Tune::Won, 0, 10);
     CHECK(run(Tune::Won, 0, 3) < calm * 0.5); // the ending does not start again
     CHECK(run(Tune::Calm, 0, 6) > 0.004);     // back in the lobby

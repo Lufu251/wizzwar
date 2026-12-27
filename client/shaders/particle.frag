@@ -4,6 +4,7 @@
 layout(location = 0) in vec2 inUv;
 layout(location = 1) flat in uint inIndex;
 layout(location = 2) flat in vec3 inLight;
+layout(location = 3) flat in uvec2 inBodies;
 layout(set = 1, binding = 0) uniform sampler2D depthTex;
 float linearDepth(float d) { return scene.params.y * scene.params.z / (scene.params.z - d * (scene.params.z - scene.params.y)); }
 layout(location = 0) out vec4 outColor;
@@ -74,6 +75,8 @@ void main() {
         core = smoothstep(0.0, -0.35, d);
     }
     if (p.soft > 0) a *= clamp((linearDepth(texture(depthTex, gl_FragCoord.xy * scene.viewport.zw).r) - linearDepth(gl_FragCoord.z)) / p.soft + 0.15, 0, 1);
+    if (inBodies.x < 16) a *= overBody(scene.bodies[inBodies.x], gl_FragCoord.xy);
+    if (inBodies.y < 16) a *= overBody(scene.bodies[inBodies.y], gl_FragCoord.xy);
     if (a <= 0.003) discard;
     vec3 c = p.color.rgb * (1 + core * 0.3) * inLight;
     a *= p.color.a;

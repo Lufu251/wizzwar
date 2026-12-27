@@ -48,7 +48,7 @@ build/linux/bin/wizzwar_server     # terminal 1
 build/linux/bin/wizzwar            # then Play > Join, address 127.0.0.1
 ```
 
-For most things **Training** in the main menu is enough. It starts the same server inside the game, reachable only from your own computer.
+For most things **Play** and **Practice** in the main menu are enough. They start the same server inside the game, reachable only from your own computer.
 
 `wizzwar --help` lists the command line options, for example `--connect host:port --name Merla`.
 
@@ -67,11 +67,17 @@ Tick "Simulate a bad connection" under "For testing" when joining, or start with
 
 The server runs the only true simulation at 60 ticks per second and sends 30 snapshots per second. Clients send inputs, never results. A client applies its own inputs immediately through the same code as the server (`shared/src/core.cpp`), and replays the unconfirmed ones on top of every snapshot. Other players are shown 100 ms in the past, and the server takes that into account when a beam or lightning is aimed at them.
 
+### Bots
+
+A bot plays inside the match and returns the same `InputCmd` as a player. `shared/src/bot.cpp` is its brain, `shared/src/nav.cpp` finds the ways. What it knows about others comes only from `Eyes`: the state of the world as many ticks ago as its reaction takes, and only what was inside the part of the ground that every player sees (`shared/src/view.hpp`). Tests make sure of both. On the server a bot is a `Seat` without a `Client`, so taking over in either direction only changes who sends the inputs.
+
+`scripts/test.sh -v -k bots_ build/release/bin/wizzwar_tests` lets bots of different strengths fight each other and plays matches with eight of them on every map. `WZ_MATCHES=20` plays more.
+
 ### Dummies and the tutorial
 
-A dummy is a wizard whose inputs come from a `Brain` (`shared/src/brain.cpp`) instead of the network: it looks at the world and returns the same `InputCmd` a player sends, so it follows the same rules and cooldowns. Real bots can start from there. What is missing for them is finding a way across a map, and different strengths.
+A dummy is a wizard whose inputs come from a `Brain` (`shared/src/brain.cpp`) instead of the network: it looks at the world and returns the same `InputCmd` a player sends, so it follows the same rules and cooldowns. It is simple on purpose: it is there to be hit.
 
-The lessons are in `client/src/tutorial.cpp`: texts, dummies, and what counts as done. Only what the server confirms counts, except cancelling elements, which happens before anything is sent. The tutorial runs on the training server; the interface only draws it.
+The lessons are in `client/src/tutorial.cpp`: one sentence per task, the map, the dummies, the keys to press next, and what counts as done. Only what the server confirms counts, except cancelling elements, which happens before anything is sent. The tutorial runs on the training server; the interface only draws it: the sentence at the top, the next keys at the feet of the wizard, an arrow above the target. Each lesson can be started alone, so the tests play them in three parts at the same time.
 
 ### The interface
 
@@ -98,11 +104,11 @@ Dear ImGui is used without its ready-made SDL3 and Vulkan backends, because thei
 
 ### Scripted runs
 
-`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` or `tutorial start` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed. Use a current version: 1.3.275 wrongly reports that `pMultisampleState` is NULL (VUID 09026).
+`wizzwar --headless --script demo.txt --connect host:port` plays without a window and saves screenshots. With `training MAP` or `tutorial start [LESSON]` in the script it needs no server. The commands are listed at the top of `client/src/app.cpp`. `--validation` turns on the Vulkan validation layers if they are installed. Use a current version: 1.3.275 wrongly reports that `pMultisampleState` is NULL (VUID 09026).
 
 ### Music and icon
 
-`client/src/music.cpp` makes the notes of a few instruments when the game starts and plays a small score with them live. `client/src/conductor.cpp` decides what fits the moment: calm in the menu and lobby, three levels in a match, an ending when it is decided. Nothing in there needs a sound device, so the tests cover both.
+`client/src/music.cpp` makes the notes of a few instruments when the game starts and plays a small score with them live. `client/src/conductor.cpp` decides what fits the moment: calm in the menu and lobby, three levels in a match, a slow tune for The Long Night with bells between the waves, a fast one for the Lich, an ending when it is decided. Changes during a fight wait for the end of the bar. Nothing in there needs a sound device, so the tests cover both.
 
 The icon is drawn in `icon/wizzwar.svg`, with a simpler drawing for the small sizes in `icon/wizzwar_small.svg`. After changing one of them, `scripts/icons.sh` makes all other files again (needs `rsvg-convert` and ImageMagick).
 
@@ -116,7 +122,8 @@ The icon is drawn in `icon/wizzwar.svg`, with a simpler drawing for the small si
 | `scripts/benchmark.sh NAME` | measures start, loading and drawing. `--compare A B` shows two results side by side |
 | `scripts/pictures.sh NAME` | takes the same pictures of all maps and the main spells every time. `--compare A B` counts the pixels that differ |
 | `scripts/ui_pictures.sh NAME [PART...]` | photographs every screen and busy fights, at 60, 100 and 160 %, with other keys and all team colours. `--side A B` puts two results next to each other |
-| `wizzwar_music OUT.wav SECONDS MOOD...` | writes the music into a file, to listen to it without playing: `calm`, `match0`, `match1`, `match2`, `won`, `lost` |
+| `scripts/readme_pictures.sh [NAME...]` | makes the moving pictures of the README again. Needs ffmpeg |
+| `wizzwar_music OUT.wav SECONDS MOOD...` | writes the music into a file, to listen to it without playing: `calm`, `match0`, `match1`, `match2`, `night0`, `night1`, `night2`, `lich1`, `lich2`, `won`, `lost` |
 | `wizzwar_stats FOLDER` | adds up the matches a server has recorded, see [hosting](hosting.md#match-statistics) |
 | `wizzwar_bots HOST:PORT COUNT [SECONDS] [churn] [lazy]` | fills a server with players who fight on their own. With `churn` they also leave, vanish and come back. With `lazy` they are often not ready, vote, mix the teams and join later |
 

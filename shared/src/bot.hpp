@@ -1,0 +1,153 @@
+// A player nobody plays. Like the Brain of a training dummy it only answers with inputs, so every rule holds for it too.
+// It is fair by construction: all it learns about others comes from Eyes, as late as its reaction time and only from the
+// part of the map that a player in its place would have on the screen.
+#pragma once
+#include "nav.hpp"
+#include "view.hpp"
+#include "world.hpp"
+#include <optional>
+
+namespace wz {
+
+// What there is to see at one moment, for everyone. Kept for a while, so that each bot can look at it as late as it should.
+struct Sight {
+    struct Wizard {
+        bool here = false; // alive
+        u8 team = 0;
+        vec2 pos{0}, vel{0};
+        float facing = 0, health = 0, ward = 0, castTime = 0;
+        u16 resist = 0;
+        bool wet = false, frozen = false, chilled = false, burning = false, safe = false; // safe: just returned, nothing can hurt them
+        CastState cast = CastState::None;
+        ElementSet queue, spell;
+    };
+    struct Thing { StructureKind kind; ElementSet spell; Obb box; u8 owner; };
+    struct Shot { u16 id; u8 owner; vec2 pos, vel; float radius; };
+    struct Zone { Magick kind; vec2 pos; float radius; u8 owner; }; // a magick that stays, or a meteor about to land
+    u32 tick = 0;
+    std::array<Wizard, kMaxActors> wizards;
+    std::vector<Thing> things;
+    std::vector<Shot> shots;
+    std::vector<Zone> zones;
+};
+
+class Eyes {
+public:
+    static constexpr int kKept = 128; // ticks: longer than the slowest reaction
+    void look(const World& w);        // once per tick, after the world has moved
+    void clear() { m_count = 0; }
+    const Sight* ago(int ticks) const { return m_count == 0 ? nullptr : &m_sights[size_t((m_count - 1 - std::clamp(ticks, 0, std::min(m_count, kKept) - 1)) % kKept)]; }
+
+private:
+    std::vector<Sight> m_sights = std::vector<Sight>(kKept);
+    int m_count = 0;
+};
+
+struct BotNews { // what the interface tells every player, wherever they are
+    Mode mode{};
+    std::span<const PointState> points;
+    float safeRadius = 0; // 0 = no circle
+    vec2 safeCenter{0};
+    float roundTime = 0;
+};
+
+// Whether a player whose wizard is at "from" has this place on the screen
+bool onScreen(vec2 from, vec2 place, float margin = 0);
+MagickSet botMagicks(u32 seed, int slots); // a mix that a bot can use
+
+class Bot {
+public:
+    Bot() = default;
+    Bot(BotLevel level, u32 seed) : m_level(level), m_rng(seed * 2654435761u + 7) {}
+    BotLevel level() const { return m_level; }
+    InputCmd think(const World& w, const Eyes& eyes, const NavGrid& nav, u8 self, const BotNews& news); // once per tick, alive or not
+
+    // For tests
+    int casts = 0;
+
+private:
+    enum class Step : u8 { Think, Press, Aim, Hold };
+    struct Plan {
+        std::array<Element, 2 * kQueueSize> keys{};
+        int n = 0;
+        ElementSet spell;
+        u8 button = 0;
+        float hold = 0;             // how long the button stays down
+        u8 target = kNoActor;       // whom it is for
+        std::optional<vec2> place;  // or where
+        bool friendly = false;      // a healing beam
+        float flight = 0;           // how fast it flies, 0 = at once
+        float value = 0;
+    };
+    struct Known { bool known = false; Sight::Wizard w; u32 tick = 0; };
+    struct Scene { // everything one moment of thinking needs
+        const World& w;
+        const NavGrid& nav;
+        const Sight& s;
+        const BotNews& news;
+        const GameData::BotSkill& skill;
+        u8 self;
+        const Actor& me;
+        vec2 pos;
+    };
+
+    float random(float from, float to);
+    bool chance(float p) { return random(0, 1) < p; }
+    void reset();
+    void remember(const Scene& c);
+    bool hostile(const Scene& c, u8 id) const;
+    vec2 guess(const Scene& c, u8 id, float ahead = 0) const; // where they are by now
+    bool inSight(const Scene& c, u8 id) const;                // seen as late as anything can be seen
+    void watchOut(const Scene& c);
+    u8 pickTarget(const Scene& c);
+    bool clear(const Scene& c, vec2 from, vec2 to) const;     // for a spell
+    bool friendInWay(const Scene& c, vec2 to, float width) const;
+    bool wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const;
+    // Spells
+    void choose(const Scene& c);
+    void consider(const Scene& c, Plan p, float amount, float time, Plan& best);
+    void attacks(const Scene& c, Plan& best);
+    void magicks(const Scene& c, Plan& best);
+    void help(const Scene& c, Plan& best);
+    float harm(const Scene& c, const ElementSet& s, const Sight::Wizard& t, bool clever, float scale) const;
+    void act(const Scene& c, InputCmd& in);
+    vec2 aimAt(const Scene& c);
+    void drop(InputCmd& in, float pause);
+    // Walking
+    void walk(const Scene& c, InputCmd& in);
+    std::optional<vec2> objective(const Scene& c, float& within);
+    vec2 fightingPlace(const Scene& c, std::optional<vec2> stay, float within);
+    void go(const Scene& c, vec2 to);
+
+    BotLevel m_level = BotLevel::None;
+    u32 m_rng = 1;
+    bool m_alive = false;
+    std::array<Known, kMaxActors> m_known;
+    std::vector<NavGrid::Avoid> m_danger;
+    std::vector<Obb> m_walls;
+    u8 m_target = kNoActor;
+    float m_targetTime = 0;
+
+    Step m_step = Step::Think;
+    Plan m_plan;
+    int m_pressed = 0;
+    float m_time = 0, m_pause = 0.4f, m_error = 0, m_drift = 0;
+
+    vec2 m_dodge{0};
+    float m_dodging = 0;
+    u32 m_judged = 0; // the last thing it decided about whether to dodge
+    float m_beamed = 0;
+
+    std::vector<vec2> m_way;
+    vec2 m_goal{0};
+    float m_goalTime = 0, m_pathTime = 0;
+    float m_stuck = 0, m_free = 0, m_idle = 0;
+    vec2 m_last{0}, m_stood{0};
+    float m_distance = 7;
+    int m_side = 1;
+    std::optional<vec2> m_roam;
+    int m_point = -1;
+    float m_pointTime = 0;
+};
+
+} // namespace wz
