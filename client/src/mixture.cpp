@@ -74,8 +74,8 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool ring) {
         if (type.fieldDuration > 0) o.facts.push_back(std::format("The ground stays dangerous for {:.0f} s", type.fieldDuration));
         if (type.freeze > 0) o.facts.push_back("Freezes, wet or not");
         if (type.knockback > 0) o.facts.push_back("Throws everyone away");
-        if (type.bolts > 0) o.facts.push_back(std::format("Strikes up to {} wizards, never you", type.bolts));
-        if (s.has(Life)) o.facts.push_back("Never harms your own side");
+        if (type.bolts > 0) o.facts.push_back(std::format("Strikes up to {} wizards, you too", type.bolts));
+        if (s.has(Life)) o.facts.push_back(harm.empty() ? "Heals whoever steps on one, enemies too" : "Heals and harms everyone, you too");
     }
     }
     addNumbers(o);
@@ -181,15 +181,12 @@ Outcome castOnSelf(const ElementSet& s, const GameData& gd) {
     }
     o.shape = SpellShape::Self;
     o.name = s.has(Life) ? "Heal yourself" : "On yourself";
-    ElementSet hurts; // our own lightning does nothing to us
-    for (int i = 0; i < s.n; ++i)
-        if (s.e[size_t(i)] != Lightning) hurts.add(s.e[size_t(i)]);
     o.healing = healOf(s, gd, gd.self.healScale);
-    o.damage = o.damageMost = damageOf(hurts, gd, gd.self.damageScale);
+    o.damage = o.damageMost = damageOf(s, gd, gd.self.damageScale);
     if (s.has(Water) || s.has(Cold)) o.facts.push_back("Puts out flames");
     if (s.has(Fire)) o.facts.push_back("Dries you if you are wet, otherwise burns you");
     if (s.has(Water) || s.has(Steam)) o.facts.push_back("Makes you wet");
-    if (!hurts.empty() && hurts.count(Life) < hurts.n) o.facts.push_back("Yes, it hurts you");
+    if (s.count(Life) < s.n) o.facts.push_back("Yes, it hurts you");
     o.facts.push_back("A weak burst for whoever stands next to you");
     addNumbers(o);
     return o;
@@ -202,7 +199,7 @@ const char* magickText(Magick m) {
         "burning rocks rain down at the cursor, on you too",
         "freezes everyone around you",
         "trade places with the wizard at the cursor",
-        "after a moment, lightning strikes the cursor. Worst for the wet",
+        "after a moment, lightning strikes the cursor. Worst for the wet. You too",
         "a cold storm that chills, and freezes the wet. You too",
         "makes everyone in it wet and puts out fire",
         "pulls everyone to its middle, then bursts. You too",

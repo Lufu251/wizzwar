@@ -293,7 +293,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
     float total = 0, healing = 0;
     for (int i = 0; i < kElementCount; ++i) {
         float d = gd.elements[i].damage * p.mag[i] * (1 - resist(Element(i)));
-        if (Element(i) == Lightning) d *= id == attacker ? 0.f : lightning; // your own lightning never hurts you
+        if (Element(i) == Lightning) d *= lightning;
         if (Element(i) == Earth) d *= earth;
         total += d;
         healing += gd.elements[i].heal * p.mag[i];
@@ -683,7 +683,7 @@ void World::removeDeadStructures() {
     }
 }
 
-// Arcane mines harm everyone. Life mines heal their owner's side and only harm the others.
+// Mines take no sides: whoever is close gets the healing and the harm, the owner too.
 void World::explodeMine(const Structure& s) {
     const auto& type = gd.mineType(s.spell);
     const vec2 pos = s.box.pos;
@@ -702,10 +702,9 @@ void World::explodeMine(const Structure& s) {
         if (len > type.blastRadius + gd.wizard.radius || !canReach(pos, a.core.pos)) continue;
         vec2 dir = len > 0.01f ? d / len : vec2(1, 0);
         float falloff = 1.f - 0.5f * glm::clamp((len - gd.wizard.radius) / type.blastRadius, 0.f, 1.f);
-        if (life && friends(s.owner, i)) hit(i, s.owner, healing, gd.mines.healScale * falloff, dir, 0);
-        else if (type.bolts > 0) {
-            if (i != s.owner) struck.push_back({len, i});
-        } else if (harmful) {
+        if (life) hit(i, s.owner, healing, gd.mines.healScale * falloff, dir, 0);
+        if (type.bolts > 0) struck.push_back({len, i});
+        else if (harmful) {
             hit(i, s.owner, harm, type.damageScale * falloff, dir, type.knockback * falloff);
             if (type.freeze > 0) freeze(i, type.freeze);
         }
@@ -798,14 +797,11 @@ void World::stepStructures() {
         if (s.kind == StructureKind::Mine) {
             const auto& type = gd.mineType(s.spell);
             if (s.age < type.armTime) continue;
-            const bool life = s.spell.has(Element::Life);
+            const bool heals = s.spell.has(Element::Life) && mineElement(s.spell) == Element::Life; // and nothing else
             for (u8 i = 0; i < kMaxActors; ++i) {
                 const Actor& a = actors[i];
                 if (!a.used || !a.core.alive || glm::length(a.core.pos - s.box.pos) >= type.triggerRadius + gd.wizard.radius * 0.5f) continue;
-                if (life && friends(s.owner, i)) { // waits for someone it can heal
-                    if (a.health >= (a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health)) continue;
-                } else if (life && mineElement(s.spell) == Element::Life) continue; // nothing in it for enemies
-                else if (type.bolts > 0 && i == s.owner) continue;
+                if (heals && a.health >= (a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health)) continue; // waits for someone it can heal
                 s.health = 0;
             }
         } else if (s.kind == StructureKind::Field) {
@@ -814,7 +810,7 @@ void World::stepStructures() {
             p.mag[int(mineElement(s.spell))] = 1;
             for (u8 i = 0; i < kMaxActors; ++i) {
                 const Actor& a = actors[i];
-                if (!a.used || !a.core.alive || (s.spell.has(Element::Life) && friends(s.owner, i))) continue;
+                if (!a.used || !a.core.alive) continue;
                 vec2 d = a.core.pos - s.box.pos;
                 float len = glm::length(d);
                 if (len < type.fieldRadius + gd.wizard.radius * 0.5f && canReach(s.box.pos, a.core.pos)) hit(i, s.owner, p, type.fieldScale, len > 0.01f ? d / len : vec2(1, 0), 0, kDt);

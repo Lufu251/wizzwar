@@ -14,7 +14,7 @@
   // ---- from the sky, at the cursor
   "meteorStorm":  { "elements": ["fire", "fire", "earth"],               "cooldown": 22, "range": 14, "radius": 5.2, "duration": 4.0,
                     "interval": 0.24, "fallTime": 0.75, "blastRadius": 1.9, "damageScale": 0.75 },
-  // One heavy strike after "delay" seconds. Like all lightning it never hurts its caster, and Wet wizards most
+  // One heavy strike after "delay" seconds. It hurts its caster too, and Wet wizards most
   "thunderbolt":  { "elements": ["lightning", "lightning", "lightning"], "cooldown": 12, "range": 15, "delay": 0.7, "radius": 2.1, "damageScale": 1.2 },
   // Chills everyone in it and freezes whoever is Wet. Damage per second
   "blizzard":     { "elements": ["cold", "cold", "earth"],               "cooldown": 18, "range": 13, "radius": 4.6, "duration": 5.0, "damageScale": 0.6 },

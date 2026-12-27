@@ -1,3 +1,4 @@
+#include <array>
 #include "test.hpp"
 #include "match.hpp"
 #include "protocol.hpp"
@@ -196,21 +197,36 @@ TEST(lightning_jumps_and_hurts_wet_targets_more) {
     s.tick(BtnCast);
     CHECK(hp() - s.a(a).health > dry * 1.3f);
 }
-TEST(your_own_lightning_never_hurts_you) {
+TEST(your_own_lightning_hurts_you_like_any_other_element) {
     for (u8 button : {BtnCast, BtnArea, BtnSelf}) {
-        Stage s;
-        u8 t = s.add({1.5f, 0});
-        s.a(0).wet = 5;
-        s.queue({Lightning, Lightning});
-        s.tick(button);
-        CHECK(s.a(0).health == hp());
-        CHECK(s.a(t).health < hp());
+        float lost[2];
+        for (int wet = 0; wet < 2; ++wet) {
+            Stage s;
+            u8 t = s.add({1.5f, 0});
+            s.a(0).wet = wet ? 5.f : 0.f;
+            s.queue({Lightning, Lightning});
+            s.tick(button);
+            lost[wet] = hp() - s.a(0).health;
+            CHECK(s.a(t).health < hp());
+        }
+        if (button == BtnSelf) CHECK(lost[0] > 5 && lost[1] > lost[0] * 1.4f);
+        else CHECK(lost[0] == 0 && lost[1] == 0); // starts at their own body
     }
     Stage wall;
     wall.queue({Shield, Lightning});
     wall.tick(BtnCast);
     wall.run(1.5f, BtnMove);
-    CHECK(wall.a(0).health == hp());
+    CHECK(wall.a(0).health < hp());
+    float back[2];
+    for (int with = 0; with < 2; ++with) { // the lightning in a beam that comes back
+        Stage s;
+        barrier(s.w, {4, 0}, kPi / 2, 0);
+        if (with) s.queue({Arcane, Lightning});
+        else s.queue({Arcane});
+        s.run(0.5f, BtnCast);
+        back[with] = hp() - s.a(0).health;
+    }
+    CHECK(back[0] > 1 && back[1] > back[0] * 1.5f);
 }
 TEST(spells_cannot_be_repeated_too_fast) {
     const auto& gd = testData();
@@ -742,7 +758,7 @@ TEST(thunderbolt_strikes_after_a_moment_and_wet_wizards_hardest) {
     Stage own;
     cast(own, Magick::Thunderbolt, {0.5f, 0});
     own.run(1);
-    CHECK(own.a(0).health == hp());
+    CHECK(own.a(0).health < hp() - 20);
 }
 TEST(rain_then_blizzard_freezes) {
     Stage s;
@@ -926,44 +942,130 @@ TEST(water_mines_throw_and_cold_mines_freeze) {
     CHECK(moved[1] > 2);
     CHECK(moved[0] < 0.1f && moved[2] < 0.1f);
 }
-TEST(lightning_mines_strike_others_from_afar_but_not_their_owner) {
+TEST(lightning_mines_strike_the_nearest_from_afar) {
     Stage s;
     mine(s, {Arcane, Lightning});
-    s.a(0).core.pos = {4, 0.2f};
     s.run(0.5f);
-    CHECK(s.w.structures.size() == 1); // its owner does not set it off
-    u8 near_ = s.add({6, 0}, 1), a = s.add({4, 4}, 1), b = s.add({4, -4.2f}, 1), fourth = s.add({0, 4.0f}, 1), hidden = s.add({4, 20}, 1);
+    CHECK(s.w.structures.size() == 1); // its owner is too far away to set it off
+    u8 near_ = s.add({6, 0}, 1), a = s.add({4, 3.5f}, 1), b = s.add({4, -3.6f}, 1), hidden = s.add({4, 20}, 1);
     s.tick();
     CHECK(s.w.structures.empty());
     CHECK(s.a(near_).health < hp() && s.a(a).health < hp() && s.a(b).health < hp());
-    CHECK(s.a(fourth).health == hp() && s.a(hidden).health == hp());
-    CHECK(s.a(0).health == hp());
-}
-TEST(life_mines_help_their_own_side_only) {
-    Stage s;
-    s.w.teams = true;
-    mine(s, {Life});
-    u8 enemy = s.add({4.3f, 0}, 1);
-    s.a(enemy).health = 50;
-    s.run(0.5f);
-    CHECK(s.w.structures.size() == 1); // an enemy gets nothing out of it
-    u8 ally = s.add({3.4f, 0}, 0);
-    s.run(0.5f);
-    CHECK(s.w.structures.size() == 1); // and it is not wasted on the healthy
-    s.a(ally).health = 50;
-    s.tick();
-    CHECK(s.w.structures.empty());
-    CHECK(s.a(ally).health > 55);
-    CHECK(s.a(enemy).health == 50);
+    CHECK(s.a(0).health == hp() && s.a(hidden).health == hp()); // three only, and not that far
 
-    Stage f;
-    f.w.teams = true;
-    mine(f, {Life, Fire});
-    u8 friend_ = f.add({3.0f, 0}, 0), foe = f.add({4.3f, 0}, 1);
-    f.a(friend_).health = 50;
-    f.run(1);
-    CHECK(f.a(friend_).health > 50 && f.a(friend_).burn == 0);
-    CHECK(f.a(foe).health < hp() && f.a(foe).burn > 0);
+    Stage own;
+    mine(own, {Arcane, Lightning});
+    own.a(0).core.pos = {4, 0.2f};
+    own.tick();
+    CHECK(own.w.structures.empty() && own.a(0).health < hp());
+}
+TEST(life_mines_heal_everyone) {
+    for (u8 team : {0, 1}) {
+        Stage s;
+        s.w.teams = true;
+        mine(s, {Life});
+        u8 t = s.add({4.3f, 0}, team);
+        s.run(0.5f);
+        CHECK(s.w.structures.size() == 1); // not wasted on the healthy
+        s.a(t).health = 50;
+        s.tick();
+        CHECK(s.w.structures.empty() && s.a(t).health > 55);
+
+        Stage f;
+        f.w.teams = true;
+        mine(f, {Life, Fire});
+        t = f.add({4.3f, 0}, team);
+        f.tick(); // the healthy set this one off as well
+        CHECK(f.a(t).health < hp() && f.a(t).burn > 0 && fields(f.w) == 1);
+    }
+}
+
+// ---------------------------------------------------------------- the same for friend, enemy and oneself
+
+// What someone loses who has been hit by a spell of wizard 0: 0 = the caster, 1 = a friend, 2 = an enemy
+using Losses = std::array<float, 3>;
+template <class F> static Losses losses(F&& run) {
+    Losses l;
+    for (int who = 0; who < 3; ++who) {
+        Stage s;
+        s.w.teams = true;
+        const u8 id = who ? s.add({-20, 5}, u8(who - 1)) : u8(0);
+        s.a(id).health = 80; // healing counts too
+        run(s, id);
+        l[size_t(who)] = 80 - s.a(id).health;
+    }
+    return l;
+}
+static bool same(float a, float b) { return std::abs(a - b) < 0.01f; }
+static void place(Stage& s, u8 id, vec2 at) {
+    if (id) s.a(0).core.pos = {-20, -5}; // the caster is somewhere else
+    s.a(id).core.pos = at;
+}
+static ElementSet elements(std::initializer_list<Element> keys) {
+    ElementSet e;
+    for (Element k : keys) e.add(k);
+    return e;
+}
+
+TEST(what_you_place_treats_everyone_alike) {
+    auto check = [](const Losses& l) { CHECK(!same(l[0], 0) && same(l[0], l[1]) && same(l[1], l[2])); };
+    struct Placed { StructureKind kind; std::initializer_list<Element> keys; };
+    for (const Placed& p : {Placed{StructureKind::StormWall, {Water}}, {StructureKind::StormWall, {Fire}}, {StructureKind::StormWall, {Cold}}, {StructureKind::StormWall, {Lightning}}, {StructureKind::StormWall, {Steam}},
+                            {StructureKind::StormWall, {Lightning, Fire}}, {StructureKind::SolidWall, {Earth, Fire}}, {StructureKind::SolidWall, {Earth, Arcane}}, {StructureKind::SolidWall, {Earth, Life}},
+                            {StructureKind::SolidWall, {Ice, Lightning}}, {StructureKind::Mine, {Arcane}}, {StructureKind::Mine, {Arcane, Fire}}, {StructureKind::Mine, {Arcane, Water}}, {StructureKind::Mine, {Arcane, Cold}},
+                            {StructureKind::Mine, {Arcane, Steam}}, {StructureKind::Mine, {Arcane, Lightning}}, {StructureKind::Mine, {Life}}, {StructureKind::Mine, {Life, Fire}}, {StructureKind::Mine, {Life, Water}},
+                            {StructureKind::Mine, {Life, Cold}}, {StructureKind::Mine, {Life, Steam}}, {StructureKind::Mine, {Life, Lightning}}})
+        for (float seconds : {0.05f, 1.5f}) // the hit, and what stays on the ground
+            check(losses([&](Stage& s, u8 id) {
+                const float side = p.kind == StructureKind::SolidWall ? 1.2f : 0.3f;
+                s.w.structures.push_back({99, 0, p.kind, elements(p.keys), {{4, 0}, 0, {1, 0.3f}}, 1, 10, 5});
+                place(s, id, {4, side});
+                s.run(seconds);
+            }));
+    for (Magick m : {Magick::Thunderbolt, Magick::Blizzard, Magick::Vortex, Magick::MeteorStorm})
+        check(losses([&](Stage& s, u8 id) {
+            cast(s, m, {9, 0});
+            place(s, id, {9, 0.1f});
+            if (m == Magick::MeteorStorm) s.w.storms.clear(), s.w.meteors.push_back({0, {9, 0}, 0.05f, {}}); // one, not at random
+            s.run(3);
+        }));
+    check(losses([&](Stage& s, u8 id) { // a rock bursts at a wall
+        s.w.structures.push_back({99, 0, StructureKind::SolidWall, {}, {{5, 0}, kPi / 2, {1, 0.2f}}, 1000, 30});
+        s.queue({Earth, Fire});
+        s.tick(BtnCast);
+        s.tick();
+        CHECK(s.w.projectiles.size() == 1);
+        place(s, id, {4, 1.5f});
+        s.run(1);
+    }));
+}
+TEST(what_starts_at_your_body_spares_only_you) {
+    auto check = [](const Losses& l) { CHECK(l[0] == 0 && !same(l[1], 0) && same(l[1], l[2])); };
+    for (auto keys : {std::initializer_list<Element>{Water}, {Fire}, {Cold}, {Lightning}, {Arcane}, {Life}, {Earth}, {Water, Fire}, {Water, Cold}, {Earth, Fire}, {Arcane, Lightning}})
+        for (u8 button : {BtnCast, BtnArea})
+            check(losses([&](Stage& s, u8 id) {
+                if (id) s.a(id).core.pos = {3.5f, 0};
+                s.queue(keys);
+                s.run(0.3f, button);
+                s.run(0.5f);
+            }));
+    for (Magick m : {Magick::FrostNova, Magick::Earthquake})
+        check(losses([&](Stage& s, u8 id) {
+            if (id) s.a(id).core.pos = {3.5f, 0};
+            cast(s, m);
+            s.run(0.2f);
+        }));
+}
+TEST(shields_never_hurt_a_caster_who_stands_still) {
+    for (auto keys : {std::initializer_list<Element>{Shield}, {Shield, Fire}, {Shield, Lightning}, {Shield, Cold, Lightning}, {Shield, Water}, {Shield, Earth, Fire}, {Shield, Water, Cold}, {Shield, Arcane}, {Shield, Arcane, Lightning}, {Shield, Arcane, Fire}, {Shield, Life, Lightning}, {Shield, Life}})
+        for (u8 button : {BtnCast, BtnArea}) {
+            Stage s;
+            s.queue(keys);
+            s.tick(button);
+            CHECK(!s.w.structures.empty());
+            s.run(5);
+            CHECK(!s.w.structures.empty() && s.a(0).health == hp() && s.a(0).burn == 0 && s.a(0).wet == 0);
+        }
 }
 
 TEST(area_cast_during_cooldown_is_remembered) {

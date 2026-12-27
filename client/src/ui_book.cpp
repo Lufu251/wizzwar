@@ -366,6 +366,7 @@ void Ui::bookBasics() {
     line("{area} + {cast}: a burst all around you.");
     line("{self}: on yourself. Life heals, Shield protects, everything else hurts.");
     line("{magick}: a magick, if the elements are one that you took along.");
+    note("Friends are hurt like enemies, and so are you: by your own walls, mines, storms and beams that come back. Only what starts at your own body spares you: spells cast forward or around you.");
     ImGui::Spacing();
     this->heading("The strongest element decides what flies");
     struct Row { std::vector<Element> elements; SpellShape shape; const char* text; };
@@ -391,7 +392,7 @@ void Ui::bookBasics() {
         ImGui::Dummy({full, h});
     }
     ImGui::Spacing();
-    note("The other elements add their damage and effects, and the same element twice or three times is stronger. Friends are hurt like enemies.");
+    note("The other elements add their damage and effects, and the same element twice or three times is stronger.");
     ImGui::Spacing();
     this->heading("For your team");
     line("{ping} shows your team the place at the cursor. Hold it for danger, help me, attack and defend.");

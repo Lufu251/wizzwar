@@ -43,7 +43,11 @@ There is no spell list to pick from. You press up to three elements, and what yo
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Q` | `W` | `E` | `R` | `A` | `S` | `D` | `F` |
 
-Every mix can be cast **forward**, **all around you** or **on yourself**. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out. The best tricks take two steps:
+Every mix can be cast **forward**, **all around you** or **on yourself**. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
+
+Magic takes no sides. Your own walls, mines and storms hurt you just like everybody else, and Life mines heal whoever finds them first. Only a spell cast forward or around you spares you, until a barrier sends the beam back.
+
+The best tricks take two steps:
 
 - **Soak, then shock.** Lightning hurts wet wizards far more.
 - **Soak, chill, smash.** Cold freezes a wet wizard solid. Then bring a rock.
