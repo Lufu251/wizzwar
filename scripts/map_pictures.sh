@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.." || exit 1
 tmp=$(mktemp -d); trap 'rm -r "$tmp"' EXIT
 mkdir -p assets/maps
 [ $# -gt 0 ] || set -- $(ls data/maps/*.json | xargs -n1 basename | sed 's/.json$//')
+for m in "$@"; do
+    [ -f "data/maps/$m.json" ] || { echo "There is no data/maps/$m.json. Maps belong into the data folder of the source code, see docs/modding.md" >&2; exit 1; }
+done
 one() {
     # The camera stands higher over larger maps
     read -r z h < <(sed -n 's/.*"bounds": *{"\(rect\|circle\)": *\[*\([0-9.]*\)[, ]*\([0-9.]*\).*/\2 \3/p' "data/maps/$1.json" |

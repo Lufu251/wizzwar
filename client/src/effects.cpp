@@ -14,7 +14,7 @@ const char* effectText(K k) {
         "Lightning hurts you much more, and {cold} freezes you. {fire} dries you.",
         "You lose health until it goes out. {water} or {cold} puts it out.",
         "You walk slower. {fire} warms you up, but burns a little.",
-        "You can neither walk nor cast, and {earth} hurts much more. Only {fire} ends it early.",
+        "You can neither walk nor cast, and {earth} hurts much more. {fire} ends it early, and so do Nullify and the Sanctuary of a friend.",
         "You have just healed yourself. Until this runs out, your own healing is weaker. The beams of friends are not.",
         "You walk faster.",
         "Takes damage for you until it is used up. {shield} on yourself.",

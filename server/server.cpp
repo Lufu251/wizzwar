@@ -7,6 +7,8 @@
 
 namespace wz {
 
+static constexpr u32 kFarewell = 3000; // ms to wait for the answer of somebody who has to go
+
 ServerConfig loadServerConfig(const std::filesystem::path& file) {
     ServerConfig c;
     json j = parseJson(readTextFile(file), file.string());
@@ -161,7 +163,7 @@ void Server::pump(int waitMs) {
             c.connectedAt = c.heardAt = m_now;
             c.control.last = c.state.last = c.signals.last = m_now;
             if (m_cfg.localOnly) enet_peer_timeout(ev.peer, 0, kLocalTimeout, kLocalTimeout);
-            else enet_peer_timeout(ev.peer, 32, 3000, 8000);
+            else enet_peer_timeout(ev.peer, 0, kEnetTimeout, kEnetTimeout); // kMaxSilence decides, see tick()
             enet_peer_throttle_configure(ev.peer, 5000, 32, 0); // never drop snapshots on purpose
             break;
         case ENET_EVENT_TYPE_RECEIVE:
@@ -180,10 +182,14 @@ void Server::reject(Client& c, const std::string& reason) {
     RejectMsg m;
     m.reason = reason;
     send(c, m, kChControl, true);
+    enet_peer_timeout(c.peer, 0, kFarewell, kFarewell); // a dead connection must not keep its place in the host for long
     enet_peer_disconnect_later(c.peer, 0);
 }
 
+// One is forgiven per second without a new one
 void Server::strike(Client& c, int amount, const char* why) {
+    if (c.strikes > 0) c.strikes = std::max(0, c.strikes - int(m_now - c.struckAt));
+    c.struckAt = m_now;
     c.strikes += amount;
     if (c.strikes < 100) return;
     logInfo("kicking {}: {}", c.slot < 0 ? "a client" : seat(c).name, why);
@@ -219,7 +225,7 @@ void Server::onDisconnect(Client& c, bool onPurpose) {
 void Server::freeSeat(int slot) {
     Seat& s = m_seats[size_t(slot)];
     const bool inMatch = m_match && s.playing, real = inMatch && m_match->mode != Mode::Sandbox;
-    if (real && botsWanted() && playerCount() > 0 && filled() <= m_cfg.botPlaces) { // a bot goes on with this wizard
+    if (real && botsWanted() && playerCount() > 0 && filled() <= m_cfg.botPlaces && !m_match->isReserved(u8(slot))) { // a bot goes on with this wizard, if there is one
         const u8 team = s.team;
         const bool already = s.standIn;
         seatBot(slot, team);
@@ -295,6 +301,7 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
         if (auto m = decode<VoteMsg>(data, n)) {
             if (m->mode != kNoVote && (m->mode >= kModeCount || Mode(m->mode) == Mode::Sandbox)) break;
             if (m_match || !m_cfg.voting) return; // too late, or this server does not vote
+            if (m->mode == u8(Mode::LongNight) && !hasNight()) return; // the game does not offer it here
             // The list may just have changed, so a map that is not in it is no reason to complain
             bool known = m->rematch ? m_offersRematch && m_maps[m_rematchMap].arena.id == m->map : std::any_of(m_candidates.begin(), m_candidates.end(), [&](size_t i) { return m_maps[i].arena.id == m->map; });
             c.mapVote = known ? m->map : "";
@@ -329,7 +336,7 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
         break;
     case Msg::Training:
         if (auto m = decode<TrainingMsg>(data, n); m && m_cfg.training && m_match && m_match->mode == Mode::Sandbox) {
-            m_cfg.training = TrainingOptions{m->dummies, m->mode, m->cooldowns != 0, m->spell, m->comeBack != 0, m->foe};
+            m_cfg.training = TrainingOptions{m->dummies, m->mode, m->cooldowns != 0, m->spell, m->comeBack != 0, m->foe, m->bot};
             m_match->setTraining(*m_cfg.training);
             if (m->reset) m_match->resetTraining(m->reset == 2);
             return;
@@ -366,6 +373,7 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
         return reject(c, m->password.empty() ? "This server needs a password." : kWrongPassword);
     }
     c.host = m_cfg.hostKey && m->hostKey == m_cfg.hostKey;
+    if (c.host) enet_peer_timeout(c.peer, 0, kLocalTimeout, kLocalTimeout); // the same program: its window can hang for a while
     if (m->token) {
         for (int i = 0; i < kMaxPlayers; ++i)
             if (const Seat& s = m_seats[size_t(i)]; s.used && (m->token == s.token || m->token == s.before)) {
@@ -433,14 +441,13 @@ int Server::openBot() const {
 }
 
 void Server::seatBot(int slot, u8 team) {
-    static constexpr const char* kNames[] = {"Hazel", "Mortimer", "Thistle", "Odette", "Bramble", "Ignatius", "Wren", "Barnaby", "Sable", "Fennel", "Cinder", "Alaric"};
     Seat s;
     s.used = true;
     s.bot = m_cfg.bots;
     s.team = team;
     s.magicks = botMagicks(m_seed++, m_gd.magickSlots);
     auto taken = [&](const std::string& name) { return std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); };
-    do s.name = kNames[std::random_device{}() % std::size(kNames)];
+    do s.name = kBotNames[std::random_device{}() % std::size(kBotNames)];
     while (taken(s.name)); // there are more names than places
     m_seats[size_t(slot)] = s;
 }
@@ -508,7 +515,7 @@ void Server::clearInputs(Client& c) {
     c.inputs.clear();
     c.newestSeq = c.ackSeq = 0;
     c.budget = 0;
-    c.starved = 0;
+    c.starved = c.queued = 0;
 }
 
 // Somebody new, or somebody from the lobby who was not ready when it started
@@ -580,7 +587,7 @@ void Server::welcome(Client& c) {
     w.slot = u8(c.slot);
     w.token = seat(c).token;
     w.reconnectSeconds = u16(std::ceil(m_cfg.reconnectSeconds));
-    w.serverName = m_cfg.name;
+    w.serverName = plainText(m_cfg.name, 64);
     w.balance = m_balance;
     for (const Map& map : m_maps) w.maps.push_back({map.arena.id, map.checksum});
     send(c, w, kChControl, true);
@@ -668,7 +675,37 @@ void Server::sendMatchStart(Client& c) {
     m.roundsToWin = u16(m_match->roundsToWin);
     m.scoreToWin = u16(m_match->scoreToWin);
     send(c, m, kChControl, true);
+    sendStorms(c);
     if (m_match->phase == Phase::MatchEnd) sendAwards(&c);
+}
+
+// The others have seen how these were cast. On the channel of the match start, so that they cannot overtake it
+void Server::sendStorms(Client& c) {
+    const World& w = m_match->world;
+    EventsMsg m;
+    m.matchId = m_matchId;
+    auto comes = [&](EventType t, auto&& same) { return std::any_of(m_events.begin(), m_events.end(), [&](const GameEvent& e) { return e.type == t && same(e); }); }; // with the next snapshot anyway
+    for (const Storm& s : w.storms) {
+        if (comes(EventType::MagickCast, [&](const GameEvent& e) { return e.value == u16(s.kind) && e.pos2 == s.pos; })) continue;
+        GameEvent& e = m.events.emplace_back();
+        e.type = EventType::MagickCast;
+        e.tick = w.tick;
+        e.actor = s.owner;
+        e.pos = e.pos2 = s.pos;
+        e.value = u16(s.kind);
+        e.a = s.left;
+        e.flags = MagickRunning;
+    }
+    for (const Meteor& r : w.meteors) {
+        if (comes(EventType::MeteorFall, [&](const GameEvent& e) { return e.pos == r.pos; })) continue;
+        GameEvent& e = m.events.emplace_back();
+        e.type = EventType::MeteorFall;
+        e.tick = w.tick;
+        e.actor = r.owner;
+        e.pos = r.pos;
+        e.a = r.fall;
+    }
+    if (!m.events.empty()) send(c, m, kChControl, true);
 }
 
 void Server::sendAwards(Client* only) {
@@ -712,7 +749,7 @@ void Server::findCandidates() {
         if (suits(m_maps[i])) m_candidates.push_back(i);
     if (m_candidates.empty()) m_candidates.push_back(m_nextMap % m_maps.size());
     auto last = std::find_if(m_maps.begin(), m_maps.end(), [&](const Map& m) { return m.arena.id == m_lastMap; });
-    m_offersRematch = m_canRematch && n > 1 && last != m_maps.end();
+    m_offersRematch = m_canRematch && n > 1 && last != m_maps.end() && (m_cfg.mode == "map" || m_cfg.mode == modeKey(u8(m_lastMode))); // the same map in another mode is no rematch
     if (m_offersRematch) m_rematchMap = size_t(last - m_maps.begin());
     for (Client& c : m_clients)
         if (c.rematch ? !m_offersRematch : std::none_of(m_candidates.begin(), m_candidates.end(), [&](size_t i) { return m_maps[i].arena.id == c.mapVote; })) c.mapVote.clear(), c.rematch = false;
@@ -854,7 +891,12 @@ void Server::startMatch() {
     m_awards.clear();
     m_lines.clear();
     const Arena& arena = m_maps[m_mapIndex].arena;
-    Mode mode = m_cfg.training || (players.size() == 1 && !isNight(nextMode())) ? Mode::Sandbox : nextMode();
+    Mode mode = nextMode();
+    if (isNight(mode) && arena.graves.empty()) { // must not happen: the dead have nowhere to climb out
+        logInfo("{} has no graves for The Long Night", arena.id);
+        mode = arena.defaultMode;
+    }
+    if (m_cfg.training || (players.size() == 1 && !isNight(mode))) mode = Mode::Sandbox;
     m_match = std::make_unique<Match>(m_gd, arena, mode, m_cfg.limits, players, m_seed++);
     m_match->world.tick = m_tick;
     m_matchStarted = std::time(nullptr);
@@ -926,6 +968,12 @@ void Server::runInputs(Client& c) {
         c.budget -= 1;
         ++ran;
     }
+    // After a stall one input arrives and one runs per tick, so a queue would stay for the rest of the match. Skip the oldest ones that say the same as the next
+    c.queued = c.inputs.size() > 2 ? c.queued + 1 : 0;
+    if (c.queued > 30) {
+        const InputCmd &old = c.inputs[0], &next = c.inputs[1];
+        if (old.pressCount == 0 && old.buttons == next.buttons && !(old.buttons & ~(BtnMove | BtnCast))) c.inputs.pop_front();
+    }
     if (ran) {
         c.starved = 0;
     } else if (++c.starved > 12 && c.budget >= 1) {
@@ -942,7 +990,7 @@ void Server::tick() {
     for (Client& c : m_clients)
         if (c.peer && c.peer->lastReceiveTime != c.receiveTime) c.receiveTime = c.peer->lastReceiveTime, c.heardAt = m_now;
     for (Client& c : m_clients)
-        if (c.peer && c.slot >= 0 && !m_cfg.localOnly && m_now - c.heardAt > kMaxSilence) {
+        if (c.peer && c.slot >= 0 && !m_cfg.localOnly && !c.host && m_now - c.heardAt > kMaxSilence) {
             enet_peer_disconnect_now(c.peer, 0);
             onDisconnect(c, false);
         }
@@ -953,7 +1001,7 @@ void Server::tick() {
             freeSeat(i);
         }
     for (Client& c : m_clients)
-        if (c.peer && c.slot < 0 && m_now - c.connectedAt > 5 && c.peer->state == ENET_PEER_STATE_CONNECTED) enet_peer_disconnect(c.peer, 0);
+        if (c.peer && c.slot < 0 && m_now - c.connectedAt > 5 && c.peer->state == ENET_PEER_STATE_CONNECTED) enet_peer_timeout(c.peer, 0, kFarewell, kFarewell), enet_peer_disconnect(c.peer, 0);
 
     if (m_match) {
         for (Client& c : m_clients)

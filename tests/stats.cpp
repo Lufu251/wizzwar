@@ -445,3 +445,29 @@ TEST(stats_summary_reads_real_files) {
     for (Mode m : {Mode::TeamDeathmatch, Mode::LastWizardStanding, Mode::Capture}) s.add(toJson(report(m, 1, MatchEnd::Score)));
     CHECK(s.matches() == 3 && printed(s).find("capture") != std::string::npos);
 }
+#ifndef _WIN32
+TEST(stats_days_are_those_of_this_computer) {
+    const char* old = std::getenv("TZ");
+    const std::string before = old ? old : "";
+    setenv("TZ", "XYZ-5", 1); // five hours before UTC
+    tzset();
+    json late = small("a_map", "blue", 3, 1);
+    late["started"] = "2026-03-04T20:00:00Z"; // one o'clock in the morning here
+    Summary s({.since = "2026-03-05"}), next({.since = "2026-03-06"});
+    s.add(late), next.add(late);
+    const std::string t = printed(s);
+    old ? setenv("TZ", before.c_str(), 1) : unsetenv("TZ");
+    tzset();
+    CHECK(s.matches() == 1 && next.matches() == 0 && t.find("2026-03-05 to 2026-03-05") != std::string::npos);
+}
+#endif
+TEST(stats_a_strange_time_is_a_damaged_file) {
+    Summary s({});
+    int refused = 0;
+    for (const char* t : {"", "yesterday", "2026-03-04", "2026-03-04T20:00:00", "2026-03-04T20:00:00Zz"}) {
+        json j = small("a_map", "blue", 3, 1);
+        j["started"] = t;
+        try { s.add(j); } catch (const std::exception&) { ++refused; }
+    }
+    CHECK(refused == 5 && s.matches() == 0);
+}

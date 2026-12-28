@@ -165,6 +165,10 @@ void Ui::handle(const SDL_Event& e, SDL_Window* window) {
 }
 
 bool Ui::wantsMouse() const { return paused || m_session.state != Session::State::Match || ImGui::GetIO().WantCaptureMouse; }
+std::string Ui::waveCount(int n) {
+    static constexpr const char* words[] = {"no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"};
+    return (n >= 0 && n < int(std::size(words)) ? std::string(words[n]) : std::to_string(n)) + (n == 1 ? " wave" : " waves");
+}
 bool Ui::wantsKeyboard() const { return paused || m_session.state != Session::State::Match || rebinding >= 0 || ImGui::GetIO().WantTextInput; }
 
 // ---------------------------------------------------------------- panels

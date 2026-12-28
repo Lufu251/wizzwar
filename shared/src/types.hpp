@@ -64,6 +64,7 @@ struct PointState { // one of them
     bool contested = false; // both teams are in the circle: nothing moves
 };
 enum class BotLevel : u8 { None, Easy, Normal, Hard, Count }; // None: a person plays
+constexpr const char* kBotNames[] = {"Hazel", "Mortimer", "Thistle", "Odette", "Bramble", "Ignatius", "Wren", "Barnaby", "Sable", "Fennel", "Cinder", "Alaric"};
 constexpr const char* botLevelName(BotLevel l) { return l == BotLevel::Easy ? "Easy" : l == BotLevel::Normal ? "Normal" : l == BotLevel::Hard ? "Hard" : "None"; }
 enum class Phase : u8 { Lobby, Countdown, Playing, RoundEnd, MatchEnd };
 

@@ -16,14 +16,15 @@ static const ActorState* find(const WorldView& v, u8 id) {
 
 ImU32 Ui::nameColor(u8 slot, float alpha) const {
     const RosterEntry* p = m_session.known(slot);
-    if (!p) return faded(soft, alpha); // a dummy
+    if (!p && !(slot < m_rivals.size() && m_rivals[slot])) return faded(soft, alpha); // a dummy
     return toU32(glm::mix(playerColor(slot, p ? p->team : 0, m_session.matchInfo.mode), glm::vec3(1), 0.28f), alpha);
 }
 
 void Ui::onMatchStart() {
     m_kills.clear();
     m_lastPhase = Phase::Lobby;
-    paused = false;
+    paused = m_askLeave = false;
+    rebinding = -1; // the keys are for the fight now
     finale = 0;
     m_mix.age = m_denyAge = 10;
     m_deny = 0;
@@ -48,6 +49,7 @@ void Ui::onMatchStart() {
     m_lastTimer = 0;
     m_lastAlive = m_lastLeft = m_lastState = 0;
     m_foes = {};
+    m_rivals = {};
     m_toldPoint = m_toldShrink = false;
     m_pings.clear();
     m_emotes.clear();
@@ -55,6 +57,8 @@ void Ui::onMatchStart() {
     m_emoteWheel.cancel();
     std::fill(std::begin(m_magickReady), std::end(m_magickReady), 10.f);
 }
+
+void Ui::onMatchLeft() { paused = m_askLeave = m_fromResults = false; }
 
 // The part of the queue that the next element goes to: while a cast waits for its turn, that is the spell after it.
 static ElementSet openQueue(const PlayerCore& p) {
@@ -177,10 +181,10 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         const ElementSet& q = a.cast != CastState::None ? a.spell : a.queue;
         float y = p.y - px(9); // from here on upwards
         if (ally) y -= px(small + 3), text(d, m_body, px(small), {p.x, y}, col, "Friend", 0.5f);
-        if (!me && r) {
+        if (const std::string name = r ? r->name : a.id < m_rivals.size() && m_rivals[a.id] ? nameOf(a.id) : ""; !me && !name.empty()) {
             y -= px(small + 3);
-            text(d, m_body, px(small), {p.x + (teams ? px(9) : 0), y}, col, r->name, 0.5f);
-            if (teams) teamSign(d, r->team, {p.x - wide(m_body, px(small), r->name) / 2 - px(8), y + px(small) / 2}, px(8), col);
+            text(d, m_body, px(small), {p.x + (teams ? px(9) : 0), y}, col, name, 0.5f);
+            if (teams && r) teamSign(d, r->team, {p.x - wide(m_body, px(small), r->name) / 2 - px(8), y + px(small) / 2}, px(8), col);
         }
         // Queue: what this wizard is about to cast. Friends and enemies alike, so you can counter it.
         const float s = px(me ? 15 : a.foe != Foe::None ? 17 : 13);
@@ -313,7 +317,7 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
     } else if (!tutorial.on() || tutorial.finished()) {
         plate(d, {cx - px(130), y, cx + px(130), y + h});
         text(d, m_title, px(34), {cx, y + px(12)}, white, tutorial.on() ? "Tutorial" : m_training.practising() ? "Practice" : "Sandbox", 0.5f, false);
-        if (!tutorial.on()) below(m_training.practising() ? "Esc: dummies, enemies, cooldowns and maps" : "A match starts once friends join");
+        if (!tutorial.on()) below(m_training.practising() ? "Esc: dummies, bots, enemies and maps" : "A match starts once friends join");
     }
     points(d, v);
 }
@@ -868,6 +872,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
             if (isNight(mode) && v.phase == Phase::RoundEnd) m_audio.play(Sound::Dawn, 0.8f); else
             if (!m_audio.hasMusic() || !Conductor::decided(v, Conductor::stage(m_session))) m_audio.play(won || v.winner == kNoActor ? Sound::Win : Sound::Lose); // the music has an ending of its own
         }
+        if (v.phase == Phase::MatchEnd && m_askLeave) resume(); // there is nothing left to give up
         m_lastPhase = v.phase;
         m_lastBeep = 0;
     }
@@ -886,7 +891,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
     m_damage.update(dt);
     bool boss = false;
     for (const ActorState& a : v.actors) {
-        if (a.id < m_foes.size()) m_foes[a.id] = a.foe;
+        if (a.id < m_foes.size()) m_foes[a.id] = a.foe, m_rivals[a.id] = a.id >= kMaxPlayers && !(a.status & StDummy);
         boss |= a.foe == Foe::Lich && (a.status & StAlive);
     }
     if (isNight(mode) && v.phase == Phase::RoundEnd) { // three, two, one

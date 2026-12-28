@@ -44,6 +44,7 @@ struct MapLook {
     GroundPicture picture; // this and the meshes are given away when they are sent to the graphics card
     MapMeshes meshes;
     int gapWalls = -1; // the inside of the holes: a part of the meshes, -1 = there are none
+    std::vector<std::pair<GapFill, int>> surfaces; // what fills the holes, if that is not the same everywhere: parts of the meshes
     struct Plants { int mesh; vec2 mid; };
     std::vector<Plants> foliage;
     std::string report; // for the log, one line each
@@ -69,6 +70,8 @@ public:
     std::shared_ptr<const MapLook> get(const Arena& a, const json& entry, float plants, bool wait);
     // To show it later: made only while there is nothing to make for get().
     void prepare(const Arena& a, const json& entry, float plants);
+    // Nothing is needed now: what get() began is as urgent as what prepare() asks for
+    void nothingToShow() { if (m_job) m_job->later = true; }
     std::string always; // id of a map that stays in memory
 
 private:

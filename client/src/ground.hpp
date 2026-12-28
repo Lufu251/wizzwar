@@ -15,7 +15,7 @@ struct GroundPicture {
     int w = 0, h = 0;
     std::vector<unsigned char> rgba; // sRGB. Alpha 0.5 = the edge of a hole, more = solid ground
     int fw = 0, fh = 0;
-    std::vector<unsigned char> field; // coarser and linear. Red: how much the ground shines, green: distance to the edge of the water, like alpha above
+    std::vector<unsigned char> field; // coarser and linear. Red: how much the ground shines, green: distance to the edge of the water, like alpha above, blue: 1 = lava in the nearest hole
     vec2 half{1};                    // the part of the world it covers, around the origin
 };
 struct Patch { // plants of one part of the map. Vertex: normal = colour, uv = how far it bends, phase of the wind
@@ -37,9 +37,14 @@ public:
     float outside(vec2 p) const;                                               // distance to the edge of the map, positive outside
     bool on(vec2 p, const std::string& layer) const;                           // which paint is on top here
     bool hasGaps() const { return !m_gap.empty(); }
-    float depth() const; // of the holes
+    GapFill fill(vec2 p) const;    // of the nearest hole
+    float depth(vec2 p) const { return deep(fill(p)); }
+    float depth() const; // of the deepest hole
+    bool mixed() const;  // the holes are not all filled with the same
+    void surface(GapFill f, std::vector<Vertex>& v, std::vector<uint32_t>& idx) const; // what fills these holes, flat at height 0, for a map with mixed ones
 
 private:
+    static float deep(GapFill f) { return f == GapFill::Void ? 7.f : 0.62f; }
     struct Layer {
         std::string name;
         glm::vec3 a{0.1f}, b{0.1f};
@@ -65,6 +70,7 @@ private:
     vec2 m_half; // of the coarse grids below
     int m_w = 0, m_h = 0;
     std::vector<float> m_gap, m_wall, m_water;
+    std::vector<Gap> m_holes; // those at the edge go on outside
 };
 
 } // namespace wz

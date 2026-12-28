@@ -1,5 +1,8 @@
 #include "summary.hpp"
+#include "matchlog.hpp"
 #include <cctype>
+#include <cstdio>
+#include <ctime>
 #include <format>
 
 namespace wz {
@@ -15,10 +18,25 @@ static std::string spellText(const json& s) {
     return way == "magick" ? group : t + (way == "forward" ? "" : way == "around" ? ", around" : ", on oneself");
 }
 
+// The files hold UTC. Days are counted as in the names of the files: in the time of this computer
+static std::string localTime(const std::string& utc) {
+    std::tm t{};
+    int used = 0;
+    if (std::sscanf(utc.c_str(), "%4d-%2d-%2dT%2d:%2d:%2dZ%n", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec, &used) != 6 || used != int(utc.size())) throw std::runtime_error("\"started\" is not a time");
+    t.tm_year -= 1900, t.tm_mon -= 1;
+#ifdef _WIN32
+    const std::time_t at = _mkgmtime(&t);
+#else
+    const std::time_t at = timegm(&t);
+#endif
+    if (at == std::time_t(-1)) throw std::runtime_error("\"started\" is not a time");
+    return timeText(at, "%Y-%m-%dT%H:%M:%S", false);
+}
+
 void Summary::add(const json& m) {
     if (!m.is_object() || m.value("format", 0) != 1) throw std::runtime_error("this is not the file of a match, or it comes from a newer version");
     // Read all of it before anything is counted, so that a damaged file changes nothing
-    const std::string map = m.at("map").get<std::string>(), mode = m.at("mode").get<std::string>(), balance = m.at("balance").get<std::string>(), started = m.at("started").get<std::string>();
+    const std::string map = m.at("map").get<std::string>(), mode = m.at("mode").get<std::string>(), balance = m.at("balance").get<std::string>(), started = localTime(m.at("started").get<std::string>());
     const bool early = m.at("early").get<bool>();
     if ((!m_opt.map.empty() && m_opt.map != map) || (!m_opt.mode.empty() && m_opt.mode != mode) || (!m_opt.balance.empty() && m_opt.balance != balance) || (!m_opt.since.empty() && started < m_opt.since)) {
         ++m_other;

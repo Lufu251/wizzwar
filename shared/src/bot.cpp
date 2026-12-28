@@ -52,7 +52,7 @@ bool onScreen(vec2 from, vec2 place, float margin) {
 }
 
 MagickSet botMagicks(u32 seed, int slots) {
-    std::vector<Magick> all{Magick::Teleport, Magick::Haste, Magick::MeteorStorm, Magick::FrostNova, Magick::Thunderbolt, Magick::Blizzard, Magick::Vortex, Magick::Earthquake, Magick::Sanctuary};
+    std::vector<Magick> all{Magick::Haste, Magick::MeteorStorm, Magick::FrostNova, Magick::Thunderbolt, Magick::Blizzard, Magick::Vortex, Magick::Earthquake, Magick::Sanctuary};
     MagickSet set = 0;
     for (int i = 0; i < slots && !all.empty(); ++i) {
         seed = seed * 1664525u + 1013904223u;
@@ -97,7 +97,7 @@ float Bot::random(float from, float to) {
     return from + (to - from) * float(m_rng >> 8) / float(1 << 24);
 }
 
-bool Bot::hostile(const Scene& c, u8 id) const { return id != c.self && !(c.w.teams && c.s.wizards[id].team == c.me.team); }
+bool Bot::hostile(const Scene& c, u8 id) const { return id != c.self && !(allies(c) && c.s.wizards[id].team == c.me.team); }
 bool Bot::inSight(const Scene& c, u8 id) const { return m_known[id].known && m_known[id].tick == c.s.tick; }
 
 vec2 Bot::guess(const Scene& c, u8 id, float ahead) const {
@@ -142,8 +142,8 @@ void Bot::watchOut(const Scene& c) {
     const vec2 from = c.s.wizards[c.self].pos;
     const float late = float(c.w.tick - c.s.tick) * kDt;
     auto step = [&](vec2 threat, vec2 source, u32 id) {
-        if (id == m_judged || m_dodging > 0) return;
-        m_judged = id;
+        if (m_dodging > 0 || std::find(m_judged.begin(), m_judged.end(), id) != m_judged.end()) return;
+        m_judged[m_nextJudged++ % m_judged.size()] = id;
         if (!chance(c.skill.dodge)) return;
         vec2 side{-threat.y, threat.x};
         if (glm::dot(side, c.pos - source) < 0) side = -side; // to the side one is on already
@@ -200,7 +200,7 @@ bool Bot::clear(const Scene& c, vec2 from, vec2 to) const { return pathClear(fro
 bool Bot::friendInWay(const Scene& c, vec2 to, float width) const {
     const vec2 d = to - c.pos;
     const float len = glm::length(d);
-    if (!c.w.teams || len < 0.1f) return false;
+    if (!allies(c) || len < 0.1f) return false;
     for (u8 i = 0; i < kMaxActors; ++i) {
         if (i == c.self || hostile(c, i) || !inSight(c, i)) continue;
         const vec2 x = guess(c, i) - c.pos;
@@ -211,7 +211,7 @@ bool Bot::friendInWay(const Scene& c, vec2 to, float width) const {
 }
 
 bool Bot::wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const {
-    if (!c.w.teams || p.friendly) return false;
+    if (!allies(c) || p.friendly) return false;
     auto near = [&](vec2 middle, float r) {
         for (u8 i = 0; i < kMaxActors; ++i)
             if (i != c.self && !hostile(c, i) && inSight(c, i) && glm::length(guess(c, i) - middle) < r) return true;
@@ -417,7 +417,7 @@ void Bot::help(const Scene& c, Plan& best) {
         const bool one = std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.owner == c.self && t.kind == StructureKind::Barrier && glm::length(t.box.pos - c.pos) < 3; });
         if (!one) consider(c, p, 40, 0, best);
     }
-    if (!c.w.teams || !clever) return;
+    if (!allies(c) || !clever) return;
     for (u8 i = 0; i < kMaxActors; ++i) {
         if (i == c.self || hostile(c, i) || !inSight(c, i) || m_known[i].w.health > 55) continue;
         const vec2 at = guess(c, i);

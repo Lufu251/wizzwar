@@ -115,7 +115,7 @@ void main() {
         }
         if (scene.ground.z > 0) { // heat of the lava on its banks
             float d = (paint.a - 0.5) * 8;
-            glow = vec3(1.5, 0.30, 0.03) * (0.10 * exp(-d * 1.5) + 0.35 * exp(-d * 9.0)) * (0.85 + 0.15 * sin(scene.params.x * 1.3 + inWorld.x * 0.4));
+            glow = vec3(1.5, 0.30, 0.03) * (0.10 * exp(-d * 1.5) + 0.35 * exp(-d * 9.0)) * (0.85 + 0.15 * sin(scene.params.x * 1.3 + inWorld.x * 0.4)) * texture(textures[FIELD_TEXTURE], inWorld.xz / scene.ground.xy * 0.5 + 0.5).b;
         }
     } else if ((flags & FLAG_PAINTED) != 0) {
         albedo = inNormal;

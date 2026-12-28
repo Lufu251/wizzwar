@@ -34,7 +34,7 @@ add_executable(wizzwar
     src/wizard.cpp src/tuning.cpp src/camera.cpp src/spectator.cpp src/tutorial.cpp src/gallery.cpp
     src/effects.cpp src/damage.cpp src/mixture.cpp
     src/ui_hud.cpp src/ui_menu.cpp src/ui_book.cpp src/ui_match.cpp src/ui_common.cpp src/ui_widgets.cpp src/net/session.cpp src/net/training.cpp src/net/lan.cpp src/net/rejoin.cpp
-    src/gfx/device.cpp src/gfx/renderer.cpp src/gfx/model.cpp src/third_party.cpp ${WIZZWAR_ICON})
+    src/gfx/device.cpp src/gfx/renderer.cpp src/gfx/model.cpp src/third_party.cpp ${WIZZWAR_ICON} ${WIZZWAR_UTF8})
 target_include_directories(wizzwar PRIVATE src)
 target_include_directories(wizzwar SYSTEM PRIVATE ${CGLTF_INCLUDE_DIR} ${STB_INCLUDE_DIR} ${MINIAUDIO_INCLUDE_DIR})
 target_compile_definitions(wizzwar PRIVATE VK_NO_PROTOTYPES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS GLM_ENABLE_EXPERIMENTAL)
@@ -43,7 +43,7 @@ target_link_libraries(wizzwar PRIVATE hosting SDL3::SDL3 imgui::imgui volk::volk
 if(UNIX)
     target_link_libraries(wizzwar PRIVATE ${CMAKE_DL_LIBS})
 endif()
-if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(WIN32) # without a console window beside the game, also in the released RelWithDebInfo
     set_target_properties(wizzwar PROPERTIES WIN32_EXECUTABLE ON)
 endif()
 set_source_files_properties(src/ui_menu.cpp PROPERTIES COMPILE_DEFINITIONS WZ_VERSION="${PROJECT_VERSION}")

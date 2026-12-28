@@ -133,11 +133,18 @@ Device::Device(SDL_Window* window, VkExtent2D headlessSize, bool vsync, bool val
     }
 }
 
+void Device::finishLater() {
+    for (Frame& f : m_frames) {
+        for (auto& t : f.trash) t();
+        f.trash.clear();
+    }
+}
+
 Device::~Device() {
     if (!device) return;
     waitIdle();
+    finishLater();
     for (Frame& f : m_frames) {
-        for (auto& t : f.trash) t();
         vkDestroyFence(device, f.done, nullptr);
         vkDestroySemaphore(device, f.acquired, nullptr);
         vkDestroyCommandPool(device, f.pool, nullptr);

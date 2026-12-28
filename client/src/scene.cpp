@@ -11,7 +11,8 @@ glm::vec3 playerColor(u8 slot, u8 team, Mode mode) {
     // Linear colours. The members of a team differ a little, see style.hpp
     static constexpr glm::vec3 ffa[kMaxPlayers] = {{0.10f, 0.30f, 1.0f}, {1.0f, 0.10f, 0.08f}, {0.12f, 0.75f, 0.15f}, {1.0f, 0.62f, 0.04f},
                                                    {0.60f, 0.12f, 0.95f}, {0.05f, 0.75f, 0.80f}, {1.0f, 0.25f, 0.55f}, {0.80f, 0.80f, 0.75f}};
-    if (!isTeamMode(mode)) return ffa[slot % kMaxPlayers];
+    if (slot >= kMaxPlayers) slot = u8(1 + (slot - kMaxPlayers) % (kMaxPlayers - 1)); // the bots of practice, where the player has the first one
+    if (!isTeamMode(mode)) return ffa[slot];
     float k = float(lookOfPlace(slot).hat) / 3; // differs within a team however the slots are spread
     const look::Team& t = look::team(team);
     return glm::mix(t.robe[0], t.robe[1], k);
@@ -243,6 +244,7 @@ bool Scene::theme() {
             m_shown = want;
             fx.ground = m_map->ground.get();
         }
+    if (m_shown == Made{m_arena, m_tune.generation, plantAmount()}) m_looksOfMaps.nothingToShow();
     if (!m_map) return false;
     frame.map = m_map->card;
     const Mood& m = m_map->mood;
@@ -315,14 +317,17 @@ void Scene::drawArena(float safeRadius, int round) {
         glm::mat4 m = glm::rotate(glm::translate(glm::mat4(1), at(z.box.pos, 0)), -z.box.angle, {0, 1, 0});
         mesh(m_shapes[size_t(z.isCircle ? Shape::Disc : Shape::Cube)], glm::scale(m, {z.box.half.x + 0.3f, 0.056f, z.box.half.y + 0.3f}), m_map->mood.water, 1, {0, 0, 0}, MeshWater, false); // the shader draws the shore
     }
-    if (!m_arena->gaps.empty()) { // one large surface far below, seen through the holes in the ground
-        GapFill fill = m_arena->gaps[0].fill;
-        float deep = m_map->ground->depth();
-        frame.lava = fill == GapFill::Lava;
+    frame.lava = 0;
+    if (!m_arena->gaps.empty()) { // one large surface far below, seen through the holes in the ground. Mixed holes have one for each kind
         if (m_map->gapWalls >= 0) mesh(m_renderer.mapMesh(m_map->gapWalls), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshBelow, false);
-        glm::mat4 m = glm::scale(glm::translate(glm::mat4(1), {0, -deep + (deep > 2 ? 0.3f : 0.f), 0}), {m_arena->half.x + 190, 1, m_arena->half.y + 190});
-        if (fill == GapFill::Water) mesh(m_abyss, m, m_map->mood.water * 0.32f, 1, {0, 0, 0}, MeshWater | MeshBelow, false);
-        else mesh(m_abyss, m, m_map->mood.abyss, 1, {0, 0, 0}, MeshAbyss | MeshBelow, false), frame.meshes.back().param = fill == GapFill::Lava;
+        auto surface = [&](GapFill fill, uint32_t what, glm::vec3 size) {
+            const glm::mat4 m = glm::scale(glm::translate(glm::mat4(1), {0, fill == GapFill::Void ? -6.7f : -0.62f, 0}), size);
+            if (fill == GapFill::Water) mesh(what, m, m_map->mood.water * 0.32f, 1, {0, 0, 0}, MeshWater | MeshBelow, false);
+            else mesh(what, m, m_map->mood.abyss, 1, {0, 0, 0}, MeshAbyss | MeshBelow, false), frame.meshes.back().param = fill == GapFill::Lava;
+            if (fill == GapFill::Lava) frame.lava = 1;
+        };
+        if (m_map->surfaces.empty()) surface(m_arena->gaps[0].fill, m_abyss, {m_arena->half.x + 190, 1, m_arena->half.y + 190});
+        for (const auto& [fill, part] : m_map->surfaces) surface(fill, m_renderer.mapMesh(part), {1, 1, 1});
     }
     for (const MapLook::Plants& p : m_map->foliage)
         if (m_sides.sees(at(p.mid, 0), 7)) mesh(m_renderer.mapMesh(p.mesh), glm::mat4(1), {1, 1, 1}, 1, {0, 0, 0}, MeshPainted | MeshFoliage, false);
@@ -545,8 +550,10 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
 
     for (const ActorState& a : v.actors) {
         bool dummy = a.status & StDummy;
+        if (dummy) fx.wizards &= ~(1u << a.id);
+        else fx.wizards |= 1u << a.id;
         const RosterEntry* p = s.player(a.id);
-        WizardLook look = unpackLook(p ? p->look : u16(0), a.id);
+        WizardLook look = unpackLook(p ? p->look : u16(0), a.id < kMaxPlayers ? a.id : a.id + 1);
         if (previewLook >= 0 && a.id == s.slot) look = previewWear ? *previewWear : lookOfPlace(previewLook);
         glm::vec3 color = a.foe == Foe::Lich ? glm::vec3(0.11f, 0.035f, 0.22f) : dummy ? glm::vec3(0.8f) : playerColor(u8(previewLook >= 0 && a.id == s.slot ? previewLook : a.id), p ? p->team : 0, s.mode);
         bool victory = !dummy && (v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && v.winner != kNoActor && v.winner == (hasFriends(s.mode) ? (p ? p->team : kNoActor) : a.id);

@@ -21,7 +21,7 @@ void RejoinFile::update(const Session& s, double now) {
         m_touched = now;
     } else if (s.state == S::Lost) {
         m_mine = true; // also one that this program found
-    } else if (m_mine && (s.state == S::Lobby || s.state == S::Match || (s.state == S::Offline && !s.wrongPassword))) {
+    } else if (m_mine && (s.state == S::Lobby || s.state == S::Match || (s.state == S::Offline && !s.wantsPassword))) {
         remove(); // nothing to come back to: the match is over, or it was a goodbye
     }
 }
@@ -33,7 +33,7 @@ void RejoinFile::write(const Place& p) {
     fs::permissions(m_file, fs::perms::owner_read | fs::perms::owner_write, ec); // before anything is in it
     json j = {{"address", p.host}, {"port", p.port}, {"name", p.name}, {"seconds", p.seconds}, {"password", p.password}, {"token", {p.token.v[0], p.token.v[1]}}};
     std::ofstream f(m_file);
-    f << j.dump(2) << "\n";
+    f << j.dump(2, ' ', false, json::error_handler_t::replace) << "\n";
     if (!f) logInfo("cannot save {}", m_file.string());
     m_written = p.token;
     m_mine = true;
@@ -62,7 +62,7 @@ std::optional<RejoinFile::Found> RejoinFile::find() {
         r.place.password = j.at("password").get<bool>();
         r.place.seconds = std::clamp(wholeNumber(j.at("seconds")), 0, kMaxReconnectSeconds);
         r.place.token.v = {j.at("token").at(0).get<u64>(), j.at("token").at(1).get<u64>()};
-        r.secondsLeft = r.place.seconds + 3 - age; // the server needs at least 3 seconds to notice the loss
+        r.secondsLeft = r.place.seconds + kMaxSilence - age; // only after this long the server takes the place for lost
         if (age >= 0 && r.secondsLeft > 0 && r.place.token) return r;
     } catch (const std::exception& e) {
         logInfo("{}", e.what());

@@ -1,6 +1,9 @@
 # Changing the game
 
-Balance, maps and effects are commented JSON files in `data`. Nothing has to be recompiled. Edit the copy **next to the program** (`build/<preset>/bin/data` if you built it yourself), because every build copies the source files there again.
+Balance, maps and effects are commented JSON files in `data`. Which copy to edit:
+
+- **You downloaded the game:** the folder `data` next to the program. Nothing has to be built.
+- **You built it yourself:** the folder `data` of the source code, and then build again. Nothing is compiled, but every build copies this folder next to the program (`build/<preset>/bin/data`) and overwrites what you changed there. The checks and scripts below read the folder of the source code too.
 
 ## Balance
 
@@ -25,7 +28,7 @@ A new map is one new file in `data/maps`: start with a copy of the map closest t
 | Field | Meaning |
 | --- | --- |
 | `bounds` | `{"rect": [half width, half depth]}` or `{"circle": radius}` |
-| `symmetry` | everything below is repeated this many times around the centre (2 or 4), unless an entry has `"mirror": false` |
+| `symmetry` | `blocks`, `water`, `ice`, `gaps`, `props` and `ffaSpawns` are repeated this many times around the centre (2 or 4). An entry with `"mirror": false` is not, except for spawns. `teamSpawns` are listed for one team, the other gets them on the opposite side. Everything else is placed as it is listed |
 | `border` | kind and height `h` of the wall around the map |
 | `blocks` | obstacles: `kind` (for the look), `box` [half width, half depth] or `circle` radius, `pos` [x, z], `rot` in degrees, `h`; `"low": true` stops walking but not spells |
 | `water` | shallow, makes wizards Wet |
@@ -37,7 +40,7 @@ A new map is one new file in `data/maps`: start with a copy of the map closest t
 | `safeEnd` | where the shrinking circle closes |
 | `mode`, `size`, `players` | the mode without a vote (`tdm`, `lws`, `capture`, `night`), and how many players the map is made for |
 
-- **Look:** an entry in `data/effects/arenas.json`. The top of that file explains everything. Without an entry the map is playable in plain colours.
+- **Look:** an entry in `data/effects/arenas.json`. The top of that file explains everything. Without an entry the map is playable in plain colours, but the check below asks for one.
 - **Check:** F5 in practice shows collision, spawns, points and more. `WZ_MAP=my_map build/linux/bin/wizzwar_tests map` finds dead ends, unreachable places and unfair spawns.
 - **Picture for the menus:** `scripts/map_pictures.sh my_map`, then build again.
 

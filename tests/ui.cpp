@@ -383,6 +383,14 @@ TEST(death_by_flames_mines_falls_magicks_and_oneself) {
         REQUIRE(f.death.type == EventType::Death);
         CHECK(f.death.flags & DeathBurned && f.story().how == "burned you down with Spray" && f.story().who == "P1");
     }
+    { // the same, but whoever lit them has left long ago
+        Field f;
+        f.w.actors[0].burn = 4;
+        f.w.actors[0].health = 1;
+        f.run(2);
+        REQUIRE(f.death.type == EventType::Death);
+        CHECK(f.death.flags & DeathBurned && !(f.death.flags & (DeathOutside | DeathOwn)) && f.story().how == "You burned to death");
+    }
     { // a mine
         Field f;
         const u8 foe = f.add({5, 0}, 1);
@@ -491,6 +499,9 @@ TEST(mixture_numbers_match_the_real_spells) {
     float healed = 0;
     lost({Life, Life}, BtnCast, 6, 1, 0, &healed);
     CHECK(near(castForward(spell({Life, Life}), gd).healing, healed, 4));
+    s = spell({Ice, Life}); // shards hurt and heal at once
+    lost({Water, Cold, Life}, BtnCast, 1.6f, 1.3f, 0.6f, &healed);
+    CHECK(castForward(s, gd).healing > 0 && near(castForward(s, gd).healing - castForward(s, gd).damageMost, healed, 1.5f));
     { // on oneself
         Field f;
         f.w.actors[0].health = 20;

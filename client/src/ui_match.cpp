@@ -23,6 +23,7 @@ static bool sameTeam(const Session& s, u8 a, u8 b) {
 
 std::string Ui::nameOf(u8 id) const {
     if (const RosterEntry* p = m_session.known(id)) return p->name;
+    if (id < m_rivals.size() && m_rivals[id]) return kBotNames[size_t(id - kMaxPlayers) % std::size(kBotNames)];
     const Foe f = id < m_foes.size() ? m_foes[id] : Foe::None;
     return f == Foe::None ? "Training dummy" : f == Foe::Lich ? "The Lich" : foeName(f);
 }
@@ -52,7 +53,7 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
         m_deathBy = e.other;
         m_blows.clear();
         for (const Blow& b : m_damage.story(10)) { // several dummies are one: nobody can tell them apart
-            auto same = std::find_if(m_blows.begin(), m_blows.end(), [&](const Blow& o) { return o.way == b.way && sameElements(o.elems, b.elems) && (o.by == b.by || (!s.known(o.by) && !s.known(b.by))); });
+            auto same = std::find_if(m_blows.begin(), m_blows.end(), [&](const Blow& o) { return o.way == b.way && sameElements(o.elems, b.elems) && (o.by == b.by || (!s.known(o.by) && !s.known(b.by) && nameOf(o.by) == nameOf(b.by))); });
             if (same != m_blows.end()) same->amount += b.amount;
             else if (m_blows.size() < 4) m_blows.push_back(b);
         }
@@ -145,7 +146,7 @@ std::pair<std::string, std::string> Ui::newInWave(int wave) const {
         default: break;
         }
     }
-    if (wave == int(waves.size())) return {"The last wave", "The Lich is back, and stronger. Everybody together"};
+    if (wave == int(waves.size())) return {"The last wave", waves.back().foes[size_t(Foe::Lich)].one > 0 ? "The Lich is back, and stronger. Everybody together" : "Everybody together"};
     return {};
 }
 
@@ -227,7 +228,7 @@ void Ui::banner(ImDrawList* d, const WorldView& v, float dt) {
     if (v.phase == Phase::Countdown) {
         big = std::to_string(std::max(1, int(std::ceil(v.timer))));
         const int rounds = m_session.matchInfo.roundsToWin, kills = m_session.matchInfo.killsToWin, score = m_session.matchInfo.scoreToWin;
-        small = isNight(mode) ? "Survive ten waves. Whoever falls returns after the wave. Spells hurt friends too"
+        small = isNight(mode) ? std::format("Survive {}. Whoever falls returns after the wave. Spells hurt friends too", waveCount(m_session.gd ? int(m_session.gd->night.waves.size()) : 10))
               : mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back"
               : mode == Mode::LastWizardStanding ? std::format("Be the last one standing. {} {} to win the match", rounds, rounds == 1 ? "round" : "rounds")
               : mode == Mode::Capture ? std::format("Stand in the circles to hold them. First to {}. Spells hurt friends too", score)
@@ -363,7 +364,7 @@ void Ui::deathCard(ImDrawList* d, const WorldView& v, const ActorState&) {
     const bool twoLines = nw + hw > room - spell; // the name in the first line, the deed in the second
     auto content = [&](ImDrawList* o, float y) { // null: only measures
         const float a = in;
-        const Colour col = m_deathBy == kNoActor ? bright : m_session.known(m_deathBy) ? nameColor(m_deathBy) : soft;
+        const Colour col = m_deathBy == kNoActor ? bright : nameColor(m_deathBy);
         if (o) {
             if (!name.empty()) text(o, m_title, head, {left, y}, faded(col, a), name, 0, false);
             if (spell > 0) mix(o, m_deathSpell.elems, {right - spell + px(14), y + head / 2}, tile, a, m_deathSpell.way == Way::Magick);
@@ -599,7 +600,7 @@ void Ui::scoreboard(const WorldView& v) {
         title(m_session.roster.mapTitle.c_str(), number);
         const MatchStartMsg& m = m_session.matchInfo;
         const std::string goal = m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
-                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? "The Long Night: survive ten waves. Whoever falls returns after the wave" : "Practice: nothing counts";
+                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? std::format("The Long Night: survive {}. Whoever falls returns after the wave", waveCount(m_session.gd ? int(m_session.gd->night.waves.size()) : 10)) : "Practice: nothing counts";
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(goal.c_str()).x) / 2);
         note(goal);
         ImGui::Spacing();

@@ -84,9 +84,11 @@ private:
         u32 newestSeq = 0, ackSeq = 0;
         float budget = 0; // inputs this client may still run; grows by one per tick
         int starved = 0;  // ticks without any input
+        int queued = 0;   // ticks with inputs that have to wait
         vec2 lastAim{0};
-        Bucket control{20, 10, 20}, state{60, 130, 60}, signals{kSignalBurst, kSignalsPerSecond, kSignalBurst};
+        Bucket control{20, 10, 20}, state{600, 130, 600}, signals{kSignalBurst, kSignalsPerSecond, kSignalBurst};
         int strikes = 0;
+        double struckAt = 0;
     };
 
     struct Seat { // what stays while the connection is lost
@@ -136,6 +138,7 @@ private:
     template <class M> void broadcast(const M& m);
     void sendRoster();
     void sendMatchStart(Client& c);
+    void sendStorms(Client& c); // those that are running already
     void lobbyTick();
     void sendAwards(Client* only = nullptr);
     bool fits(const Arena& a, int players) const { return players >= a.minPlayers && players <= a.maxPlayers; }

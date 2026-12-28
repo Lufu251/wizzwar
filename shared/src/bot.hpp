@@ -95,6 +95,7 @@ private:
     bool chance(float p) { return random(0, 1) < p; }
     void reset();
     void remember(const Scene& c);
+    bool allies(const Scene& c) const { return c.w.teams || c.me.rival; } // in practice all bots are on one side
     bool hostile(const Scene& c, u8 id) const;
     vec2 guess(const Scene& c, u8 id, float ahead = 0) const; // where they are by now
     bool inSight(const Scene& c, u8 id) const;                // seen as late as anything can be seen
@@ -135,7 +136,8 @@ private:
 
     vec2 m_dodge{0};
     float m_dodging = 0;
-    u32 m_judged = 0; // the last thing it decided about whether to dodge
+    std::array<u32, 8> m_judged{}; // the last things it decided about whether to dodge: several can come at once
+    u32 m_nextJudged = 0;
     float m_beamed = 0;
 
     std::vector<vec2> m_way;

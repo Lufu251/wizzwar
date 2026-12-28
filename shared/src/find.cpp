@@ -56,13 +56,26 @@ std::string addressText(u32 address) {
     const auto b = bytes(address);
     return std::format("{}.{}.{}.{}", b[0], b[1], b[2], b[3]);
 }
+// Bytes of the character that starts here, 0 if it is damaged
+static size_t characterAt(const std::string& s, size_t i) {
+    auto byte = [&](size_t k) { return i + k < s.size() ? u8(s[i + k]) : u8(0); };
+    const u8 a = byte(0), b = byte(1);
+    if (a < 0x80) return 1;
+    const size_t n = a >= 0xC2 && a <= 0xDF ? 2 : (a >> 4) == 14 ? 3 : a >= 0xF0 && a <= 0xF4 ? 4 : 0;
+    for (size_t k = 1; k < n; ++k)
+        if ((byte(k) & 0xC0) != 0x80) return 0;
+    if ((a == 0xE0 && b < 0xA0) || (a == 0xED && b > 0x9F) || (a == 0xF0 && b < 0x90) || (a == 0xF4 && b > 0x8F)) return 0; // too long, half of a pair, too large
+    return n;
+}
 std::string plainText(const std::string& s, size_t most) {
     std::string t;
-    for (char c : s)
-        if (static_cast<unsigned char>(c) >= 32 && c != 127) t += c;
-    if (t.size() <= most) return t;
-    while (most > 0 && (static_cast<unsigned char>(t[most]) & 0xC0) == 0x80) --most; // no half characters
-    t.resize(most);
+    for (size_t i = 0; i < s.size();) {
+        const size_t n = characterAt(s, i);
+        if (n == 0 || u8(s[i]) < 32 || s[i] == 127) { ++i; continue; }
+        if (t.size() + n > most) break;
+        t.append(s, i, n);
+        i += n;
+    }
     return t;
 }
 

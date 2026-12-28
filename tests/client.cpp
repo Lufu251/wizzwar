@@ -214,6 +214,35 @@ TEST(maplook_the_map_to_show_goes_first) {
     for (int i = 0; i < 10000 && w.sent < 2; ++i) w.prepare(later), nap();
     CHECK(w.get(later, false));
 }
+TEST(maplook_the_next_map_is_made_although_the_last_one_was_never_shown) {
+    Workshop w;
+    Arena shown = Workshop::map("frostmere"), left = Workshop::map("sunken_ruins"), next = Workshop::map("sunken_courtyard");
+    w.get(shown);
+    w.get(left, false); // began, but then we went back to the map that is there already
+    for (int i = 0; i < 10000 && w.sent < 2; ++i) w.looks.nothingToShow(), w.prepare(next), nap();
+    CHECK(w.get(next, false));
+}
+TEST(ground_every_hole_has_its_own_filling) {
+    Arena a = Workshop::map("sunken_courtyard");
+    a.gaps = {{{false, {{-10, 0}, 0, {3, 3}}}, GapFill::Lava}, {{false, {{10, 0}, 0, {3, 3}}}, GapFill::Void}, {{true, {{0, 10}, 0, {2, 2}}}, GapFill::Water}};
+    const json none;
+    const Ground g(a, none);
+    CHECK(g.mixed() && g.depth() > 2 && g.depth({-10, 0}) < 1 && g.depth({10, 0}) > 2 && g.depth({0, 10}) < 1);
+    CHECK(g.fill({-9, 1}) == GapFill::Lava && g.fill({9, 1}) == GapFill::Void && g.fill({0, 9}) == GapFill::Water);
+    for (GapFill f : {GapFill::Lava, GapFill::Void, GapFill::Water}) { // below its own holes, and not below the others
+        std::vector<Vertex> v;
+        std::vector<uint32_t> idx;
+        g.surface(f, v, idx);
+        REQUIRE(!v.empty());
+        for (size_t i = 0; i < v.size(); i += 4) {
+            const glm::vec3 m = (v[i].pos + v[i + 2].pos) * 0.5f;
+            CHECK(g.fill({m.x, m.z}) == f);
+        }
+    }
+    a.gaps.pop_back(), a.gaps.pop_back();
+    const Ground same(a, none);
+    CHECK(!same.mixed() && same.depth() < 1);
+}
 TEST(maplook_a_new_version_replaces_the_old_one) {
     Workshop w;
     Arena a = Workshop::map("frostmere");
@@ -439,6 +468,14 @@ TEST(conductor_the_night_breathes_and_the_lich_has_its_own_tune) {
     CHECK((now() == C{Tune::Lich, 2})); // until the wave is over
     f.v.round = 3;
     CHECK((now() == C{Tune::Night, 1}));
+    f.s.waves = 10;
+    f.v.round = 8;
+    CHECK((now() == C{Tune::Night, 1}));
+    f.v.round = 9;
+    CHECK((now() == C{Tune::Night, 2})); // the last two waves
+    f.s.waves = 20;
+    f.v.round = 10;
+    CHECK((now() == C{Tune::Night, 1})); // a longer night takes longer
 }
 TEST(conductor_plays_an_ending_when_the_match_is_decided) {
     Fight f(Mode::LastWizardStanding, 5, 4);

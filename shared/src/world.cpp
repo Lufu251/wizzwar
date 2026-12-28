@@ -40,6 +40,12 @@ u8 World::addFoe(Foe kind, float strength, u8 slot) {
     return id;
 }
 
+u8 World::addRival(u8 slot, MagickSet magicks) {
+    const u8 id = addActor(1, true, slot, magicks);
+    if (id != kNoActor) actors[id].rival = true;
+    return id;
+}
+
 void World::crumble(u8 id) {
     if (!actors[id].used || !actors[id].core.alive) return;
     actors[id].lastHitBy = kNoActor;
@@ -48,7 +54,7 @@ void World::crumble(u8 id) {
 
 float World::maxHealth(u8 id) const {
     const Actor& a = actors[id];
-    return a.foe != Foe::None ? gd.foe(a.foe).health * a.strength : a.dummy ? gd.sandbox.dummyHealth : gd.wizard.health;
+    return a.foe != Foe::None ? gd.foe(a.foe).health * a.strength : a.dummy && !a.rival ? gd.sandbox.dummyHealth : gd.wizard.health;
 }
 
 void World::setMagicks(u8 id, MagickSet magicks) { actors[id].magicks = actors[id].core.magicks = magicks; }
@@ -92,7 +98,7 @@ void World::spawn(u8 id, const Spawn& at) {
     a.core = {};
     a.core.castSeq = seq;
     a.core.magicks = a.magicks;
-    a.core.noCooldowns = m_noCooldowns;
+    a.core.noCooldowns = m_noCooldowns && !a.rival;
     a.core.pos = at.pos;
     a.core.facing = at.facing;
     a.core.alive = true;
@@ -103,7 +109,7 @@ void World::spawn(u8 id, const Spawn& at) {
     a.resistMask = 0;
     a.lastHitBy = a.lastEnemy = a.burnSource = kNoActor;
     a.lastHitAge = a.lastEnemyAge = a.sinceHit = 1000;
-    a.protect = a.dummy ? 0 : gd.wizard.spawnProtection;
+    a.protect = a.dummy && !a.rival ? 0 : gd.wizard.spawnProtection;
     a.deadTime = a.shownDamage = a.shownHeal = 0;
     a.sustained = {};
     if (a.dummy) brains[size_t(id - kMaxPlayers)] = Brain(id + tick);
@@ -129,7 +135,7 @@ void World::refresh(u8 id) {
 
 void World::setCooldowns(bool on) {
     m_noCooldowns = !on;
-    for (Actor& a : actors) a.core.noCooldowns = !on;
+    for (Actor& a : actors) a.core.noCooldowns = !on && !a.rival; // bots always play as in a match
 }
 
 GameEvent& World::emit(EventType t, u8 actor, vec2 pos) {
@@ -166,7 +172,7 @@ void World::kill(u8 victim, u8 killer, u8 flags) {
     Actor& a = actors[victim];
     bool reflected = m_reflected;
     Cause cause = m_cause;
-    const bool own = killer == victim, outside = killer == kNoActor && !(flags & DeathFell);
+    const bool own = killer == victim, outside = killer == kNoActor && !(flags & DeathFell) && !m_burning; // whoever lit the fire may be gone
     // A wizard who dies to their own spell (or the storm) still gives credit to whoever hurt them last.
     if ((killer == victim || killer == kNoActor) && a.lastHitBy != kNoActor && a.lastHitAge < gd.wizard.killCreditTime) killer = a.lastHitBy, reflected = a.lastHitReflected, cause = a.lastHitCause;
     a.health = 0;
@@ -510,7 +516,7 @@ void World::castMagick(u8 id, const CastEvent& c) {
             if (len <= reach + girth(i)) hit(i, id, p, gd.earthquake.damageScale, len > 0.01f ? d / len : vec2(1, 0), gd.earthquake.knockback);
         }
         for (Structure& s : structures)
-            if (isShield(s.kind) && distanceTo(s.box, c.pos) < reach) damageStructure(s, s.health);
+            if (isShield(s.kind) && distanceTo(s.box, c.pos) < reach) s.health = 0; // storm walls too, which nothing else can damage
         removeDeadStructures();
         break;
     }
@@ -1010,7 +1016,7 @@ void World::stepActor(u8 id) {
         a.deadTime += kDt;
         return;
     }
-    if (a.dummy && a.foe == Foe::None) {
+    if (a.dummy && !a.rival && a.foe == Foe::None) {
         stepDummy(id);
         if (a.sinceHit > gd.sandbox.dummyRegenDelay && habits.mode != DummyMode::Fight) a.health = std::min(gd.sandbox.dummyHealth, a.health + gd.sandbox.dummyRegen * kDt);
     }

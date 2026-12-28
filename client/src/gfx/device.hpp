@@ -58,6 +58,7 @@ public:
     void setVsync(bool on) { m_dirty |= on != m_vsync; m_vsync = on; }
     void waitIdle() { vkDeviceWaitIdle(device); }
     // Destroys something once the GPU can no longer be using it
+    void finishLater(); // all of it now. Only while the card has nothing to do
     void later(std::function<void()> f) { m_frames[m_frame].trash.push_back(std::move(f)); }
     // Copies the finished frame to a PNG. Call between the last draw and endFrame().
     void requestScreenshot(const std::string& path) { m_screenshot = path; }

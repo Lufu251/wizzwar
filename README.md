@@ -45,7 +45,7 @@ There is no spell list to pick from. You press up to three elements, and what yo
 
 Every mix can be cast **forward**, **all around you** or **on yourself**. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
 
-Magic takes no sides. Your own walls, mines and storms hurt you just like everybody else, and Life mines heal whoever finds them first. Only a spell cast forward or around you spares you, until a barrier sends the beam back.
+Magic takes no sides. Your own walls, mines and storms hurt you just like everybody else, and Life mines heal whoever finds them first. Only a spell cast forward or around you spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
 
 The best tricks take two steps:
 
@@ -135,7 +135,7 @@ A ruined chapel, sixteen graves, and one to eight wizards who have to last until
 ### Alone
 
 - **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
-- **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, or the enemies of The Long Night.
+- **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you. Or fight up to 8 bots, *Easy*, *Normal* or *Hard*, or the enemies of The Long Night.
 
 ## Made for game nights
 

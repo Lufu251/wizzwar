@@ -243,3 +243,27 @@ TEST(net_match_log_marks_bots) {
     CHECK(files == 1);
     fs::remove_all(dir);
 }
+TEST(net_bots_switched_on_while_a_place_is_reserved) {
+    ServerConfig c = withBots(0);
+    c.reconnectSeconds = 3;
+    c.hostKey = {{5, 7}};
+    Net n(c);
+    Session& host = *n.clients.emplace_back(std::make_unique<Session>());
+    host.connect("127.0.0.1", n.server.port(), "Host", "", false, false, c.hostKey);
+    REQUIRE(n.until(3, [&] { return host.state == S::Lobby; }));
+    Session &ben = n.add("Ben", "", 0), &cem = n.add("Cem");
+    REQUIRE(n.until(4, [&] { return ben.state == S::Lobby && cem.state == S::Lobby; }));
+    for (auto& s : n.clients) s->setReady(true);
+    REQUIRE(n.until(8, [&] { return n.server.match() && n.server.match()->phase == Phase::Playing && ben.state == S::Match; }));
+    const u8 slot = ben.slot;
+    ben.lag->loss = 1;
+    REQUIRE(n.until(float(kMaxSilence) + 3, [&] { return n.server.match()->isReserved(slot); }));
+    host.setup({6, BotLevel::Normal, u8(Mode::TeamDeathmatch), ""});
+    REQUIRE(n.until(6, [&] { return !n.server.match()->isReserved(slot); }));
+    n.run(1, [] { return false; });
+    const RosterEntry* e = host.player(slot);
+    CHECK(!e || !e->playing || n.server.match()->world.actors[slot].used); // nobody is in the list without a wizard
+    Session& late = n.add("Late");
+    REQUIRE(n.until(4, [&] { return late.state == S::Match; }));
+    CHECK(n.until(testData().tdm.respawnDelay + 3, [&] { return n.server.match()->world.actors[late.slot].core.alive; }));
+}

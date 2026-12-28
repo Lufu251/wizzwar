@@ -87,6 +87,7 @@ Renderer::Renderer(SDL_Window* window, VkExtent2D headlessSize, const GraphicsOp
 
 Renderer::~Renderer() {
     m_dev.waitIdle();
+    m_dev.finishLater(); // some of it belongs into the pool below
     destroyTargets();
     destroyPipelines();
     VkDevice d = m_dev.device;

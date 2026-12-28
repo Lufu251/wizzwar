@@ -113,6 +113,8 @@ public:
     std::vector<CastView> casts; // new since the last frame; the scene gives the wizards the matching gesture
     std::map<u8, ElementSet> killedBy;
     std::map<u8, GapFill> fallen; // who was just pushed over an edge, and into what
+    u32 wizards = (1u << kMaxPlayers) - 1; // one bit for each. All others fall apart like a skeleton
+    bool isWizard(u8 id) const { return id < kMaxActors && (wizards >> id & 1); }
     std::map<u8, float> wardHit; // when the ward of a wizard was last struck
     struct FallingMeteor { vec2 pos; float left, total; };
     std::vector<FallingMeteor> meteors;
@@ -182,6 +184,8 @@ private:
     struct Warp { glm::vec3 pos; float radius, strength, life, age; u32 tag; };
     struct Column { vec2 pos; float width, height, life, age; glm::vec3 color; u32 tag; };
     struct Spike { bool ice; vec2 pos, lean; float height, life, age, turn; u32 tag; };
+    std::pair<float, float> stormSize(Magick m) const;
+    void running(Magick m, vec2 pos, float left);
     struct Storm { Magick kind; vec2 pos; float radius, life, age; u32 tag; };
     struct StructureLook { float health = 1, seen = 0, struck = -10, where = 0; bool marked = false; };
     struct Ring { vec2 pos; float radius, age, life; glm::vec3 color; u32 tag; };

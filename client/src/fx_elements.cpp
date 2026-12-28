@@ -230,7 +230,7 @@ void Fx::burst(Element e, vec2 pos, float radius, float power) {
     case Element::Lightning:
         for (int i = 0, k = n(9); i < k; ++i) {
             vec2 d = dirFromAngle(6.2832f * (float(i) + rnd(0, 0.6f)) / float(k));
-            float down = hole(pos + d * radius * 0.97f) < 0 ? std::max(-2.5f, -ground->depth()) : 0.15f; // over a hole it strikes down into it
+            float down = hole(pos + d * radius * 0.97f) < 0 ? std::max(-2.5f, -ground->depth(pos + d * radius * 0.97f)) : 0.15f; // over a hole it strikes down into it
             strike(at(pos + d * 0.3f, 1.1f), at(pos + d * radius * 0.97f, down), elementColor(e), 0.075f, rnd(0, 0.08f));
             scatter(e, at(pos + d * radius * 0.9f, 0.3f), d * 0.3f, 3, 4, 0.3f, 0.35f);
         }
@@ -382,7 +382,11 @@ void Fx::beamPath(SceneFrame& f, u8 actor, const std::vector<BeamLeg>& path, glm
         bool touching = !leg.bounces && start + len < range - 0.1f, inAir = !leg.bounces && !touching;
         beam(f, actor, i ? leg.from : leg.from + d * std::min(0.7f, len * 0.5f), leg.to + d * (leg.target != kNoActor ? 0.35f : touching ? 0.15f : 0.f), staff, s, castTime, dt, touching, inAir, i, start); // runs a little into what it hits
         start += len;
-        if (leg.bounces && i + 1 < int(path.size())) beamBounce(f, actor, i, leg.to, d, glm::normalize(path[size_t(i) + 1].to - leg.to), s, castTime, dt);
+        if (leg.bounces && i + 1 < int(path.size())) {
+            const vec2 next = path[size_t(i) + 1].to - leg.to;
+            const float far = glm::length(next); // 0 right in front of a barrier: no direction can be made of that
+            beamBounce(f, actor, i, leg.to, d, far > 0.001f ? next / far : -d, s, castTime, dt);
+        }
     }
 }
 
@@ -686,9 +690,30 @@ void Fx::self(vec2 pos, const ElementSet& s) { // spirals up around the body
 
 // ---------------------------------------------------------------- the magicks
 
+// Radius and seconds of a magick that stays for a while. 0 seconds: it does not
+std::pair<float, float> Fx::stormSize(Magick m) const {
+    if (!m_gd) return {0, 0};
+    switch (m) {
+    case Magick::MeteorStorm: return {m_gd->meteor.radius + m_gd->meteor.blastRadius, m_gd->meteor.duration + m_gd->meteor.fallTime}; // as far as its rocks can hurt
+    case Magick::Thunderbolt: return {m_gd->thunderbolt.radius, m_gd->thunderbolt.delay};
+    case Magick::Blizzard: return {m_gd->blizzard.radius, m_gd->blizzard.duration};
+    case Magick::Rain: return {m_gd->rain.radius, m_gd->rain.duration};
+    case Magick::Vortex: return {m_gd->vortex.radius, m_gd->vortex.duration};
+    case Magick::Sanctuary: return {m_gd->sanctuary.radius, m_gd->sanctuary.duration};
+    default: return {0, 0};
+    }
+}
+// Cast before we came: only what is left of it
+void Fx::running(Magick m, vec2 pos, float left) {
+    const auto [radius, life] = stormSize(m);
+    if (life <= 0) return;
+    if (m == Magick::MeteorStorm) left += m_gd->meteor.fallTime;
+    m_storms.push_back({m, pos, radius, life, std::clamp(life - left, 0.f, life), 0});
+}
+
 void Fx::magick(Magick m, vec2 from, vec2 to) {
     const glm::vec3 violet{0.95f, 0.04f, 0.62f}, blue = elementColor(Element::Lightning), gold{1.5f, 0.92f, 0.20f};
-    auto stays = [&](float radius, float life) { m_storms.push_back({m, to, radius, life, 0, m_tag}); }; // drawStorm does the rest
+    auto stays = [&] { if (const auto [radius, life] = stormSize(m); life > 0) m_storms.push_back({m, to, radius, life, 0, m_tag}); }; // drawStorm does the rest
     auto call = [&](glm::vec3 color) { // goes up from the staff
         column(from, 0.6f, 8, color, 0.5f);
         rune(from, 1.3f, 0.7f, color);
@@ -733,7 +758,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         sound("haste", Sound::HasteUp, from);
         break;
     case Magick::MeteorStorm:
-        if (m_gd) m_storms.push_back({m, to, m_gd->meteor.radius + m_gd->meteor.blastRadius * 0.5f, m_gd->meteor.duration + m_gd->meteor.fallTime, 0, m_tag});
+        stays();
         column(from, 0.7f, 9, {1.9f, 0.55f, 0.08f}, 0.6f); // the call goes up
         burst(Element::Fire, from, 1.6f, 0.6f);
         sound("meteorCall", Sound::MeteorCall, to);
@@ -784,25 +809,25 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         addTrauma(to, 0.16f);
         break;
     case Magick::Thunderbolt:
-        if (m_gd) stays(m_gd->thunderbolt.radius, m_gd->thunderbolt.delay);
+        stays();
         call(blue);
         sound("thunderCall", Sound::ArcaneCast, to, 1, 1.5f);
         break;
     case Magick::Blizzard:
-        if (m_gd) stays(m_gd->blizzard.radius, m_gd->blizzard.duration);
+        stays();
         call({0.45f, 1.0f, 1.5f});
         burst(Element::Cold, from, 1.6f, 0.6f);
         if (m_gd) mark(15, to, m_gd->blizzard.radius, m_gd->blizzard.duration + 2, 0);
         sound("skyCall", Sound::MeteorCall, to, 0.8f, 1.5f);
         break;
     case Magick::Rain:
-        if (m_gd) stays(m_gd->rain.radius, m_gd->rain.duration);
+        stays();
         call({0.15f, 0.5f, 1.6f});
         if (m_gd) mark(13, to, m_gd->rain.radius, m_gd->rain.duration + 2, 0);
         sound("skyCall", Sound::MeteorCall, to, 0.7f, 1.25f);
         break;
     case Magick::Vortex:
-        if (m_gd) stays(m_gd->vortex.radius, m_gd->vortex.duration);
+        stays();
         strike(at(from, 1.2f), at(to, 0.8f), violet, 0.07f, 0);
         rune(from, 1.3f, 0.7f, violet);
         warp(at(to, 0.8f), 4, -0.35f, 0.5f);
@@ -832,7 +857,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         break;
     }
     case Magick::Sanctuary:
-        if (m_gd) stays(m_gd->sanctuary.radius, m_gd->sanctuary.duration);
+        stays();
         column(from, 1.4f, 7, {0.55f, 1.4f, 0.35f}, 0.6f);
         burst(Element::Life, from, m_gd ? m_gd->sanctuary.radius : 3, 0.8f);
         scatter(Element::Shield, at(from, 1), {0, 0}, 12, 4, 0.32f, 0.7f);

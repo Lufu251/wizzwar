@@ -192,6 +192,8 @@ TEST(find_foreign_and_damaged_answers_are_refused) {
         }
     }
     CHECK(plainText("\xC3\xA4\xC3\xB6", 3) == "\xC3\xA4"); // no half letters
+    CHECK(plainText("a\xC3", 9) == "a" && plainText("\xA4" "b", 9) == "b" && plainText("a\xE2\x82" "b", 9) == "ab" && plainText("\xF0\x9F\x8E\x83!", 9) == "\xF0\x9F\x8E\x83!"); // nor damaged ones
+    CHECK(plainText("\xC0\xAF\xED\xA0\x80\xF5\x80\x80\x80\xFF", 9).empty());
 }
 TEST(find_which_addresses_help_friends) {
     const u32 home = ip("192.168.1.20"), cable = ip("10.0.0.5"), me = ip("127.0.0.1"), lost = ip("169.254.3.4");

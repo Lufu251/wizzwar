@@ -17,6 +17,7 @@ struct TrainingOptions { // what a player can choose in training
     DummySpell spell = DummySpell::Mixed;
     bool comeBack = true; // whether a defeated dummy returns after a moment
     Foe foe = Foe::None;  // enemies of The Long Night instead. They do what they always do
+    BotLevel bot = BotLevel::None; // or bots, as in a match. Only without a foe
 };
 
 struct PlayerStats { int kills = 0, deaths = 0, score = 0; }; // score = round wins in Last Wizard Standing
@@ -75,7 +76,7 @@ private:
         Foes foes;
         Night night;
         Eyes eyes;
-        std::array<Bot, kMaxPlayers> bots;
+        std::array<Bot, kMaxActors> bots; // the last ones only in practice
     };
     void setBot(u8 slot, BotLevel level);
     Crew& crew();
@@ -108,6 +109,7 @@ private:
     std::vector<Spawn> m_dummyPlaces;
     bool m_comeBack = true; // the dummies
     Foe m_foe = Foe::None;  // what they are
+    BotLevel m_rivals = BotLevel::None;
     float m_held[2] = {0, 0}; // score in Capture with fractions
 };
 

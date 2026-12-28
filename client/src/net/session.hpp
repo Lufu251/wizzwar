@@ -155,6 +155,7 @@ private:
     u16 m_port = 0;
     ENetAddress m_resolved{}; // port 0 = not looked up yet
     double m_heardAt = 0, m_deadline = 0, m_tryAt = 0;
+    u32 m_heardPackets = 0; // of this connection, see update()
     bool m_welcome = false; // while Lost: the server has taken us back, the match follows
     double m_now = 0, m_connectStart = 0, m_startsAt = -1;
     double m_clockOffset = 0; // server tick = now * 60 + offset

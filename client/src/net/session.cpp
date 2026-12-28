@@ -1,6 +1,7 @@
 #include "session.hpp"
 #include "log.hpp"
 #include "json_util.hpp"
+#include "find.hpp"
 #include <thread>
 
 namespace wz {
@@ -29,7 +30,7 @@ template <class M> void Session::send(const M& m, u8 channel, bool reliable) {
 void Session::connect(const std::string& host, u16 port, const std::string& name, const std::string& password, bool simulateLag, bool local, Token hostKey) {
     disconnect();
     error.clear();
-    wrongPassword = false;
+    wrongPassword = wantsPassword = false;
     m_name = name;
     m_password = password;
     m_local = local;
@@ -87,7 +88,8 @@ void Session::openConnection(const ENetAddress& addr) {
     m_peer = enet_host_connect(m_host, &addr, kChannels, kProtocolVersion);
     if (!m_peer) return fail("Cannot start the connection.");
     if (m_local) enet_peer_timeout(m_peer, 0, kLocalTimeout, kLocalTimeout);
-    else enet_peer_timeout(m_peer, 32, 3000, 8000);
+    else enet_peer_timeout(m_peer, 0, kEnetTimeout, kEnetTimeout); // update() notices the silence earlier
+    m_heardPackets = 0;
 }
 
 void Session::hangUp() {
@@ -105,8 +107,8 @@ void Session::lose() {
     if (state != State::Lost) {
         logInfo("lost the connection, trying to come back");
         state = State::Lost;
-        // The server needs at least 3 seconds to notice, and only then the time starts to run
-        m_deadline = std::max(m_heardAt + 3 + place.seconds, m_now + 3);
+        // The server notices it after the same silence, and only then the time starts to run
+        m_deadline = std::max(m_heardAt + kMaxSilence + place.seconds, m_now + 3);
         while (m_snaps.size() > 1) m_snaps.pop_front();
         if (!m_snaps.empty()) {
             for (ActorState& a : m_snaps.back().actors) a.cast = CastState::None;
@@ -202,11 +204,15 @@ void Session::update(double now) {
         if (!m_host) return;
     }
 
+    // Anything that comes is a sign of life, also a mere answer to what we have sent
+    auto listen = [&] {
+        if (m_host && m_host->totalReceivedPackets != m_heardPackets) m_heardPackets = m_host->totalReceivedPackets, m_heardAt = now;
+    };
     ENetEvent ev;
     while (m_host && enet_host_service(m_host, &ev, 0) > 0) {
         if (ev.type == ENET_EVENT_TYPE_CONNECT) {
             enet_peer_throttle_configure(m_peer, 5000, 32, 0);
-            m_connectStart = now; // from here on it may take a little longer
+            m_connectStart = m_heardAt = now; // from here on it may take a little longer
             if (state != State::Lost) state = State::Joining;
             HelloMsg h;
             h.name = m_name;
@@ -217,7 +223,6 @@ void Session::update(double now) {
             h.hostKey = m_hostKey;
             send(h, kChControl, true);
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
-            m_heardAt = now;
             onPacket(ev.packet->data, ev.packet->dataLength);
             enet_packet_destroy(ev.packet);
         } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
@@ -227,6 +232,7 @@ void Session::update(double now) {
             else fail(!error.empty() ? error : state == State::Connecting ? kNoAnswer : "Lost the connection to the server.");
         }
     }
+    listen();
     if ((m_magicks != m_knownMagicks || m_look != m_knownLook) && (state == State::Lobby || state == State::Match)) {
         MagicksMsg m;
         m.magicks = m_knownMagicks = m_magicks;
@@ -234,7 +240,10 @@ void Session::update(double now) {
         send(m, kChControl, true);
     }
     if ((state == State::Connecting || state == State::Joining) && now - m_connectStart > 8) fail(kNoAnswer);
-    if (state == State::Match && place.token && matchInfo.mode != Mode::Sandbox && now - m_heardAt > kMaxSilence) lose();
+    if (!m_local && (state == State::Match || state == State::Lobby) && now - m_heardAt > kMaxSilence) {
+        if (state == State::Lobby || !place.token || matchInfo.mode == Mode::Sandbox) return fail("Lost the connection to the server.");
+        lose();
+    }
     if (state == State::Lost && m_host && now - m_connectStart > (m_peer && m_peer->state == ENET_PEER_STATE_CONNECTED ? 8 : 3)) lose(); // try once more
 }
 
@@ -253,7 +262,7 @@ void Session::onPacket(const u8* data, size_t n) {
     case Msg::Welcome:
         if (auto m = decode<WelcomeMsg>(data, n)) {
             slot = std::min<u8>(m->slot, kMaxPlayers - 1);
-            serverName = m->serverName;
+            serverName = plainText(m->serverName, 64);
             try {
                 rules = std::make_unique<GameData>(parseGameData(m->balance));
             } catch (const std::exception& e) {
@@ -692,6 +701,7 @@ void Session::training(const TrainingOptions& o, int reset) {
     m.spell = o.spell;
     m.comeBack = o.comeBack;
     m.foe = o.foe;
+    m.bot = o.bot;
     m.reset = u8(reset);
     send(m, kChControl, true);
 }

@@ -141,6 +141,7 @@ void Tutorial::go(int step) {
     m_time = 0;
     m_wet = 100;
     m_oops = 0;
+    m_hitFriend = 0;
     m_sent = false;
     m_walls.clear();
 }
@@ -243,7 +244,7 @@ void Tutorial::onEvent(const GameEvent& e, const Session& s) {
         break;
     case Step::Friends:
         if (mine && e.actor == kFriend) m_oops = 3, m_hitFriend = e.tick;
-        else if (mine && e.tick > m_hitFriend + 30) done(0);
+        else if (mine && (!m_hitFriend || e.tick > m_hitFriend + 30)) done(0);
         if (cast && e.elems.has(Element::Life) && (CastKind(e.value) != CastKind::Self) && CastKind(e.value) != CastKind::Structure) {
             const vec2 to = m_friend - s.self.pos;
             const float away = glm::length(to);

@@ -20,7 +20,8 @@ constexpr u8 kChEvents = 2;  // reliable: game events
 constexpr int kChannels = 3;
 
 constexpr u32 kGoodbye = 0x57495a5a; // sent with the disconnect by whoever leaves on purpose. After a timeout ENet reports 0
-constexpr double kMaxSilence = 8;    // seconds without any sign of life. ENet looks at its own limit too rarely and may take twice as long
+constexpr double kMaxSilence = 8;    // seconds without any sign of life: then the connection counts as lost
+constexpr u32 kEnetTimeout = 20000;  // ms, for ENet's own limit. It only looks at packets without an answer, so with a short limit it ends connections that work again
 constexpr int kMaxReconnectSeconds = 600;
 constexpr const char* kWrongPassword = "Wrong password.";
 
@@ -127,8 +128,10 @@ struct TrainingMsg { // only for the training that a player started themselves
     DummySpell spell{};
     u8 comeBack = 1;
     Foe foe = Foe::None;
+    BotLevel bot = BotLevel::None;
     template <class A> void serialize(A& a) {
         a.en(foe, kFoeCount);
+        a.en(bot, int(BotLevel::Count));
         a.en(dummies, kMaxDummies + 1);
         a.en(mode, int(DummyMode::Count));
         a.en(cooldowns, 2);
@@ -316,7 +319,7 @@ struct MatchStartMsg {
     }
 };
 
-enum StatusBits : u8 { StWet = 1, StBurning = 2, StChilled = 4, StFrozen = 8, StHaste = 16, StProtected = 32, StAlive = 64, StDummy = 128 };
+enum StatusBits : u8 { StWet = 1, StBurning = 2, StChilled = 4, StFrozen = 8, StHaste = 16, StProtected = 32, StAlive = 64, StDummy = 128 }; // StDummy: also the enemies of The Long Night, but not the bots of practice
 
 template <class A> void serializeElements(A& a, ElementSet& s) { // 3 x 4 bits
     u16 bits = 0;

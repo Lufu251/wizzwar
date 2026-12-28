@@ -1,6 +1,7 @@
 // The bots: whether they are fair, whether they can play, and how strong they are. Matches run without a picture and as fast as they can.
 #include "bot.hpp"
 #include "match.hpp"
+#include "protocol.hpp"
 #include "test.hpp"
 #include <bit>
 #include <chrono>
@@ -175,7 +176,7 @@ TEST(bots_are_wizards_like_all_others) {
     for (int i = 0; i < 300; ++i) m.tick();
     for (u8 i = 0; i < 3; ++i) CHECK(!m.world.actors[i].dummy && m.world.actors[i].health <= testData().wizard.health && !m.world.actors[i].core.noCooldowns);
     CHECK(m.botLevel(0) == BotLevel::None && m.botLevel(1) == BotLevel::Easy && m.botLevel(2) == BotLevel::Hard);
-    for (u32 seed = 0; seed < 50; ++seed) CHECK(std::popcount(botMagicks(seed, testData().magickSlots)) == testData().magickSlots);
+    for (u32 seed = 0; seed < 50; ++seed) CHECK(std::popcount(botMagicks(seed, testData().magickSlots)) == testData().magickSlots && !hasMagick(botMagicks(seed, testData().magickSlots), Magick::Teleport)); // which no bot casts
 }
 TEST(bots_take_care_of_their_friends) {
     for (BotLevel l : {BotLevel::Normal, BotLevel::Hard}) {
@@ -242,4 +243,88 @@ TEST(bots_do_not_let_people_wait_for_the_end_of_a_round) {
     int ticks = 0;
     while (m.phase == Phase::Playing && ticks < 60 * 60) m.tick(), ++ticks;
     CHECK(ticks < 60 * 25);
+}
+
+// ---------------------------------------------------------------- practice
+
+static TrainingOptions rivals(int n, BotLevel level) {
+    TrainingOptions o;
+    o.dummies = n;
+    o.bot = level;
+    return o;
+}
+TEST(bots_in_practice_are_wizards_too) {
+    const Arena arena = loadMap("pumpkin_hollow");
+    Match m(testData(), arena, Mode::Sandbox, {}, {{0, 0}}, 1);
+    TrainingOptions o = rivals(3, BotLevel::Easy);
+    o.cooldowns = false; // for the player only
+    m.setTraining(o);
+    m.tick();
+    for (u8 id = 8; id < 11; ++id) {
+        const Actor& a = m.world.actors[id];
+        CHECK(a.used && a.rival && a.core.alive && a.health == testData().wizard.health && a.protect > 0 && !a.core.noCooldowns);
+        CHECK(std::popcount(a.magicks) == testData().magickSlots);
+    }
+    CHECK(!m.world.actors[11].used && m.world.actors[0].core.noCooldowns);
+    for (const ActorState& a : makeSnapshot(m, 1).actors) CHECK(!(a.status & StDummy)); // that is how the players know
+    m.world.actors[8].health = 40; // nothing makes them well again by itself, unlike a dummy
+    m.world.actors[8].magicks = 0;
+    m.setTraining(o); // nothing new
+    CHECK(m.world.actors[8].health == 40);
+    m.setTraining(rivals(3, BotLevel::Hard)); // another strength: others come
+    CHECK(m.world.actors[8].rival && m.world.actors[8].health == testData().wizard.health);
+    o = rivals(2, BotLevel::Hard);
+    o.foe = Foe::Bulwark;
+    m.setTraining(o);
+    CHECK(!m.world.actors[8].rival && m.world.actors[8].foe == Foe::Bulwark);
+    m.setTraining(rivals(2, BotLevel::None));
+    const vec2 at = m.world.actors[8].core.pos;
+    for (int i = 0; i < 300; ++i) m.tick();
+    CHECK(!m.world.actors[8].rival && m.world.actors[8].foe == Foe::None && glm::length(m.world.actors[8].core.pos - at) < 0.1f); // dummies stand still again
+}
+TEST(bots_in_practice_fight_the_player_and_come_back) {
+    const Arena arena = loadMap("pumpkin_hollow");
+    int hits[4]{};
+    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard}) {
+        Match m(testData(), arena, Mode::Sandbox, {}, {{0, 0}}, 5);
+        m.setTraining(rivals(3, l));
+        float me = 0, each = 0;
+        for (int i = 0; i < 60 * kTickRate; ++i) {
+            m.world.actors[0].health = 100;
+            for (u8 id = 8; id < 11; ++id) m.world.actors[id].health = 100;
+            m.tick();
+            for (const GameEvent& e : m.world.events)
+                if (e.type == EventType::Hit && e.other >= 8 && e.other < 11 && e.other != e.actor) (e.actor == 0 ? me : each) += float(e.value) / 10;
+            m.world.events.clear();
+        }
+        std::printf("    %s: %.0f damage to the player, %.0f to each other\n", botLevelName(l), me, each);
+        CHECK(me > 100 && each < me * 0.35f);
+        hits[int(l)] = int(me);
+        Actor& a = m.world.actors[9];
+        a.protect = 0;
+        m.world.damage(9, 0, 1000);
+        CHECK(!a.core.alive);
+        for (int i = 0; i < int((testData().sandbox.dummyRespawnDelay + 0.2f) * kTickRate); ++i) m.world.actors[0].health = 100, m.tick();
+        CHECK(a.core.alive && a.rival && a.protect > 0);
+        m.resetTraining(true);
+        CHECK(a.core.alive && a.health == testData().wizard.health);
+    }
+    CHECK(hits[1] < hits[3]);
+}
+TEST(maps_bots_in_practice_find_the_player) {
+    for (const std::string& map : mapNames())
+        for (BotLevel l : {BotLevel::Easy, BotLevel::Hard}) {
+            Match m(testData(), loadMap(map), Mode::Sandbox, {}, {{0, 0}}, 3);
+            m.setTraining(rivals(1, l));
+            float hurt = 0, first = -1;
+            for (int i = 0; i < 60 * kTickRate; ++i) {
+                m.world.actors[0].health = 100;
+                m.tick();
+                for (const GameEvent& e : m.world.events)
+                    if (e.type == EventType::Hit && e.actor == 0 && e.other == 8) hurt += float(e.value) / 10, first = first < 0 ? float(i) * kDt : first;
+                m.world.events.clear();
+            }
+            if (first < 0 || first > 20) std::printf("    %s, %s: first hit after %.0f s\n", map.c_str(), botLevelName(l), first);
+            CHECK(hurt > 20);
+        }
 }

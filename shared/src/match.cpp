@@ -48,12 +48,17 @@ void Match::findDummyPlaces() {
 }
 
 void Match::setTraining(const TrainingOptions& o) {
+    const BotLevel rivals = o.foe == Foe::None ? o.bot : BotLevel::None;
+    const bool other = rivals != m_rivals;
+    m_rivals = rivals;
     for (u8 i = 0; i < kMaxDummies; ++i) {
         u8 id = u8(kMaxPlayers + i);
         bool want = i < o.dummies && i < m_dummyPlaces.size();
-        if (world.actors[id].used && (world.actors[id].foe != o.foe || world.actors[id].raised)) world.removeActor(id);
+        if (world.actors[id].used && (world.actors[id].foe != o.foe || world.actors[id].raised || other)) world.removeActor(id);
         if (want && o.foe != Foe::None) {
             if (!world.actors[id].used && world.addFoe(o.foe, 1, id) != kNoActor) respawn(id);
+        } else if (want && rivals != BotLevel::None) {
+            if (!world.actors[id].used && world.addRival(id, botMagicks(u32(m_rng()), gd.magickSlots)) != kNoActor) respawn(id);
         } else if (want && !world.actors[id].used && world.addActor(1, true, id) != kNoActor) respawn(id);
         else if (!want && world.actors[id].used) world.removeActor(id);
     }
@@ -185,9 +190,9 @@ void Match::runBots() {
     if (!m_crew) return;
     BotNews news{mode, points, safeRadius, {0, 0}, roundTime};
     if (safeRadius > 0) news.safeCenter = arena.safeCenter(safeRadius, round);
-    for (u8 i = 0; i < kMaxPlayers; ++i) {
+    for (u8 i = 0; i < kMaxActors; ++i) {
         const Actor& a = world.actors[i];
-        if (botLevel(i) == BotLevel::None || !a.used || a.left) continue;
+        if (m_crew->bots[i].level() == BotLevel::None || !a.used || a.left || (a.dummy && !a.rival)) continue;
         InputCmd in;
         in.aim = a.core.pos + dirFromAngle(a.core.facing);
         if (phase == Phase::Playing || (isNight(mode) && phase == Phase::RoundEnd)) in = m_crew->bots[i].think(world, m_crew->eyes, m_crew->nav, i, news);
@@ -283,8 +288,11 @@ Spawn Match::pickSpawn(u8 id) {
 }
 
 void Match::respawn(u8 id) {
-    if (world.actors[id].dummy) world.spawn(id, m_dummyPlaces[size_t(id - kMaxPlayers)]);
-    else world.spawn(id, pickSpawn(id));
+    if (world.actors[id].dummy) {
+        world.spawn(id, m_dummyPlaces[size_t(id - kMaxPlayers)]);
+        if (world.actors[id].foe != Foe::None) crew().foes.add(id); // with a fresh mind: a Lich starts in its first phase
+        if (world.actors[id].rival) setBot(id, m_rivals);
+    } else world.spawn(id, pickSpawn(id));
 }
 
 void Match::scoreDeaths() {

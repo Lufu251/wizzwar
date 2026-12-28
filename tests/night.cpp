@@ -522,6 +522,26 @@ TEST(night_every_enemy_can_be_placed_in_practice) {
     }
 }
 
+TEST(night_the_next_lich_in_practice_starts_from_the_beginning) {
+    const Arena a = loadMap("sunken_courtyard");
+    Match m(testData(), a, Mode::Sandbox, {}, {{0, 0}}, 1);
+    TrainingOptions o;
+    o.dummies = 1;
+    o.foe = Foe::Lich;
+    m.setTraining(o);
+    auto run = [&](float seconds) {
+        for (int i = 0; i < int(seconds * kTickRate); ++i) m.world.actors[0].health = 100, m.tick();
+    };
+    m.world.actors[8].health = m.world.maxHealth(8) * 0.2f;
+    run(1);
+    CHECK(m.world.actors[8].state & (FoePhase2 | FoePhase3));
+    m.world.actors[8].protect = 0;
+    m.world.damage(8, 0, 1e6f);
+    CHECK(!m.world.actors[8].core.alive);
+    run(testData().sandbox.dummyRespawnDelay + 1);
+    CHECK(m.world.actors[8].core.alive && !(m.world.actors[8].state & (FoePhase2 | FoePhase3)));
+}
+
 // ---------------------------------------------------------------- on a server
 
 TEST(net_night_one_wizard_is_enough) {

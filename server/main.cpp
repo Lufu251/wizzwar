@@ -1,6 +1,7 @@
 #include "log.hpp"
 #include "server.hpp"
 #include <atomic>
+#include <charconv>
 #include <csignal>
 #include <cstring>
 
@@ -29,7 +30,14 @@ int main(int argc, char** argv) {
         };
         if (!std::strcmp(argv[i], "--config")) config = value();
         else if (!std::strcmp(argv[i], "--data")) data = value();
-        else if (!std::strcmp(argv[i], "--port")) port = std::atoi(value());
+        else if (!std::strcmp(argv[i], "--port")) {
+            const char *text = value(), *end = text + std::strlen(text);
+            const auto [stop, error] = std::from_chars(text, end, port);
+            if (error != std::errc() || stop != end || port < 0 || port > 65535) {
+                std::fputs("error: --port must be 0-65535\n", stderr);
+                return 2;
+            }
+        }
         else if (!std::strcmp(argv[i], "--password")) password = value();
         else {
             std::fputs(kUsage, stderr);
@@ -52,11 +60,9 @@ int main(int argc, char** argv) {
     int code = 0;
     try {
         ServerConfig cfg = loadServerConfig(config);
-        if (port >= 0) {
-            if (port > 65535) throw std::runtime_error("--port must be 0-65535");
-            cfg.port = u16(port);
-        }
+        if (port >= 0) cfg.port = u16(port);
         if (password) cfg.password = password;
+        if (cfg.password.size() > kMaxPassword) throw std::runtime_error("--password is longer than 64 characters");
         Server server(cfg, data);
         logInfo("\"{}\" is listening on UDP port {} ({} players max, {})", cfg.name, server.port(), cfg.maxPlayers, cfg.password.empty() ? "no password" : "password required");
         server.run(g_stop);

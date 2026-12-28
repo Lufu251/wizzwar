@@ -103,5 +103,5 @@ const uint FLAG_ABYSS = 8192u;   // bottom of a chasm: parameter 0 = mist, 1 = l
 const uint FLAG_STONE = 1u << 14, FLAG_METAL = 1u << 15, FLAG_ICE = 1u << 16, FLAG_CLOTH = 1u << 17; // what it is made of, nothing = dull
 const uint FLAG_BELOW = 1u << 18; // in a hole of the ground
 const uint MATERIALS = FLAG_STONE | FLAG_METAL | FLAG_ICE | FLAG_CLOTH;
-const int FIELD_TEXTURE = 62;    // red: how much the ground shines. Green: distance to the edge of the water, 0.5 = edge, more = land, 8 units from 0 to 1
+const int FIELD_TEXTURE = 62;    // red: how much the ground shines. Green: distance to the edge of the water, 0.5 = edge, more = land, 8 units from 0 to 1. Blue: 1 = lava in the nearest hole
 const int GROUND_TEXTURE = 63;   // alpha 0.5 = edge of a hole, 8 units from 0 to 1

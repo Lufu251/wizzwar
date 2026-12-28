@@ -38,7 +38,7 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
         ActorState o;
         o.id = i;
         o.status = u8((a.wet > 0 ? StWet : 0) | (a.burn > 0 ? StBurning : 0) | (a.core.chill > 0 ? StChilled : 0) | (a.core.freeze > 0 ? StFrozen : 0) |
-                      (a.core.haste > 0 ? StHaste : 0) | (a.protect > 0 ? StProtected : 0) | (a.core.alive ? StAlive : 0) | (a.dummy ? StDummy : 0));
+                      (a.core.haste > 0 ? StHaste : 0) | (a.protect > 0 ? StProtected : 0) | (a.core.alive ? StAlive : 0) | (a.dummy && !a.rival ? StDummy : 0));
         o.pos = a.core.pos;
         o.facing = a.core.facing;
         o.health = a.health;

@@ -7,7 +7,7 @@ namespace wz {
 
 static double rounded(float v) { return std::round(double(v) * 10) / 10; }
 static const char* teamName(int t) { return t ? "red" : "blue"; }
-static std::string timeText(std::time_t t, const char* format, bool utc) {
+std::string timeText(std::time_t t, const char* format, bool utc) {
     std::tm tm{};
 #ifdef _WIN32
     utc ? gmtime_s(&tm, &t) : localtime_s(&tm, &t);

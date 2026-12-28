@@ -1,4 +1,5 @@
 #include "arena.hpp"
+#include "find.hpp"
 #include "json_util.hpp"
 
 namespace wz {
@@ -119,7 +120,7 @@ Arena parseArena(const std::string& id, const std::string& text) {
         Arena a;
         a.id = id;
         a.checksum = mapChecksum(text);
-        a.title = child(j, "title").get<std::string>().substr(0, 48);
+        a.title = plainText(child(j, "title").get<std::string>(), 48);
         std::string mode = child(j, "mode").get<std::string>();
         if (mode != "tdm" && mode != "lws" && mode != "capture" && mode != "night") throw std::runtime_error("\"mode\" must be \"tdm\", \"lws\", \"capture\" or \"night\"");
         a.defaultMode = mode == "night" ? Mode::LongNight : mode == "lws" ? Mode::LastWizardStanding : mode == "capture" ? Mode::Capture : Mode::TeamDeathmatch;

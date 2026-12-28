@@ -95,7 +95,7 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
             o.damageMost = damageOf(s, gd, gd.rock.damageScaleMax);
             o.healing = healOf(s, gd, gd.rock.damageScaleMax);
             o.facts = {std::format("Hold to charge, up to {:.1f} s: harder and faster", gd.rock.chargeTime)};
-            if (s.count(Earth) < s.n) o.facts.push_back("The other elements burst where it lands");
+            if (s.count(Earth) < s.n) o.facts.push_back("The other elements burst where it lands, on you too");
         } else {
             o.shape = SpellShape::Shards;
             const int count = gd.shards.count + gd.shards.countPerExtraIce * (s.count(Ice) - 1);
@@ -105,6 +105,7 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
             const float each = gd.elements[size_t(Ice)].damage + damageOf(extra, gd, gd.shards.extraElementScale);
             o.damage = each * gd.shards.damageScaleMin * float(count);
             o.damageMost = each * gd.shards.damageScaleMax * float(count);
+            o.healing = healOf(s, gd, gd.shards.extraElementScale * gd.shards.damageScaleMax * float(count));
             o.facts = {std::format("If all {} shards hit", count), "Hold to charge: less spread, further"};
         }
         break;

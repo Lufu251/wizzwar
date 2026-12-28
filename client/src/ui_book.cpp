@@ -377,7 +377,7 @@ void Ui::bookBasics() {
     line("{area} + {cast}: a burst all around you.");
     line("{self}: on yourself. Life heals, Shield protects, everything else hurts.");
     line("{magick}: a magick, if the elements are one that you took along.");
-    note("Friends are hurt like enemies, and so are you: by your own walls, mines, storms and beams that come back. Only what starts at your own body spares you: spells cast forward or around you.");
+    note("Friends are hurt like enemies, and so are you: by your own walls, mines, storms and beams that come back. Only what starts at your own body spares you: spells cast forward or around you. A rock with other elements bursts where it lands, and then you are no exception.");
     ImGui::Spacing();
     this->heading("The strongest element decides what flies");
     struct Row { std::vector<Element> elements; SpellShape shape; const char* text; };

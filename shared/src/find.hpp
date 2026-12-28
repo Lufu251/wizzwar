@@ -41,6 +41,6 @@ std::optional<FoundMsg> decodeFound(const u8* d, size_t n);
 // Addresses are in network order, like in ENetAddress
 bool inOwnNetwork(u32 address); // private, link-local or this computer
 std::string addressText(u32 address);
-std::string plainText(const std::string& s, size_t most); // from strangers: without control characters
+std::string plainText(const std::string& s, size_t most); // from strangers: without control characters and damaged or half letters
 
 } // namespace wz

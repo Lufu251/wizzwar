@@ -16,11 +16,21 @@ bool Ui::back() {
     if (!m_training.active() && (m_session.state == S::Connecting || m_session.state == S::Joining)) return m_session.disconnect(), true;
     const Screen from = trail.now();
     if (from == Screen::Connect) m_session.error.clear(); // otherwise the menu would show it again
-    if (from == Screen::Training || from == Screen::Tutorial || from == Screen::Play || from == Screen::Host) m_training.error.clear();
+    if (from == Screen::Training || from == Screen::Tutorial || from == Screen::Play || from == Screen::Night || from == Screen::Host) m_training.error.clear();
     if (from == Screen::Play || from == Screen::Host) settingsChanged = true;
     if (from == Screen::Connect || from == Screen::Settings || from == Screen::Wizard) settingsChanged = true;
     rebinding = -1;
     return trail.back();
+}
+
+// The Long Night can be changed, see docs/modding.md
+static int waves(const GameData* gd) { return gd ? int(gd->night.waves.size()) : 10; }
+static std::string lichHint(const GameData* gd) {
+    if (!gd || gd->night.waves.empty()) return "";
+    const auto& w = gd->night.waves;
+    auto comes = [](const auto& wave) { return wave.foes[size_t(Foe::Lich)].one > 0; };
+    const bool last = comes(w.back()), before = std::any_of(w.begin(), w.end() - 1, comes);
+    return last && before ? " The Lich waits in the middle of the night, and at its end." : last ? " The Lich waits at the end of the night." : before ? " The Lich waits in the middle of the night." : "";
 }
 
 static constexpr const char* kLevels[] = {"Easy", "Normal", "Hard"}; // of bots
@@ -63,7 +73,7 @@ void Ui::menus() {
         }
     }
     if (m_session.state != S::Offline) return connecting();
-    if (m_connectAttempted && !m_session.error.empty() && !(m_session.wrongPassword && m_return) && trail.now() == Screen::Main) trail.open(Screen::Connect); // show why we were dropped
+    if (m_connectAttempted && !m_session.error.empty() && !(m_session.wantsPassword && m_return) && trail.now() == Screen::Main) trail.open(Screen::Connect); // show why we were dropped
     switch (trail.now()) {
     case Screen::Main: mainMenu(); break;
     case Screen::Play: playMenu(); break;
@@ -105,7 +115,7 @@ void Ui::mainMenu() {
             if (m_return->place.password) {
                 ImGui::SetNextItemWidth(-1);
                 go = ImGui::InputTextWithHint("##pw", "Password of the server", &password, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
-                if (m_session.wrongPassword) note(m_session.error, look::bad);
+                if (m_session.wantsPassword && !m_session.error.empty()) note(m_session.error, look::bad);
             }
             if (button(std::format("Return to match ({:.0f} s)###return", std::ceil(m_return->secondsLeft)).c_str(), {-1, 62}, true) || go) {
                 m_connectAttempted = true;
@@ -248,12 +258,12 @@ void Ui::lessonsMenu() {
             text(d, m_title, px(look::body), {o.x + px(50), o.y + px(14)}, now ? look::goldLit : done ? look::soft : look::white, Tutorial::name(i), 0, false);
         }
         section("What you can play");
-        struct Card { const char* map; const char* name; const char* what; Mode mode; };
-        static constexpr Card cards[] = {
+        struct Card { const char* map; const char* name; std::string what; Mode mode; };
+        const Card cards[] = {
             {"sunken_ruins", "Team Deathmatch", "Two teams. Defeat the others.", Mode::TeamDeathmatch},
             {"moonwell", "Last Wizard Standing", "Everybody alone. The circle shrinks.", Mode::LastWizardStanding},
             {"harvest_vale", "Capture", "Stand on the circles to hold them.", Mode::Capture},
-            {"ruined_chapel", "The Long Night", "Together against ten waves.", Mode::LongNight}};
+            {"ruined_chapel", "The Long Night", std::format("Together against {}.", Ui::waveCount(waves(rules()))), Mode::LongNight}};
         const float between = px(look::gap), w = (ImGui::GetContentRegionAvail().x - 3 * between) / 4;
         for (const Card& c : cards) {
             if (&c != cards) ImGui::SameLine(0, between);
@@ -263,7 +273,7 @@ void Ui::lessonsMenu() {
             ImGui::SetCursorScreenPos({o.x + px(7), o.y + px(7)});
             mapPreview(c.map, {w / m_scale - 14, 110});
             text(d, m_title, px(look::body), {o.x + px(11), o.y + px(125)}, look::white, c.name, 0, false);
-            d->AddText(m_body, px(look::small), {o.x + px(11), o.y + px(151)}, look::soft, c.what, nullptr, w - px(18));
+            d->AddText(m_body, px(look::small), {o.x + px(11), o.y + px(151)}, look::soft, c.what.c_str(), nullptr, w - px(18));
             ImGui::SetCursorScreenPos(o);
             ImGui::Dummy({w, px(208)});
             ImGui::EndGroup();
@@ -426,6 +436,7 @@ void Ui::connectMenu() {
 }
 
 void Ui::lostConnection() {
+    m_menu = true;
     if (beginPanel("##lost", 520, 0)) {
         title("Connection lost");
         note("Trying to bring you back" + std::string(size_t(m_time * 3) % 4, '.'));
@@ -554,7 +565,7 @@ static std::string modeHint(u8 mode, bool host, const GameData* gd) {
     case Mode::TeamDeathmatch: return gd ? std::format("Two teams. The first with {} kills wins.", gd->tdm.killsToWin) : "Two teams. Defeat the others.";
     case Mode::LastWizardStanding: return "Everybody alone, and the circle shrinks. The last one standing wins the round.";
     case Mode::Capture: return "Two teams. Stand in the circles to hold them: that brings points.";
-    case Mode::LongNight: return "All together against ten waves of the dead.";
+    case Mode::LongNight: return std::format("All together against {} of the dead.", Ui::waveCount(waves(gd)));
     default: return host ? "The players vote for the mode before every match." : "Each map with the mode that it was made for.";
     }
 }
@@ -618,10 +629,9 @@ void Ui::nightMenu() {
         ImGui::SameLine(0, px(24));
         ImGui::BeginGroup();
         ImGui::PushTextWrapPos(0);
-        const int waves = rules() ? int(rules()->night.waves.size()) : 10;
-        note(std::format("The dead climb out of their graves, {} waves until dawn. All wizards fight on the same side.", waves), look::bright);
+        note(std::format("The dead climb out of their graves, {} until dawn. All wizards fight on the same side.", Ui::waveCount(waves(rules()))), look::bright);
         note("Whoever falls returns after the wave. If all are down at the same time, the night is lost.", look::bright);
-        note("The more wizards you are, the more enemies come. The Lich waits in the middle of the night, and at its end.", look::bright);
+        note("The more wizards you are, the more enemies come." + lichHint(rules()), look::bright);
         ImGui::PopTextWrapPos();
         ImGui::EndGroup();
         section("Who fights");
@@ -872,9 +882,11 @@ void Ui::lanGames() {
 void Ui::trainingMenu() {
     if (beginPanel("##training", 1390, 0)) {
         title("Practice");
-        middle("Try spells on dummies, as long as you like. Nothing counts here.");
+        middle("Try spells on dummies or fight bots, as long as you like. Nothing counts here.");
         ImGui::Spacing();
-        mapGrid(mapList(false), m_chosenMap, 3, false, false);
+        std::vector<std::string> all = mapList(false), night = mapList(true); // on every one of them
+        all.insert(all.end(), night.begin(), night.end());
+        mapGrid(all, m_chosenMap, 3, false, false);
         if (!m_training.error.empty()) note(m_training.error, look::bad);
         magickRow("Your magicks");
         ImGui::Spacing();
@@ -898,14 +910,28 @@ void Ui::trainingPanel() {
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(130));
         note(t);
     };
-    static constexpr const char* kinds[] = {"Dummies", "Throwers", "Frostbinders", "Bulwarks", "Sappers", "The Lich"};
-    static_assert(std::size(kinds) == size_t(kFoeCount));
+    static constexpr const char* sides[] = {"Dummies", "Bots", "The dead"};
+    static constexpr const char* kinds[] = {"Throwers", "Frostbinders", "Bulwarks", "Sappers", "The Lich"};
+    static_assert(std::size(kinds) == size_t(kFoeCount) - 1);
     row("Against");
-    if (const Foe f = Foe(choice("against", kinds, kFoeCount, int(o.foe), -1, 3)); f != o.foe) o.foe = f, o.dummies = f == Foe::Lich ? 1 : std::max(o.dummies, 1);
-    if (o.foe != Foe::None) hint("These come from The Long Night. They fight back.");
+    const int was = o.foe != Foe::None ? 2 : o.bot != BotLevel::None ? 1 : 0, side = choice("against", sides, 3, was);
+    if (side != was) {
+        o.foe = side == 2 ? Foe::Thrower : Foe::None;
+        o.bot = side == 1 ? BotLevel::Normal : BotLevel::None;
+        o.dummies = side == 1 ? 1 : std::max(o.dummies, 1);
+    }
+    if (side == 1) {
+        row("Strength");
+        o.bot = BotLevel(choice("strength", kLevels, 3, int(o.bot) - 1) + 1);
+        hint("They fight as in a match, with magicks of their own. Several are on one side.");
+    } else if (side == 2) {
+        row("Which ones");
+        if (const Foe f = Foe(choice("which", kinds, kFoeCount - 1, int(o.foe) - 1, -1, 3) + 1); f != o.foe) o.foe = f, o.dummies = f == Foe::Lich ? 1 : std::max(o.dummies, 1);
+        hint("These come from The Long Night. They fight back.");
+    }
     row("How many");
     o.dummies = stepper("many", o.dummies, 0, kMaxDummies, o.dummies ? std::to_string(o.dummies) : "None");
-    if (o.foe == Foe::None) {
+    if (side == 0) {
         static constexpr const char* modes[] = {"Stand still", "Walk", "Raise barriers", "Cast spells"};
         row("They");
         o.mode = DummyMode(choice("they", modes, 4, int(o.mode), -1, 2));
@@ -919,7 +945,7 @@ void Ui::trainingPanel() {
     static constexpr const char* pauses[] = {"As in a match", "Off"};
     row("Cooldowns");
     o.cooldowns = choice("cooldowns", pauses, 2, o.cooldowns ? 0 : 1) == 0;
-    if (before.foe != o.foe || before.dummies != o.dummies || before.mode != o.mode || before.spell != o.spell || before.cooldowns != o.cooldowns) m_training.apply();
+    if (before.foe != o.foe || before.bot != o.bot || before.dummies != o.dummies || before.mode != o.mode || before.spell != o.spell || before.cooldowns != o.cooldowns) m_training.apply();
     magickRow("Magicks", false, 130);
     if (button("Reset health, cooldowns and all others", {-1, 46})) m_training.apply(1);
 }
@@ -1002,6 +1028,7 @@ void Ui::mapPreview(const std::string& id, glm::vec2 size) {
         return d->AddImageRounded(t->GetTexRef(), im(o), im(o + s), im(cut), im(1.f - cut), look::white, px(8));
     }
     if (!a) return text(d, m_body, px(look::small), o + s * 0.5f - glm::vec2(0, px(10)), look::quiet, "No preview", 0.5f);
+    d->PushClipRect(im(o), im(o + s), true); // a map may go on beyond its bounds
     glm::vec2 mid = o + s * 0.5f;
     float k = std::min(s.x / a->half.x, s.y / a->half.y) * 0.47f;
     auto shape = [&](bool circle, const Obb& b, ImU32 c) {
@@ -1020,6 +1047,7 @@ void Ui::mapPreview(const std::string& id, glm::vec2 size) {
     for (vec2 p : a->points) d->AddCircle(im(mid + p * k), std::max(px(4), 3.5f * k), IM_COL32(255, 220, 120, 255), 20, px(2));
     for (int t = 0; t < 2; ++t)
         for (const Spawn& p : a->teamSpawns[t]) d->AddCircleFilled(im(mid + p.pos * k), std::max(px(2.5f), 0.7f * k), look::team(t).text, 12);
+    d->PopClipRect();
 }
 
 // A picture with a name to click on. marked: filled and golden, mine: white frame
@@ -1336,10 +1364,10 @@ void Ui::pauseMenu() {
     if (trail.now() == Screen::Host) return hostMenu();
     if (trail.now() == Screen::Internet) return internetPage();
     if (trail.now() == Screen::Maps) return mapsMenu();
-    if (m_fromResults) return resume();
     const bool training = m_training.practising(), alone = m_training.playing(), sandbox = !training && m_session.matchInfo.mode == Mode::Sandbox, night = isNight(m_session.matchInfo.mode);
     auto leave = [&] { leaveMatch(); };
     if (m_askLeave) return askLeave();
+    if (m_fromResults) return resume();
     if (beginPanel("##pause", training ? 1060 : 480, 0)) {
         title(training ? "Practice" : "Menu");
         if (training) {
@@ -1566,7 +1594,7 @@ void Ui::settingsMenu() {
     ImGui::EndChild();
     const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
     if (calmButton("Restore defaults", {half, 56})) { // only what is on this page
-        if (m_settingsTab == 0) s.uiScale = standard.uiScale, s.teamColours = standard.teamColours, s.showKeys = standard.showKeys, s.showPings = standard.showPings, s.showEmotes = standard.showEmotes, s.learned = 0, s.cameraShift = standard.cameraShift, s.cameraShake = standard.cameraShake, s.flash = standard.flash;
+        if (m_settingsTab == 0) s.uiScale = standard.uiScale, s.teamColours = standard.teamColours, s.showKeys = standard.showKeys, s.showPings = standard.showPings, s.showEmotes = standard.showEmotes, s.learned = 0, s.cameraShift = standard.cameraShift, s.cameraShake = standard.cameraShake, s.flash = standard.flash, s.simulateLag = standard.simulateLag, s.simLatency = standard.simLatency, s.simJitter = standard.simJitter, s.simLoss = standard.simLoss;
         if (m_settingsTab == 1) s.gfx = standard.gfx, s.fpsLimit = standard.fpsLimit, graphicsChanged = true; // the window stays as it is
         if (m_settingsTab == 2) {
             s.masterVolume = standard.masterVolume, s.musicVolume = standard.musicVolume, s.effectsVolume = standard.effectsVolume, s.uiVolume = standard.uiVolume;

@@ -853,6 +853,7 @@ TEST(earthquake_goes_through_walls_and_breaks_them) {
     u8 t = s.add({4, 0}, 1), out = s.add({0, testData().earthquake.radius + 2}, 1);
     barrier(s.w, {0, 3}, 0, t);
     s.w.structures.push_back({98, t, StructureKind::SolidWall, {}, {{0, -3}, 0, {2, 0.2f}}, 1000, 30});
+    s.w.structures.push_back({97, t, StructureKind::StormWall, {}, {{-3, 0}, 0, {0.2f, 2}}, 1000, 30});
     cast(s, Magick::Earthquake);
     s.run(0.6f);
     CHECK(s.a(t).health < hp() && s.a(t).core.pos.x > 5);

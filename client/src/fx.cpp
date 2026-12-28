@@ -99,6 +99,7 @@ void Fx::clear() {
     killedBy.clear();
     m_blow.clear();
     fallen.clear();
+    graves.clear();
     trauma = 0;
     kick = kickVel = {};
     m_runes.clear();
@@ -116,7 +117,7 @@ void Fx::clear() {
 float Fx::hole(vec2 p) const { return ground ? ground->gap(p) : 99.f; }
 float Fx::floorAt(glm::vec3 p) const {
     if (!ground || !ground->hasGaps()) return 0;
-    return p.y < -0.05f || hole({p.x, p.z}) < 0 ? -ground->depth() : 0.f; // what is below the ground already stays in its hole
+    return p.y < -0.05f || hole({p.x, p.z}) < 0 ? -ground->depth({p.x, p.z}) : 0.f; // what is below the ground already stays in its hole
 }
 int Fx::count(float perSecond, float dt) {
     float n = perSecond * dt;
@@ -143,7 +144,7 @@ void Fx::smoke(glm::vec3 pos, glm::vec3 color, int n, float speed, float size, f
     }
 }
 void Fx::ripple(vec2 pos, float strength) {
-    if (!arena || (!arena->inWater(pos) && !(hole(pos) < 0 && !arena->gaps.empty() && arena->gaps[0].fill == GapFill::Water))) return;
+    if (!arena || (!arena->inWater(pos) && !(hole(pos) < 0 && ground->fill(pos) == GapFill::Water))) return;
     m_ripples.push_back({pos.x, pos.y, 0, strength});
     if (m_ripples.size() > size_t(kMaxRipples)) // the weakest one goes
         m_ripples.erase(std::min_element(m_ripples.begin(), m_ripples.end(), [](const glm::vec4& a, const glm::vec4& b) { return a.w * (1.5f - a.z) < b.w * (1.5f - b.z); }));
@@ -308,7 +309,8 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         if (!own) self(e.pos, e.elems);
         break;
     case EventType::MagickCast:
-        if (!own) {
+        if (e.flags & MagickRunning) running(Magick(std::min<u16>(e.value, kMagickCount)), e.pos2, e.a);
+        else if (!own) {
             Magick m = Magick(std::min<u16>(e.value, kMagickCount));
             magick(m, e.pos, e.pos2);
             casts.push_back({e.actor, CastKind::Magick, e.elems, 1, m});
@@ -323,7 +325,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
             if (hole(e.pos) > -e.a) ring(e.pos, e.a, {1.9f, 0.55f, 0.08f}, 0.3f); // it still hurts whoever stands at the edge
             GapFill into = arena ? arena->gapFill(e.pos) : GapFill::Void;
             if (into == GapFill::Void) break;
-            fell(e.pos, into, -ground->depth());
+            fell(e.pos, into, -ground->depth(e.pos));
         } else meteorHit(e.pos, e.a);
         std::erase_if(meteors, [&](const FallingMeteor& m) { return glm::length(m.pos - e.pos) < 0.1f; });
         break;
@@ -403,9 +405,9 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
                 break;
             }
         } else smoke(at(e.pos, 1), {0.5f, 0.45f, 0.6f}, 14, 3, 1, 0.9f);
-        if (e.actor >= kMaxPlayers) bones(e.pos, m_blow.contains(e.actor) ? m_blow[e.actor] : vec2(0));
+        if (!isWizard(e.actor)) bones(e.pos, m_blow.contains(e.actor) ? m_blow[e.actor] : vec2(0));
         m_blow.erase(e.actor);
-        m_audio.playAt(e.actor < kMaxPlayers ? Sound::Death : Sound::Bones, e.pos, e.actor < kMaxPlayers ? 0.35f : 0.8f, rnd(0.88f, 1.12f));
+        m_audio.playAt(isWizard(e.actor) ? Sound::Death : Sound::Bones, e.pos, isWizard(e.actor) ? 0.35f : 0.8f, rnd(0.88f, 1.12f));
         break;
     case EventType::Respawn:
         ring(e.pos, 1.8f, {0.8f, 0.9f, 1.4f}, 0.6f);
@@ -508,7 +510,7 @@ void Fx::update(float dt) {
 
 static glm::vec3 flameColor(float t) { // white-yellow, orange, red, soot
     static const glm::vec3 k[5] = {{3.6f, 2.1f, 0.55f}, {2.6f, 0.95f, 0.08f}, {1.7f, 0.30f, 0.02f}, {0.75f, 0.06f, 0.012f}, {0.09f, 0.02f, 0.02f}};
-    float x = glm::clamp(t, 0.f, 0.999f) * 4;
+    float x = t > 0 ? std::min(t, 0.999f) * 4 : 0.f; // also for what is no number
     int i = int(x);
     return glm::mix(k[i], k[i + 1], x - float(i));
 }

@@ -39,6 +39,7 @@ void MapLook::grow(const std::atomic<bool>& stop) {
     meshes = {};
     foliage.clear();
     gapWalls = -1;
+    surfaces.clear();
     auto add = [&](const std::vector<Vertex>& v, const std::vector<uint32_t>& idx) {
         meshes.parts.push_back({uint32_t(meshes.indices.size()), uint32_t(idx.size()), int32_t(meshes.vertices.size())});
         meshes.vertices.insert(meshes.vertices.end(), v.begin(), v.end());
@@ -50,6 +51,12 @@ void MapLook::grow(const std::atomic<bool>& stop) {
     std::vector<uint32_t> idx;
     ground->walls(v, idx);
     if (!v.empty()) gapWalls = add(v, idx);
+    if (ground->mixed())
+        for (GapFill f : {GapFill::Void, GapFill::Water, GapFill::Lava}) {
+            v.clear(), idx.clear();
+            ground->surface(f, v, idx);
+            if (!v.empty()) surfaces.push_back({f, add(v, idx)});
+        }
     for (const Patch& p : ground->foliage(plants, &stop)) foliage.push_back({add(p.v, p.idx), p.mid});
 }
 

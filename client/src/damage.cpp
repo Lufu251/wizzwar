@@ -87,7 +87,7 @@ static const char* tipFor(const SpellName& s, bool frozen, bool wet) {
         }
     if (s.elems.has(Shield)) {
         const StructureKind k = shieldStructure(s.elems);
-        if (k == StructureKind::Mine) return "Mines lie on the ground. Shoot them from a distance to set them off.";
+        if (k == StructureKind::Mine) return "Mines lie on the ground. Walk around them, or set them off with a spell cast around you: {area} and {cast}.";
         if (k == StructureKind::StormWall) return "Storm walls hurt whoever stands in them. Go around, or wait until they fade.";
         return "Walls with other elements hurt whoever comes close to them.";
     }
@@ -116,7 +116,7 @@ DeathStory deathStory(const GameEvent& e, u8 me, const std::function<std::string
         r.how = other ? "hurt you" + with + ", the circle did the rest" : "The shrinking circle got you";
         r.tip = "Outside of the circle you lose health all the time, and more and more. Go to the middle early.";
     } else if (!other) {
-        r.how = e.flags & DeathReflected ? "Your own beam came back" : e.flags & DeathBurned ? "You burned in your own fire" : title.empty() ? "You defeated yourself" : "Your own " + title + " hit you";
+        r.how = e.flags & DeathReflected ? "Your own beam came back" : e.flags & DeathBurned ? (e.flags & DeathOwn ? "You burned in your own fire" : "You burned to death") : title.empty() ? "You defeated yourself" : "Your own " + title + " hit you";
         r.tip = e.flags & DeathReflected ? "Barriers glow golden. Let go of {cast} before your beam touches one." : e.flags & DeathBurned ? "{water} or {cold} on yourself puts out the flames." : "Many spells hit their caster too. Keep some distance to where they land.";
     } else if (e.flags & DeathOwn) {
         r.how = "hurt you" + with + ", your own spell did the rest";

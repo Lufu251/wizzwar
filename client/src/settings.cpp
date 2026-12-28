@@ -1,5 +1,6 @@
 #include "settings.hpp"
 #include "elements.hpp"
+#include "find.hpp"
 #include "lookfile.hpp"
 #include "log.hpp"
 #include "style.hpp"
@@ -125,7 +126,7 @@ void Settings::load(const std::filesystem::path& file) {
             s.bots = BotLevel(glm::clamp(wholeNumber(p.at("bots")), int(BotLevel::Easy), int(BotLevel::Hard)));
             const int mode = wholeNumber(p.at("mode"));
             s.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
-            s.map = p.value("map", "").substr(0, 64);
+            s.map = plainText(p.value("map", ""), 64);
             play = s;
         } catch (const std::exception&) {}
         if (const json p = j.value("night", json()); p.is_object()) try {
@@ -135,28 +136,28 @@ void Settings::load(const std::filesystem::path& file) {
         } catch (const std::exception&) {}
         if (const json p = j.value("host", json()); p.is_object()) try {
             HostSetup s;
-            s.name = p.value("name", "").substr(0, 32);
+            s.name = plainText(p.value("name", ""), 32);
             s.port = glm::clamp(wholeNumber(p.at("port")), 1, 65535);
             s.places = glm::clamp(wholeNumber(p.at("places")), 2, kMaxPlayers);
             s.play.places = u8(glm::clamp(wholeNumber(p.at("bots")), 0, kMaxPlayers));
             s.play.bots = BotLevel(glm::clamp(wholeNumber(p.at("strength")), int(BotLevel::Easy), int(BotLevel::Hard)));
             const int mode = wholeNumber(p.at("mode"));
             s.play.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
-            s.play.map = p.value("map", "").substr(0, 64);
+            s.play.map = plainText(p.value("map", ""), 64);
             host = s;
         } catch (const std::exception&) {}
         if (const json m = j.value("servers", json()); m.is_array())
             for (auto it = m.rbegin(); it != m.rend(); ++it) // the newest is remembered last
                 if (it->is_object()) try {
-                    rememberServer(servers, {it->value("name", "").substr(0, 64), it->value("address", "").substr(0, 255), wholeNumber(it->at("port"))});
+                    rememberServer(servers, {plainText(it->value("name", ""), 64), plainText(it->value("address", ""), 255), wholeNumber(it->at("port"))});
                 } catch (const std::exception&) {}
         if (j.contains("keys")) {
             std::array<bool, kActionCount> stored{};
             for (int i = 0; i < kActionCount; ++i)
-                if (const json& b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2) {
+                if (const json b = j["keys"].value(kActionKeys[i], json()); b.is_array() && b.size() == 2) try {
                     keys[size_t(i)] = {b[0].get<bool>(), glm::clamp(wholeNumber(b[1]), 0, 511)};
                     stored[size_t(i)] = true;
-                }
+                } catch (const std::exception&) {} // the others still count
             avoidClashes(keys, stored);
         }
     } catch (const std::exception& e) {
@@ -195,9 +196,24 @@ void Settings::save(const std::filesystem::path& file) const {
     j["servers"] = json::array();
     for (const RecentServer& r : servers) j["servers"].push_back({{"name", r.name}, {"address", r.address}, {"port", r.port}});
     for (int i = 0; i < kActionCount; ++i) j["keys"][kActionKeys[i]] = {keys[size_t(i)].mouse, keys[size_t(i)].code};
-    std::ofstream f(file);
-    f << j.dump(2) << "\n";
-    if (!f) logInfo("cannot save {}", file.string());
+    // The old file stays until the new one is complete, so that nothing is lost if this fails half-way
+    std::error_code ec;
+    const std::filesystem::path target = std::filesystem::is_symlink(file, ec) ? std::filesystem::weakly_canonical(file, ec) : file;
+    std::filesystem::path fresh = target;
+    fresh += ".new";
+    const std::string text = j.dump(2, ' ', false, json::error_handler_t::replace); // a damaged letter is no reason to stop
+    bool written = false;
+    {
+        std::ofstream f(fresh);
+        f << text << "\n";
+        f.close();
+        written = bool(f);
+    }
+    if (written) std::filesystem::rename(fresh, target, ec);
+    if (!written || ec) {
+        logInfo("cannot save {}", file.string());
+        std::filesystem::remove(fresh, ec);
+    }
 }
 
 } // namespace wz

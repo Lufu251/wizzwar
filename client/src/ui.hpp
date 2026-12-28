@@ -66,6 +66,9 @@ public:
     void lostConnection();                         // over the frozen match, while the session tries to come back
     void onEvent(const GameEvent& e, const Session& s);
     void onMatchStart();
+    void onMatchLeft();
+    static std::string waveCount(int n);           // "ten waves"
+    void letGo() { m_pingWheel.cancel(), m_emoteWheel.cancel(); } // the window has lost the focus: nothing was chosen
     void onElements(const InputCmd& in); // elements just pressed, before the simulation gets them
     void onCast(const CastEvent& c); // our own casts and failures
     Spectator spectator;
@@ -289,6 +292,7 @@ private:
     int m_leader = -1;               // team, once somebody was ahead
     float m_sinceLead = 100, m_lastTimer = 0;
     int m_lastAlive = 0;
+    std::array<bool, kMaxActors> m_rivals{};     // the bots of practice, which are not in the roster
     std::array<Foe, kMaxActors> m_foes{};        // what the enemies are, also just after they fell
     int m_lastLeft = 0, m_lastState = 0;         // The Long Night: enemies left, and what the Lich was doing
     bool m_toldPoint = false, m_toldShrink = false;

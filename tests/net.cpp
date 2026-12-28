@@ -329,7 +329,7 @@ TEST(net_a_lost_player_returns_with_place_team_and_score) {
     CHECK(l.match().isReserved(slot) && !l.match().world.actors[slot].used && l.n.server.playerCount() == 1);
     CHECK(l.b.player(slot)->name == "A" && l.b.player(slot)->lostFor <= 60 && l.b.player(slot)->kills == 3);
     REQUIRE(l.n.until(10, [&] { return l.a.state == S::Lost; }));
-    CHECK(l.a.arena && l.a.secondsLeft() > 45 && l.a.secondsLeft() < 65);
+    CHECK(l.a.arena && l.a.secondsLeft() > 45 && l.a.secondsLeft() < 62 + kMaxSilence);
     l.n.run(2, [] { return false; });
     CHECK(l.a.state == S::Lost); // keeps trying
     l.plug(l.a);
@@ -519,7 +519,7 @@ TEST(net_the_place_is_remembered_in_a_file) {
     auto found = later.find();
     REQUIRE(found.has_value());
     CHECK(found->place.token == l.a.place.token && found->place.port == l.a.place.port && found->place.host == "127.0.0.1" && !found->place.password);
-    CHECK(found->secondsLeft > 51 && found->secondsLeft < 54);
+    CHECK(found->secondsLeft > 47 + kMaxSilence && found->secondsLeft < 51 + kMaxSilence);
     mine.update(l.a, 5); // a sign of life
     CHECK(!later.find());
     age(100);
@@ -536,4 +536,66 @@ TEST(net_the_place_is_remembered_in_a_file) {
     l.a.disconnect();
     again.update(l.a, 1);
     CHECK(!fs::exists(file)); // a normal goodbye
+}
+
+// ---------------------------------------------------------------- short interruptions
+
+TEST(net_a_gap_of_a_few_seconds_costs_nothing) {
+    Lost l;
+    const Token token = l.a.place.token;
+    bool lost = false;
+    auto play = [&](float seconds) {
+        l.n.run(seconds, [&] { l.a.step({}), l.b.step({}); lost |= l.a.state != S::Match; return false; });
+    };
+    play(1);
+    l.pull(l.a);
+    play(5);
+    l.plug(l.a);
+    play(6); // the reliable messages are sent again after a while
+    CHECK(!lost && l.a.state == S::Match && l.a.place.token == token && l.n.server.playerCount() == 2);
+}
+TEST(net_a_silent_server_is_noticed_in_the_lobby_too) {
+    Lobby l(config("tdm"), 1);
+    const double before = std::chrono::duration<double>(Net::Clock::now() - l.start).count();
+    double now = before;
+    while (l.all[0]->state == S::Lobby && now < before + kMaxSilence + 2) { // the server does not answer any more
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        l.all[0]->update(now = std::chrono::duration<double>(Net::Clock::now() - l.start).count());
+    }
+    CHECK(l.all[0]->state == S::Offline && now - before > kMaxSilence - 1 && now - before < kMaxSilence + 1);
+}
+TEST(net_after_a_stall_nobody_is_kicked_and_nothing_stays_late) {
+    Lost l;
+    auto both = [&](float seconds) { l.n.run(seconds, [&] { l.a.step({}), l.b.step({}); return false; }); };
+    both(2);
+    const int usual = l.a.stats().pending;
+    for (int stall = 0; stall < 2; ++stall) { // the server hears nothing for a while, and then everything at once
+        for (int i = 0; i < 4 * kTickRate; ++i) {
+            std::this_thread::sleep_for(std::chrono::microseconds(1000000 / kTickRate));
+            ++l.n.ticks;
+            const double now = std::chrono::duration<double>(Net::Clock::now() - l.n.start).count();
+            for (Session* s : {&l.a, &l.b}) s->update(now), s->step({});
+        }
+        both(1);
+    }
+    both(12);
+    if (l.a.stats().pending > usual + 4) std::printf("    %d inputs on their way, %d before\n", l.a.stats().pending, usual);
+    CHECK(l.a.state == S::Match && l.b.state == S::Match && l.n.server.playerCount() == 2);
+    CHECK(l.a.stats().pending <= usual + 4);
+}
+TEST(net_who_joins_sees_the_storms_that_are_running) {
+    Lost l;
+    World& w = l.match().world;
+    Storm storm{0, {3, 4}, 5, 1, {}, Magick::Blizzard};
+    w.storms.push_back(storm);
+    l.n.run(0.3f, [] { return false; });
+    std::vector<GameEvent> seen;
+    Session& late = l.n.add("Late");
+    REQUIRE(l.n.until(4, [&] {
+        for (const GameEvent& e : late.takeEvents()) if (e.type == EventType::MagickCast) seen.push_back(e);
+        return !seen.empty();
+    }));
+    CHECK(seen.size() == 1 && seen[0].flags & MagickRunning && seen[0].value == u16(Magick::Blizzard) && seen[0].pos2 == vec2(3, 4));
+    CHECK(seen[0].a > 1 && seen[0].a < 5);
+    for (const GameEvent& e : l.a.takeEvents()) CHECK(e.type != EventType::MagickCast); // the others have seen it already
 }

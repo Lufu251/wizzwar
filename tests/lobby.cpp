@@ -597,3 +597,48 @@ TEST(net_the_times_of_effects_are_only_for_oneself) {
     wait(l, 0.3f);
     CHECK(std::abs(l.all[0]->times().wet - a.wet) < 0.15f && l.all[1]->times().wet == 0);
 }
+
+// ---------------------------------------------------------------- The Long Night needs graves
+
+static const Token kKey{{11, 13}};
+TEST(net_night_never_starts_on_a_map_without_graves) {
+    for (bool voteFirst : {true, false}) {
+        ServerConfig c = votes({"sunken_courtyard", "pumpkin_hollow", "ruined_chapel"});
+        c.lobbyCountdown = 0;
+        c.hostKey = kKey;
+        Net n(c);
+        Session& host = *n.clients.emplace_back(std::make_unique<Session>());
+        host.connect("127.0.0.1", n.server.port(), "Host", "", false, false, kKey);
+        REQUIRE(n.until(3, [&] { return host.state == S::Lobby; }));
+        Session& guest = n.add("Guest");
+        REQUIRE(n.until(3, [&] { return guest.state == S::Lobby && host.roster.players.size() == 2; }));
+        auto play = [&](float seconds) {
+            host.setReady(true), guest.setReady(true);
+            return n.until(seconds, [&] { return n.server.match() && n.server.match()->phase == Phase::Playing; });
+        };
+        host.vote("pumpkin_hollow", kTdm), guest.vote("pumpkin_hollow", kTdm);
+        REQUIRE(n.until(2, [&] { return host.roster.mapId == "pumpkin_hollow"; }));
+        REQUIRE(play(8));
+        n.server.match()->finish();
+        REQUIRE(n.until(4, [&] { return host.state == S::Lobby && !host.roster.inMatch && host.roster.candidates[0].rematch; }));
+        const SetupMsg night{0, BotLevel::Easy, u8(Mode::LongNight), ""};
+        if (voteFirst) guest.vote("pumpkin_hollow", kNoVote, true), wait(n, 0.2f);
+        host.setup(night);
+        wait(n, 0.2f);
+        if (!voteFirst) guest.vote("pumpkin_hollow", kNoVote, true);
+        wait(n, 0.3f);
+        CHECK(host.roster.mapId == "ruined_chapel" && host.roster.mode == Mode::LongNight);
+        REQUIRE(play(8));
+        CHECK(n.server.match()->arena.id == "ruined_chapel" && !n.server.match()->arena.graves.empty());
+    }
+}
+TEST(net_night_cannot_be_voted_for_without_a_map_for_it) {
+    Lobby l(counting(0, "map"), 2);
+    CHECK(!l.first().nights);
+    for (Session* s : l.all) s->vote("", u8(Mode::LongNight)); // the game does not offer it, but anybody can send it
+    wait(l, 0.3f);
+    CHECK(l.first().mode != Mode::LongNight && l.first().players[0].modeVote == kNoVote);
+    for (Session* s : l.all) s->setReady(true);
+    REQUIRE(l.until(8, [&] { return l.server.match() && l.server.match()->phase == Phase::Playing; }));
+    CHECK(!isNight(l.server.match()->mode));
+}

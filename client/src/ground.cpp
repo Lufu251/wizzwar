@@ -89,7 +89,6 @@ Ground::Ground(const Arena& a, const json& look) : m_arena(a), m_look(look) {
             for (int x = 0; x < m_w; ++x) g[size_t(y) * size_t(m_w) + size_t(x)] = f(vec2(float(x), float(y)) * kCell - m_half);
         return g;
     };
-    std::vector<Zone> holes;
     for (const Gap& g : a.gaps) {
         Zone z = g.zone;
         vec2 x = glm::abs(dirFromAngle(z.box.angle)), h = z.isCircle ? z.box.half : vec2(x.x * z.box.half.x + x.y * z.box.half.y, x.y * z.box.half.x + x.x * z.box.half.y);
@@ -101,12 +100,12 @@ Ground::Ground(const Arena& a, const json& look) : m_arena(a), m_look(look) {
                 z.box.pos[k] = side * (in + out) / 2;
                 z.box.half = h;
             }
-        holes.push_back(z);
+        m_holes.push_back({z, g.fill});
     }
-    if (!holes.empty())
+    if (!m_holes.empty())
         m_gap = grid([&](vec2 p) {
             float d = 20;
-            for (const Zone& z : holes) d = std::min(d, signedDistance(z, p));
+            for (const Gap& g : m_holes) d = std::min(d, signedDistance(g.zone, p));
             return d + (noise(p * 1.1f, 9) - 0.5f) * 0.24f; // not quite straight
         });
     if (!a.water.empty())
@@ -180,6 +179,7 @@ Ground::Layer Ground::layer(const json& j) const {
 
 float Ground::sample(const std::vector<float>& f, vec2 p) const {
     vec2 g = glm::clamp((p + m_half) / kCell, vec2(0), vec2(float(m_w) - 1.001f, float(m_h) - 1.001f));
+    if (!(g.x >= 0 && g.y >= 0)) g = vec2(0); // no number: clamp() lets it through
     int x = int(g.x), y = int(g.y);
     const float* r = &f[size_t(y) * size_t(m_w) + size_t(x)];
     float fx = g.x - float(x), fy = g.y - float(y);
@@ -191,7 +191,37 @@ float Ground::outside(vec2 p) const {
     vec2 q = glm::abs(p) - m_arena.half;
     return glm::length(glm::max(q, vec2(0))) + std::min(std::max(q.x, q.y), 0.f);
 }
-float Ground::depth() const { return m_arena.gaps.empty() || m_arena.gaps[0].fill == GapFill::Void ? 7.f : 0.62f; }
+GapFill Ground::fill(vec2 p) const {
+    GapFill f = GapFill::Void;
+    float best = 1e9f;
+    for (const Gap& g : m_holes)
+        if (float d = signedDistance(g.zone, p); d < best) best = d, f = g.fill;
+    return f;
+}
+float Ground::depth() const {
+    float d = m_holes.empty() ? deep(GapFill::Void) : 0;
+    for (const Gap& g : m_holes) d = std::max(d, deep(g.fill));
+    return d;
+}
+bool Ground::mixed() const {
+    return std::any_of(m_holes.begin(), m_holes.end(), [&](const Gap& g) { return g.fill != m_holes[0].fill; });
+}
+
+void Ground::surface(GapFill f, std::vector<Vertex>& v, std::vector<uint32_t>& idx) const {
+    constexpr float s = 0.5f, beyond = 190; // the outermost cells reach far away, like the ground
+    const vec2 half = m_arena.half + 14.f;
+    const int nx = int(half.x * 2 / s), ny = int(half.y * 2 / s);
+    auto line = [&](int i, int n, float h) { return i == 0 ? -h - beyond : i == n ? h + beyond : float(i) * s - h; };
+    for (int y = 0; y < ny; ++y)
+        for (int x = 0; x < nx; ++x) {
+            const vec2 mid = (vec2(float(x), float(y)) + 0.5f) * s - half;
+            if (gap(mid) > 1 || fill(mid) != f) continue; // it ends below solid ground
+            const float x0 = line(x, nx, half.x), x1 = line(x + 1, nx, half.x), y0 = line(y, ny, half.y), y1 = line(y + 1, ny, half.y);
+            const auto first = uint32_t(v.size());
+            for (vec2 p : {vec2(x0, y0), vec2(x1, y0), vec2(x1, y1), vec2(x0, y1)}) v.push_back({{p.x, 0, p.y}, {0, 1, 0}, {0, 0}});
+            for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u}) idx.push_back(first + k);
+        }
+}
 
 float Ground::distance(const Layer& l, vec2 p) const {
     float d = -1e3f;
@@ -368,7 +398,7 @@ GroundPicture Ground::paint(float texels, const std::atomic<bool>* stop) const {
                 unsigned char* t = &g.field[(size_t(y) * size_t(g.fw) + size_t(x)) * 4];
                 t[0] = static_cast<unsigned char>(glm::clamp(gloss, 0.f, 1.f) * 255 + 0.5f);
                 t[1] = static_cast<unsigned char>(glm::clamp(0.5f + water / (2 * kGapRange), 0.f, 1.f) * 255 + 0.5f);
-                t[2] = 0, t[3] = 255;
+                t[2] = !m_holes.empty() && fill(p) == GapFill::Lava ? 255 : 0, t[3] = 255;
             }
     };
     auto both = [&] { work(), workField(); };
@@ -382,26 +412,28 @@ GroundPicture Ground::paint(float texels, const std::atomic<bool>* stop) const {
 // Follows the edge of the holes and builds rock faces down from it
 void Ground::walls(std::vector<Vertex>& v, std::vector<uint32_t>& idx) const {
     if (m_gap.empty()) return;
-    bool deep = depth() > 2, lava = m_arena.gaps[0].fill == GapFill::Lava;
     glm::vec3 rock = m_look.is_object() && m_look.contains("gapColor") ? vec(m_look["gapColor"]) : m_layers[0].a * 1.1f;
     struct Level { float y, in, rough, shade; };
-    const std::vector<Level> levels = deep ? std::vector<Level>{{-0.015f, -0.24f, 0, 1.15f}, {-0.6f, 0.06f, 0.2f, 0.95f},  {-1.7f, -0.05f, 0.35f, 0.62f}, {-3.4f, 0.25f, 0.5f, 0.32f}, {-7.2f, 0.4f, 0.6f, 0.05f}}
-                                           : std::vector<Level>{{-0.015f, -0.24f, 0, 1.1f},  {-0.3f, 0.05f, 0.14f, 0.8f}, {-0.8f, 0.16f, 0.2f, 0.5f}};
+    const std::vector<Level> chasm = {{-0.015f, -0.24f, 0, 1.15f}, {-0.6f, 0.06f, 0.2f, 0.95f}, {-1.7f, -0.05f, 0.35f, 0.62f}, {-3.4f, 0.25f, 0.5f, 0.32f}, {-7.2f, 0.4f, 0.6f, 0.05f}},
+                             pool = {{-0.015f, -0.24f, 0, 1.1f}, {-0.3f, 0.05f, 0.14f, 0.8f}, {-0.8f, 0.16f, 0.2f, 0.5f}};
     const float s = 0.5f; // length of a facet
     auto normal = [&](vec2 p) { // into the hole
         vec2 n{gap(p - vec2(0.3f, 0)) - gap(p + vec2(0.3f, 0)), gap(p - vec2(0, 0.3f)) - gap(p + vec2(0, 0.3f))};
         float l = glm::length(n);
         return l > 1e-5f ? n / l : vec2(1, 0);
     };
-    auto corner = [&](vec2 p, size_t k) {
+    auto corner = [&](const std::vector<Level>& levels, vec2 p, size_t k) {
         int x = int(std::lround(p.x * 64)), y = int(std::lround(p.y * 64));
         const Level& l = levels[k];
         vec2 q = p + normal(p) * (l.in + (hash(x, y, uint32_t(k) + 50) - 0.3f) * l.rough);
         return glm::vec3(q.x, l.y + (k && k + 1 < levels.size() ? (hash(x, y, uint32_t(k) + 60) - 0.5f) * l.rough : 0), q.y);
     };
     auto face = [&](vec2 a, vec2 b) {
+        const GapFill in = fill((a + b) * 0.5f);
+        const bool lava = in == GapFill::Lava;
+        const std::vector<Level>& levels = in == GapFill::Void ? chasm : pool;
         for (size_t k = 0; k + 1 < levels.size(); ++k) {
-            glm::vec3 p[4] = {corner(a, k), corner(b, k), corner(a, k + 1), corner(b, k + 1)};
+            glm::vec3 p[4] = {corner(levels, a, k), corner(levels, b, k), corner(levels, a, k + 1), corner(levels, b, k + 1)};
             for (auto t : {std::array{0, 2, 1}, std::array{1, 2, 3}}) {
                 float vary = 0.85f + 0.3f * hash(int(v.size()), int(k), 70);
                 for (int i : t) {

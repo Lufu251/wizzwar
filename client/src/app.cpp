@@ -225,6 +225,7 @@ int runApp(const AppOptions& opt) {
             if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
                 focused = false;
                 input.releaseAll();
+                ui.letGo();
             }
             if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) focused = true;
             if (e.type == SDL_EVENT_MOUSE_MOTION) mouse = glm::vec2(e.motion.x, e.motion.y) * density, mouseSeen = true;
@@ -314,7 +315,7 @@ int runApp(const AppOptions& opt) {
         } else if (!inMatch && !gallery && scene.arena() && scene.arena() != menuArena.get()) {
             scene.gd = nullptr;
             scene.setArena(training.practising() || training.playing() ? nullptr : menuArena); // another training map follows in a moment
-            ui.paused = false;
+            ui.onMatchLeft();
             match = 0;
             curtain = 1;
         }
@@ -368,7 +369,7 @@ int runApp(const AppOptions& opt) {
                     advance = playing && session.view(1).phase == Phase::MatchEnd;
                     if (!advance && ((hangGuard += dt) > 300 || session.state == Session::State::Offline)) throw std::runtime_error("script: no results: " + session.error);
                 }
-                else if (cmd == "dummies") { // dummies N stand|walk|barrier|SPELL|ENEMY COOLDOWNS [reset]: like the panel in the pause menu
+                else if (cmd == "dummies") { // dummies N stand|walk|barrier|SPELL|ENEMY|easy|normal|hard COOLDOWNS [reset]: like the panel in the pause menu
                     l >> training.options.dummies >> a >> training.options.cooldowns;
                     static constexpr const char* spells[] = {"beam", "rock", "spray", "lightning", "mixed"};
                     training.options.mode = a == "walk" ? DummyMode::Walk : a == "barrier" ? DummyMode::Barrier : DummyMode::Stand;
@@ -378,6 +379,7 @@ int runApp(const AppOptions& opt) {
                     training.options.foe = Foe::None;
                     for (int i = 1; i < kFoeCount; ++i)
                         if (a == foes[i]) training.options.foe = Foe(i);
+                    training.options.bot = a == "easy" ? BotLevel::Easy : a == "normal" ? BotLevel::Normal : a == "hard" ? BotLevel::Hard : BotLevel::None;
                     a.clear();
                     l >> a;
                     training.apply(a == "reset");

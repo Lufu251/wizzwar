@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 2.2.0 LANGUAGES C CXX)
+project(Wizzwar VERSION 2.3.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -28,6 +28,11 @@ endif()
 
 if(WIN32)
     set(WIZZWAR_ICON ${CMAKE_SOURCE_DIR}/icon/wizzwar.rc) # what Windows shows for the programs, made by scripts/icons.sh
+    if(MSVC)
+        set(WIZZWAR_UTF8 ${CMAKE_SOURCE_DIR}/windows/utf8.manifest) # merged with the one that the linker makes
+    else()
+        set(WIZZWAR_UTF8 ${CMAKE_SOURCE_DIR}/windows/utf8.rc)
+    endif()
 endif()
 
 find_package(Threads REQUIRED)
@@ -52,11 +57,11 @@ target_include_directories(hosting PUBLIC server)
 target_link_libraries(hosting PUBLIC shared)
 
 # ---- server: headless
-add_executable(wizzwar_server server/main.cpp ${WIZZWAR_ICON})
+add_executable(wizzwar_server server/main.cpp ${WIZZWAR_ICON} ${WIZZWAR_UTF8})
 target_link_libraries(wizzwar_server PRIVATE hosting)
 
 # Adds up what a server has recorded
-add_executable(wizzwar_stats server/stats_main.cpp)
+add_executable(wizzwar_stats server/stats_main.cpp ${WIZZWAR_UTF8})
 target_link_libraries(wizzwar_stats PRIVATE hosting)
 
 # Game files live next to the programs

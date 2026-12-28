@@ -13,7 +13,7 @@ enum class EventType : u8 {
     Impact,      // a projectile ended: castSeq + index identify it, other = victim, pos2 = direction, a = 0 for shards, 1 + charge for rocks
     Area,        // burst around pos, a = radius
     Self,
-    MagickCast,  // value = Magick, pos -> pos2
+    MagickCast,  // value = Magick, pos -> pos2. flags: MagickRunning, then a = seconds left
     MeteorFall,  // lands at pos after a seconds
     MeteorHit,
     MagickHit,   // Thunderbolt strikes, or a Vortex bursts: value = Magick, a = radius
@@ -47,6 +47,8 @@ enum DeathFlags : u8 {
     DeathOutside = 16,  // the same, but it was the shrinking circle
 };
 
+constexpr u8 MagickRunning = 1; // cast before the receiver came: only what is left of it
+
 struct GameEvent {
     EventType type{};
     u32 tick = 0;
@@ -61,6 +63,7 @@ struct GameEvent {
 
 struct Actor {
     bool used = false, dummy = false;
+    bool rival = false;    // practice: a bot on the place of a dummy. A wizard like any other
     Foe foe = Foe::None;   // an enemy with a will of its own. Those are dummies too: they use their places and nobody plays them
     float size = 1;        // share of a wizard's, for everything that hits
     float strength = 1;    // enemies: their health as a share of what the balance data say
@@ -134,6 +137,7 @@ public:
     void setMagicks(u8 id, MagickSet magicks);
     void removeActor(u8 id);
     bool leave(u8 id); // takes a wizard off the field. True if that was a kill for the last enemy: then the body stays for a moment
+    u8 addRival(u8 slot, MagickSet magicks); // the same with a wizard
     u8 addFoe(Foe kind, float strength = 1, u8 slot = kNoActor); // one of the places of the dummies. Whoever calls it also gives it inputs
     void spawn(u8 id, const Spawn& at);
     void crumble(u8 id); // falls apart without anybody's doing

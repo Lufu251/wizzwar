@@ -20,6 +20,7 @@ struct MatchReport { // all that a file is made of. No names and no addresses
     std::time_t started = 0;
 };
 json toJson(const MatchReport& r);
+std::string timeText(std::time_t t, const char* format, bool utc); // like strftime
 
 class MatchLog {
 public:
