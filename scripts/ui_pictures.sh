@@ -21,6 +21,7 @@ export new=; grep -q showEmotes "$bin/wizzwar" && new=1 # what 1.4.0 did not kno
 export bots=; grep -q botStrength "$bin/wizzwar_server" && bots=1 # what 1.5.1 did not know yet
 export looks=; grep -q 'Surprise me' "$bin/wizzwar" && looks=1 # these three as well
 export nights=; grep -q 'Begin the night' "$bin/wizzwar" && nights=1
+export maps=; grep -q "Change map" "$bin/wizzwar" && maps=1
 export hosts=; grep -q 'Friends over the internet' "$bin/wizzwar" && hosts=1
 shot() { echo "shot $dir/$1.png"; }
 play() { # NAME, the script comes from the standard input
@@ -29,7 +30,7 @@ play() { # NAME, the script comes from the standard input
 }
 menus() { # NAME SIZE
     { echo "ui $2"; echo "wait 0.8"; shot "$1_main"
-      for s in ${bots:+play} ${nights:+night} ${hosts:+host internet} connect training settings spellbook magicks ${looks:+wizard}; do echo "screen $s"; echo "wait 0.5"; shot "$1_$s"; done
+      for s in ${bots:+play} ${nights:+night} ${hosts:+host internet} connect ${maps:+maps} training settings spellbook magicks ${looks:+wizard}; do echo "screen $s"; echo "wait 0.5"; shot "$1_$s"; done
       if [ -n "$new" ]; then
           echo "screen settings"
           for t in 1 2 3; do echo "tab $t"; echo "wait 0.3"; shot "$1_settings$t"; done

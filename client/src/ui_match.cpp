@@ -614,7 +614,7 @@ void Ui::summaryButtons() {
     const bool night = isNight(m_session.matchInfo.mode);
     const float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
     if (m_training.playing()) {
-        if (button("Main menu", {third, 58})) return leaveMatch();
+        if (calmButton("Main menu", {third, 58})) return leaveMatch();
         ImGui::SameLine();
         if (m_firstMatch) {
             if (button("Host a game for friends", {third, 58})) {
@@ -634,7 +634,7 @@ void Ui::summaryButtons() {
     int here = 0, ready = 0;
     for (const RosterEntry& p : m_session.roster.players)
         if (p.playing && p.bot == BotLevel::None && !p.lostFor) ++here, ready += p.ready;
-    if (button(m_training.hosting() ? "End the game" : "Leave", {third, 58})) {
+    if (calmButton(m_training.hosting() ? "End the game" : "Leave", {third, 58})) {
         if (!m_training.hosting() || here < 2) return leaveMatch();
         paused = m_askLeave = m_fromResults = true; // that would be the end for the others too
     }

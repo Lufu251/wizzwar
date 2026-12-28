@@ -16,7 +16,7 @@ std::string bindingName(const Binding& b); // uses the player's keyboard layout
 Bindings defaultBindings();
 
 struct Settings {
-    std::string name = "Wizard", address = "127.0.0.1";
+    std::string name = "Wizard", address = "";
     int port = 27500;
     std::vector<RecentServer> servers; // where the player has been
     PlaySetup play;                    // the last match against bots

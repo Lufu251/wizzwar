@@ -4,17 +4,17 @@ There are two ways: open a game from the menu when you play yourself, or run the
 
 ## From the menu
 
-**Host a game** asks for a name, a password if you want one, the number of places, bots, mode and map. **Open the game** starts the server inside the game and brings you to its lobby. It ends when you leave, and the others are told so.
+**Host a game** asks for the mode, the map, a password if you want one, the number of places and bots. The name of the game and the port are under **More options**. **Open the game** starts the server inside the game and brings you to its lobby. It ends when you leave, and the others are told so.
 
-- **Friends in your network** find the game by themselves under **Join a game**. If a firewall hides it, they type the address that your lobby shows.
-- **Friends over the internet** need three steps. The page with that name in the game shows them with your own numbers filled in:
+- **Friends in your network** find the game by themselves under **Join a game**. If a firewall hides it, they type the address that your lobby shows under **Invite friends**.
+- **Friends over the internet** need three steps. The button **Not in your network?** in the lobby shows them with your own numbers filled in:
   1. Tell your router to forward **UDP port 27500** to your computer ("port forwarding", "NAT" or "virtual server" on the page of the router).
   2. Allow the game in the firewall of your computer.
   3. Send your friends your public address. Searching for "what is my IP" shows it.
 
   The game cannot check whether this worked: ask a friend to try. Some providers share one address between many homes. Then forwarding does not help, and somebody else has to host, or you use a server.
-- **Host settings** in the lobby and in the menu (Esc) changes bots, mode and map for the next match, and removes players. Only the host can do that. Whoever was removed can come back, so set a password if you do not want them to.
-- "UDP port 27500 is in use already" means that another game or server is open on this computer. Close it, or choose another port. Friends then need the port as well.
+- **Host settings** in the lobby and in the menu (Esc) changes bots, mode and map for the next match. The cross next to a name in the lobby, or in these settings during a match, removes a player: click it twice. Only the host can do that. Whoever was removed can come back, so set a password if you do not want them to.
+- "UDP port 27500 is in use already" means that another game or server is open on this computer. Close it, or choose another port under **More options**. Friends then need the port as well.
 
 A match on your own computer costs little: eight wizards need less than 0.1 ms per step.
 

@@ -13,7 +13,7 @@ With friends:
 2. Everyone else chooses Join a game. Games in the same network are in the list;
    otherwise enter the address of the host.
 3. For friends over the internet, the host has to open UDP port 27500 in the
-   router. The page "Friends over the internet" explains it step by step.
+   router. "Not in your network?" in the lobby explains it.
 A game that keeps running without you: start wizzwar_server instead, see
 docs/hosting.md.
 Lost the connection? The game brings you back by itself. After a crash, start it

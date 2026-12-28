@@ -20,13 +20,13 @@ float Ui::feel() {
     return shine += (float(hover) - shine) * std::min(1.f, ImGui::GetIO().DeltaTime * 18);
 }
 
-bool Ui::button(const char* label, glm::vec2 size, bool primary) {
+bool Ui::button(const char* label, glm::vec2 size, bool primary, bool calm) {
     const float shine = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(label));
-    const Colour now = mixed(primary ? gold : raised, primary ? goldLit : lit, shine);
+    const Colour now = calm ? faded(raised, shine) : mixed(primary ? gold : raised, primary ? goldLit : lit, shine);
     ImGui::PushStyleColor(ImGuiCol_Button, now);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, now);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, primary ? goldDeep : look::card);
-    ImGui::PushStyleColor(ImGuiCol_Text, primary ? onGold : white);
+    ImGui::PushStyleColor(ImGuiCol_Text, primary ? onGold : calm ? mixed(soft, white, shine) : white);
     // A long text gets smaller instead of being cut off
     const char* end = ImGui::FindRenderedTextEnd(label);
     const float room = (size.x > 0 ? px(size.x) : size.x < 0 ? ImGui::GetContentRegionAvail().x + size.x : 1e6f) - px(20), needs = wide(m_title, px(strong), std::string(label, end));
@@ -42,6 +42,29 @@ bool Ui::button(const char* label, glm::vec2 size, bool primary) {
     if (primary) d->AddRect({a.x + px(3), a.y + px(3)}, {b.x - px(3), b.y - px(3)}, faded(onGold, 0.35f * alpha), px(6), px(1.2f));
     else d->AddRect(a, b, faded(mixed(line, gold, shine), (0.5f + 0.5f * shine) * alpha), px(cornerSmall), px(1.5f));
     feel();
+    if (hit) m_audio.play(Sound::Click);
+    return hit;
+}
+
+bool Ui::twoLines(const char* label, const char* more, glm::vec2 size, bool primary) {
+    ImGui::PushID(label);
+    const bool hit = button("##two", size, primary);
+    ImGui::PopID();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const float x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    text(d, m_title, px(look::heading), {x, y - px(32)}, primary ? onGold : white, label, 0.5f, false);
+    text(d, m_body, px(small), {x, y + px(2)}, primary ? faded(onGold, 0.85f) : soft, fit(m_body, px(small), more, b.x - a.x - px(16)), 0.5f, false);
+    return hit;
+}
+
+bool Ui::cross(const char* id, float size, const char* tip, bool sure) {
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const bool hit = ImGui::InvisibleButton(id, {size, size}, ImGuiButtonFlags_EnableNav);
+    const ImU32 col = sure ? bad : mixed(quiet, bad, feel());
+    const ImVec2 mid{o.x + size / 2, o.y + size / 2};
+    for (float side : {-1.f, 1.f}) ImGui::GetWindowDrawList()->AddLine({mid.x - px(7), mid.y - side * px(7)}, {mid.x + px(7), mid.y + side * px(7)}, col, px(3));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
     if (hit) m_audio.play(Sound::Click);
     return hit;
 }
@@ -89,18 +112,101 @@ void Ui::toRight(float w, float h, bool down) {
 
 // ---------------------------------------------------------------- text
 
-int Ui::choice(const char* id, const char* const* names, int n, int now, float width) {
+bool Ui::segment(const char* name, glm::vec2 size, bool on, bool mine) {
+    const ImVec2 o = ImGui::GetCursorScreenPos(), e{o.x + size.x, o.y + size.y};
+    const bool hit = ImGui::InvisibleButton(name, im(size), ImGuiButtonFlags_EnableNav);
+    const float shine = feel(), alpha = ImGui::GetStyle().Alpha, in = px(3);
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    if (on || shine > 0.02f) d->AddRectFilled({o.x + in, o.y + in}, {e.x - in, e.y - in}, faded(on ? raised : look::card, alpha * (on ? 1.f : shine)), px(cornerSmall - 2));
+    if (on || mine) d->AddRect({o.x + in, o.y + in}, {e.x - in, e.y - in}, faded(mine ? white : gold, alpha), px(cornerSmall - 2), px(mine ? 3.f : 2.f));
+    const float needs = wide(m_title, px(strong), name), t = px(strong) * glm::clamp((size.x - px(18)) / std::max(needs, 1.f), 0.6f, 1.f);
+    text(d, m_title, t, {(o.x + e.x) / 2, (o.y + e.y - t) / 2}, faded(on ? gold : mixed(soft, white, shine), alpha), name, 0.5f, false);
+    if (hit) m_audio.play(Sound::Click);
+    return hit;
+}
+
+void Ui::track(glm::vec2 size) { // the dark ground that belongs to things in a row
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const float alpha = ImGui::GetStyle().Alpha;
+    plate(ImGui::GetWindowDrawList(), {o.x, o.y, o.x + size.x, o.y + size.y}, faded(ink, alpha), faded(lineSoft, 0.8f * alpha), cornerSmall);
+}
+
+int Ui::choice(const char* id, const char* const* names, int n, int now, float width, int columns) {
+    if (columns <= 0) columns = n;
     ImGui::PushID(id);
-    const float room = ((width < 0 ? ImGui::GetContentRegionAvail().x : px(width)) - float(n - 1) * ImGui::GetStyle().ItemSpacing.x) / m_scale;
+    const float room = width < 0 ? ImGui::GetContentRegionAvail().x : px(width), h = px(46);
+    const int rows = (n + columns - 1) / columns;
+    track({room, h * float(rows)});
     float longest = 0, all = 0; // where they are too narrow for the longest name, a short one gives it room
-    for (int i = 0; i < n; ++i) longest = std::max(longest, wide(m_title, px(look::strong), names[i]) / m_scale), all += wide(m_title, px(look::strong), names[i]) / m_scale;
+    for (int i = 0; i < n; ++i) longest = std::max(longest, wide(m_title, px(strong), names[i])), all += wide(m_title, px(strong), names[i]);
+    const bool even = rows > 1 || longest + px(24) < room / float(columns);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    ImGui::BeginGroup();
     for (int i = 0; i < n; ++i) {
-        if (i) ImGui::SameLine();
-        const float w = longest + 24 < room / float(n) ? room / float(n) : wide(m_title, px(look::strong), names[i]) / m_scale + (room - all) / float(n);
-        if (button(names[i], {w, 46}, now == i)) now = i;
+        if (i % columns) ImGui::SameLine();
+        if (segment(names[i], {even ? room / float(columns) : wide(m_title, px(strong), names[i]) + (room - all) / float(n), h}, now == i)) now = i;
     }
+    ImGui::PopStyleVar(); // what follows keeps its distance
+    ImGui::EndGroup();
     ImGui::PopID();
     return now;
+}
+
+int Ui::stepper(const char* id, int now, int least, int most, const std::string& words, float width) {
+    ImGui::PushID(id);
+    const float h = px(46), w = width < 0 ? ImGui::GetContentRegionAvail().x : px(width), alpha = ImGui::GetStyle().Alpha;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    track({w, h});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true); // goes on while it is held
+    ImGui::BeginGroup();
+    for (int side : {-1, 1}) {
+        const bool end = side < 0 ? now <= least : now >= most;
+        if (side > 0) ImGui::SameLine(0, w - 2 * h);
+        const ImVec2 p = ImGui::GetCursorScreenPos(), c{p.x + h / 2, p.y + h / 2};
+        ImGui::BeginDisabled(end);
+        const bool hit = ImGui::InvisibleButton(side < 0 ? "less" : "more", {h, h}, ImGuiButtonFlags_EnableNav);
+        const float shine = end ? 0 : feel(), a = end ? 0.35f * alpha : alpha, r = h / 2 - px(5);
+        ImGui::EndDisabled();
+        d->AddRectFilled({c.x - r, c.y - r}, {c.x + r, c.y + r}, faded(mixed(raised, lit, shine), a), px(cornerSmall - 2));
+        d->AddLine({c.x - px(7), c.y}, {c.x + px(7), c.y}, faded(white, a), px(3));
+        if (side > 0) d->AddLine({c.x, c.y - px(7)}, {c.x, c.y + px(7)}, faded(white, a), px(3));
+        if (hit) now += side, m_audio.play(Sound::Click);
+    }
+    ImGui::PopItemFlag();
+    ImGui::PopStyleVar();
+    ImGui::EndGroup();
+    const float size = px(strong) * std::min(1.f, (w - 2 * h - px(12)) / std::max(wide(m_title, px(strong), words), 1.f));
+    text(d, m_title, size, {o.x + w / 2, o.y + (h - size) / 2}, faded(gold, alpha), words, 0.5f, false);
+    ImGui::PopID();
+    return now;
+}
+
+void Ui::row(const char* label, float column, float height) {
+    const ImVec2 at = ImGui::GetCursorPos();
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    text(ImGui::GetWindowDrawList(), m_body, px(body), {o.x, o.y + px(height - body) / 2 - px(1)}, faded(bright, ImGui::GetStyle().Alpha), label, 0, false);
+    ImGui::SetCursorPos({at.x + px(column), at.y});
+}
+
+void Ui::section(const char* t, const std::string& more) {
+    if (ImGui::GetCursorPosY() > px(120)) ImGui::Dummy({1, px(2)});
+    ImGui::PushFont(m_title, px(strong));
+    ImGui::TextColored(vec(gold), "%s", t);
+    ImGui::PopFont();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float right = ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x, y = (a.y + b.y) / 2 + px(1), side = more.empty() ? 0 : wide(m_body, px(small), more) + px(14);
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const Colour full = faded(goldDeep, 0.6f), none = faded(goldDeep, more.empty() ? 0.f : 0.6f);
+    d->AddRectFilledMultiColor({b.x + px(14), y}, {right - side, y + px(1.5f)}, full, none, none, full);
+    if (!more.empty()) text(d, m_body, px(small), {right, a.y + px(1)}, soft, more, 1, false);
+}
+
+void Ui::middle(const std::string& t, ImU32 color) {
+    const float w = ImGui::CalcTextSize(t.c_str()).x;
+    if (w < ImGui::GetContentRegionAvail().x) ImGui::SetCursorPosX((ImGui::GetWindowWidth() - w) / 2);
+    note(t, color);
 }
 
 void Ui::title(const char* t, float size) {

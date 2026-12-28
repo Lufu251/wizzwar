@@ -38,14 +38,13 @@ MagickSet Ui::taken() {
 
 // ---------------------------------------------------------------- magicks to take along
 
-void Ui::magickRow(const char* label, bool look) { // look: with a button for the looks of the wizard
+void Ui::magickRow(const char* label, bool look, float column) { // look: with a button for the looks of the wizard
     const GameData* gd = rules();
     if (!gd) return;
-    const float w = 170, top = ImGui::GetCursorPosY();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
+    const float w = look ? 160 : 120, h = 40, top = ImGui::GetCursorPosY(), left = ImGui::GetCursorPosX();
+    row(label, 0, h);
     // Its elements and its name, one magick after the other, in as many lines as it takes
-    const float x0 = std::max(px(140), ImGui::CalcTextSize(label).x + px(46)), x1 = ImGui::GetContentRegionMax().x - px((look ? 2 * w + 10 : w) + 14), line = px(36), r = px(13); // below the other rows of the training panel
+    const float x0 = left + (column > 0 ? px(column) : wide(m_body, px(body), label) + px(24)), x1 = ImGui::GetContentRegionMax().x - px((look ? 2 * w + 10 : w) + 14), line = px(36), r = px(13);
     const ImVec2 window = ImGui::GetWindowPos();
     ImDrawList* d = ImGui::GetWindowDrawList();
     float x = x0, y = top + px(5);
@@ -64,12 +63,13 @@ void Ui::magickRow(const char* label, bool look) { // look: with a button for th
     ImGui::SetCursorPosY(y + line);
     const float end = ImGui::GetCursorPosY();
     if (look) {
-        ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(2 * w + 10), top});
-        if (button("Your wizard", {w, 44})) trail.open(Screen::Wizard);
+        ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(w), top});
+        if (button("Your wizard", {w, h})) trail.open(Screen::Wizard);
     }
-    ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(w), top});
-    if (button("Change###magicks", {w, 44})) trail.open(Screen::Magicks);
-    ImGui::SetCursorPosY(std::max(end, ImGui::GetCursorPosY()));
+    ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - px(look ? 2 * w + 10 : w), top});
+    if (button("Change###magicks", {w, h})) trail.open(Screen::Magicks);
+    ImGui::SetCursorPos({left, std::max(end, ImGui::GetCursorPosY())});
+    ImGui::Dummy({0, 0});
 }
 
 constexpr glm::vec2 kMagickCard{286, 164};

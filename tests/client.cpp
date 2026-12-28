@@ -526,6 +526,15 @@ TEST(menus_go_back_one_step_at_a_time) {
     CHECK(t.back() && t.now() == Screen::Training);
     CHECK(t.back() && t.now() == Screen::Main && !t.back());
 }
+TEST(the_list_of_maps_leads_back_to_the_match_that_is_set_up) {
+    for (Screen from : {Screen::Play, Screen::Host}) {
+        Trail t;
+        t.open(from);
+        t.open(Screen::Maps);
+        CHECK(t.now() == Screen::Maps && t.back() && t.now() == from);
+        CHECK(t.back() && t.now() == Screen::Main);
+    }
+}
 TEST(menus_never_go_in_circles) {
     Trail t;
     t.open(Screen::Training);

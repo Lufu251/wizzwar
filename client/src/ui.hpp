@@ -104,7 +104,11 @@ private:
     void endPanel();
     float px(float v) const { return v * m_scale; }
     // ui_widgets.cpp: everything menus and HUD are made of
-    bool button(const char* label, glm::vec2 size, bool primary = false);
+    // Three weights: gold is what to press next, and there is one of it. calm: the way back and what is seldom needed
+    bool button(const char* label, glm::vec2 size, bool primary = false, bool calm = false);
+    bool calmButton(const char* label, glm::vec2 size) { return button(label, size, false, true); }
+    bool twoLines(const char* label, const char* more, glm::vec2 size, bool primary = false); // a button that says what is behind it
+    bool cross(const char* id, float size, const char* tip, bool sure = false); // takes something away. size in pixels
     void title(const char* text, float size = look::title);
     void heading(const char* text);
     void note(const std::string& text, ImU32 color = look::soft);
@@ -112,7 +116,13 @@ private:
     void toRight(float width, float height, bool down = false); // moves the cursor so that something of this size ends at the right
     float feel();                                // for the item just made: a quiet tick when the mouse reaches it. Returns how much it shines, 0 to 1
     bool card(const char* id, glm::vec2 size, bool chosen, bool room = true, bool mine = false); // the ground of something to click on. room: it can be chosen
-    int choice(const char* id, const char* const* names, int n, int now, float width = -1); // buttons in a row, one is chosen. Returns which
+    int choice(const char* id, const char* const* names, int n, int now, float width = -1, int columns = 0); // one of several, side by side on a dark ground. Returns which
+    bool segment(const char* name, glm::vec2 size, bool on, bool mine = false); // one of them, in pixels. mine: white frame
+    void track(glm::vec2 size);                  // their ground, in pixels
+    int stepper(const char* id, int now, int least, int most, const std::string& words, float width = -1); // a number, one more or one less
+    void row(const char* label, float column = 130, float height = 46); // what comes next in a menu is this. height: 40 for a field
+    void section(const char* text, const std::string& more = ""); // a part of a menu. more: at the right end
+    void middle(const std::string& text, ImU32 color = look::soft); // a note in the middle, if it fits into one line
     std::string fit(ImFont* f, float size, const std::string& s, float width); // shortened with "..." if it is too long
     float wide(ImFont* f, float size, const std::string& s) const { return f->CalcTextSizeA(size, FLT_MAX, 0, s.c_str()).x; }
     void text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, const std::string& s, float alignX = 0, bool outline = true);
@@ -163,17 +173,22 @@ private:
     MagickSet taken();           // the chosen magicks for which there is a slot
     void chooseMagicks();
     bool magickCard(Magick m, const GameData& gd, bool chosen, bool room); // true: clicked
-    void magickRow(const char* label, bool look = false); // what is chosen, and the way to choose something else
+    void magickRow(const char* label, bool look = false, float column = 0); // what is chosen, and the way to choose something else
     std::string countdownTitle(const char* otherwise) const; // of screens that can be open while the lobby counts down
     // ui_menu.cpp
     void mainMenu();
     void nightMenu();                            // The Long Night, alone or with bots
     void playMenu();                             // against bots, also to change a match that runs
-    bool mapGrid(const std::vector<std::string>& maps, std::string& chosen, int rowsInView, bool any, bool vote = false, bool night = false); // any: also a card for a map by chance, vote: which the players choose, night: those of The Long Night, which no other mode uses. true: another one
+    std::vector<std::string> mapList(bool night); // night: those of The Long Night, which no other mode uses
+    std::pair<std::string, std::string> mapWords(const std::string& id, bool vote);
+    bool mapGrid(const std::vector<std::string>& maps, std::string& chosen, int rowsInView, bool any, bool vote); // any: also a card for a map by chance, vote: which the players choose. true: one was clicked
+    void mapChoice(std::string& map, bool night, bool vote);
+    void mapsMenu();
     void startPlaying();
     void hostMenu();                             // before a game is open, and by its host from the lobby
     void internetPage();                         // how friends from elsewhere get in
-    void ownAddress();                           // what friends in the same network have to enter
+    std::vector<std::string> ownPlaces();        // what friends in the same network have to enter
+    void invite();
     void lanGames();
     bool host() const { return m_session.roster.host == m_session.slot && m_session.state != Session::State::Offline && !m_training.practising() && !m_training.playing(); }
     int others() const { return int(std::count_if(m_session.roster.players.begin(), m_session.roster.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None && p.slot != m_session.slot; })); }
@@ -193,7 +208,7 @@ private:
     void join(std::string host, int port);
     void recentServers();
     void lobby();
-    void lobbyRow(const RosterEntry& p, const std::string& state, ImU32 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
+    void lobbyRow(const RosterEntry& p, std::string state, ImU32 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
     void runningMatch(); // the lobby, while others play
     void voting();
     void connecting();
@@ -301,6 +316,10 @@ private:
     bool m_askPassword = false;                   // the cursor goes to the password
     std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
     std::string m_chosenMap; // for training
+    bool m_mapsOfHost = false;  // the list of maps is open for: our own game, or a match against bots
+    bool m_hostMore = false;    // the options that are seldom needed
+    int m_kick = -1;            // slot: this one goes at the next click
+    float m_kickAt = 0;
     std::unique_ptr<GameData> m_ownRules; // see rules()
     bool m_ownRulesRead = false;
     static constexpr int kFirstMatch = Tutorial::kSteps; // bit in Settings::lessons

@@ -449,7 +449,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
+                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "maps" ? Screen::Maps : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
                 else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
                     settings.magicks = 0;
                     while (l >> a) {
