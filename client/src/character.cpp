@@ -458,6 +458,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     }
 
     static constexpr glm::vec3 kMetal[4] = {{0.86f, 0.74f, 0.50f}, {0.70f, 0.76f, 0.84f}, {0.80f, 0.50f, 0.30f}, {0.90f, 0.88f, 0.78f}}; // gold, silver, copper, ivory: the metal goes with the staff
+    static constexpr glm::vec3 kAccent[kRobes] = {{0.80f, 0.74f, 0.60f}, {0.016f, 0.015f, 0.022f}, {0.85f, 0.50f, 0.07f}, {0.24f, 0.10f, 0.04f}}; // ivory, black, gold, brown: the second colour goes with the robe
     auto firstJoint = uint32_t(frame.joints.size());
     for (size_t i = 0; i < d.jointNodes.size(); ++i) frame.joints.push_back(globals[size_t(d.jointNodes[i])] * d.inverseBind[i]);
     uint32_t flags = MeshCharacter | (frozen ? uint32_t(MeshFrozen) : 0u) | (gone > 0 ? uint32_t(MeshDissolve) : 0u) | (alive && (a.status & StWet) ? uint32_t(MeshWet) : 0u) | (alive && !frozen && (a.status & StChilled) ? uint32_t(MeshFrost) : 0u);
@@ -482,6 +483,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         case Part::Cloth: m.tint = glm::vec4(color * 0.72f + 0.02f, 1), m.flags |= MeshCloth; break;
         case Part::ClothDark: m.tint = glm::vec4(color * 0.24f + 0.012f, 1), m.flags |= MeshCloth; break;
         case Part::Trim: m.tint = glm::vec4(kMetal[look.staff % 4] * 0.8f, 1), m.flags |= MeshMetal; break;
+        case Part::Accent: m.tint = glm::vec4(kAccent[look.robe % kRobes], 1), m.flags |= MeshCloth; break;
         case Part::Leather: m.tint = glm::vec4(0.17f, 0.095f, 0.06f, 1); break;
         case Part::Wood: m.tint = glm::vec4(0.30f, 0.19f, 0.12f, 1); break;
         case Part::Crystal: m.tint = glm::vec4(0.1f, 0.1f, 0.12f, 1), m.flags |= MeshIce; break;

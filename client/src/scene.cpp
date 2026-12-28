@@ -645,9 +645,9 @@ void Scene::buildMenu(float dt, const std::optional<WizardLook>& shown, float mi
     const float close = glm::smoothstep(0.f, 1.f, m_stage.near_);
     if (close > 0) {
         const vec2 side{-m_stage.dir.y, m_stage.dir.x};
-        const float away = 5.4f, aside = (1 - 2 * middle) * away * std::tan(glm::radians(21.f)) * (e.height ? float(e.width) / float(e.height) : 1.6f); // the panel covers the rest
-        frame.eye = glm::mix(frame.eye, at(m_stage.pos + m_stage.dir * away - side * aside, 2.7f), close);
-        frame.focus = glm::mix(frame.focus, at(m_stage.pos - side * aside, 1.15f), close);
+        const float away = 6.4f, aside = (1 - 2 * middle) * away * std::tan(glm::radians(21.f)) * (e.height ? float(e.width) / float(e.height) : 1.6f); // the panel covers the rest
+        frame.eye = glm::mix(frame.eye, at(m_stage.pos + m_stage.dir * away - side * aside, 2.9f), close);
+        frame.focus = glm::mix(frame.focus, at(m_stage.pos - side * aside, 1.5f), close);
     }
     frame.view = glm::lookAt(frame.eye, frame.focus, {0, 1, 0});
     frame.nearZ = 1;

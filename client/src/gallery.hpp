@@ -33,6 +33,7 @@ public:
     bool victory = false;     // our wizard celebrates
     int walls = 0;            // scripted: stone walls in a circle around the target
     int look = 0;             // the place in the game, which gives hat, emblem, robe, staff and colour
+    float turn = 0;           // of our wizard, in degrees, to see it from all sides
     std::optional<WizardLook> wear; // another look with the same colour
     float circle = 0;         // preview of the shrinking circle, 0 = off
     std::string otherArena;   // set when the player picks another arena

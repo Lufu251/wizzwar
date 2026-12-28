@@ -11,10 +11,10 @@ mkdir -p "$out"
 film() { # NAME SECONDS FRAMES PER_SECOND: the lines for a script
     for ((i = 0; i < $3; ++i)); do echo "shot $tmp/$1/$(printf %03d "$i").png"; echo "wait $2"; done
 }
-spell() { # NAME MAP FRAMES EXTRA_LINE CAST ELEMENT...
+spell() { # NAME MAP FRAMES EXTRA_LINE CAST ELEMENT...    look: which of the eight wizards
     local n=$1 map=$2 frames=$3 extra=$4 cast=$5; shift 5
     mkdir "$tmp/$n"
-    { echo "preset high"; echo "arena $map"; echo "$extra"; echo "zoom 0.6"; echo "gallery $cast ${strength:-0} 5 0 1 $*"; echo "wait 2.6"; film "$n" 0.034 "$frames"; echo quit; } >"$tmp/$n.txt"
+    { echo "preset high"; echo "arena $map"; echo "look $look"; echo "$extra"; echo "zoom 0.6"; echo "gallery $cast ${strength:-0} 5 0 1 $*"; echo "wait 2.6"; film "$n" 0.034 "$frames"; echo quit; } >"$tmp/$n.txt"
     "$game" --headless --step 60 --size 1920x1080 --script "$tmp/$n.txt" >"$tmp/$n.log" 2>&1 || { tail -3 "$tmp/$n.log"; return 1; }
     # The caster stands left of the middle, the dummies to the right
     ffmpeg -loglevel error -y -framerate 20 -i "$tmp/$n/%03d.png" -vf "crop=960:540:660:200,scale=480:270:flags=lanczos" -c:v libwebp_anim -loop 0 -quality 72 -compression_level 6 "$out/$n.webp"
@@ -42,12 +42,12 @@ banner() {
 }
 one() {
     case $1 in
-    beam) strength=0.5 spell beam overgrown_monastery 38 "mirror 1" 0 arcane arcane lightning ;;
-    lightning) spell lightning crystal_cavern 35 "" 0 lightning lightning fire ;;
-    rock) strength=1 spell rock sunken_courtyard 48 "" 0 earth earth fire ;;
-    ring) spell ring shattered_span 35 "" 1 shield earth fire ;;
-    nova) spell nova frostmere 52 "" 3 cold cold arcane ;;
-    meteor) spell meteor pumpkin_hollow 94 "" 3 fire fire earth ;;
+    beam) look=0 strength=0.5 spell beam overgrown_monastery 38 "mirror 1" 0 arcane arcane lightning ;;
+    lightning) look=3 spell lightning crystal_cavern 35 "" 0 lightning lightning fire ;;
+    rock) look=1 strength=1 spell rock sunken_courtyard 48 "" 0 earth earth fire ;;
+    ring) look=5 spell ring shattered_span 35 "" 1 shield earth fire ;;
+    nova) look=4 spell nova frostmere 52 "" 3 cold cold arcane ;;
+    meteor) look=6 spell meteor pumpkin_hollow 94 "" 3 fire fire earth ;;
     gameplay) gameplay ;;
     banner) banner ;;
     *) echo "unknown picture $1"; exit 1 ;;

@@ -76,7 +76,7 @@ build_windows() {
 pack() {
     local d=$tmp/wizzwar-$v-$1 x p
     mkdir -p "$d/licenses"
-    files data assets ASSETS.md docs/hosting.md docs/modding.md docs/capture-mode.md | tar c --null -T - | tar x -C "$d"
+    files data assets ASSETS.md docs/hosting.md docs/modding.md | tar c --null -T - | tar x -C "$d"
     cp -r "$2/shaders" "$d/"
     for x in wizzwar wizzwar_server wizzwar_stats; do
         "$4" -s -o "$d/$x$3" "$2/$x$3"

@@ -173,6 +173,7 @@ WorldView Gallery::view() const {
                 a.facing = b.facing + wrapAngle(a.facing - b.facing) * t;
                 if (a.cast == b.cast) a.castTime = glm::mix(b.castTime, a.castTime, t);
             }
+    if (!v.actors.empty()) v.actors[0].facing += turn * kPi / 180;
     if (shields) { // one wizard for every shield a wizard can have on themselves
         ActorState like = v.actors.empty() ? ActorState{} : v.actors[0];
         v.actors.clear();

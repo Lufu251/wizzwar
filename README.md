@@ -113,8 +113,10 @@ Everyone votes in the lobby for the next map and mode.
 | --- | --- |
 | ⚔️ **Team Deathmatch** | The team with the most kills wins. Killing a teammate costs a point. |
 | 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
-| 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. [More about it](docs/capture-mode.md) |
+| 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. Kills only buy time. |
 | 🌙 **The Long Night** | All wizards together against ten waves of skeletons. Whoever falls returns after the wave. |
+
+In **Capture** you take a place by standing in its circle, faster with a teammate. While both teams are in it, nothing moves, and a place of the enemy first has to become neutral. Mines cannot be laid inside.
 
 ### The Long Night
 
@@ -130,38 +132,34 @@ A ruined chapel, sixteen graves, and one to eight wizards who have to last until
 | **Sapper** | lays mines and runs | walk around them, or set them off with a spell cast around you |
 | **The Lich**, waves 5 and 10 | teleports, lightning, calls the dead, and worse | hit it while it calls: the spell breaks |
 
-Play it alone, with bots at your side, or with friends. Every enemy can also be tried out under **Practice**.
+### Alone
 
-**Nobody around?** Choose **Play**: up to seven bots fight with you and against you, in every mode and on every map. In **The Long Night** they fight at your side. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
-
-**Only want to try something?** **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, with no cooldowns if you like, or the enemies of The Long Night. Neither needs a server or a network.
+- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
+- **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you, or the enemies of The Long Night.
 
 ## Made for game nights
 
 - **Too few friends tonight?** Bots fill the empty places. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
-- **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match with **Join match**.
-- **Rematch** is one of the cards in the vote, and **Mix teams** deals out new ones.
-- **Fallen?** Watch the others until you are back. The mouse buttons for casting and walking choose whom.
+- **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
+- **Fallen?** Watch the others until you are back.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
-- **Your wizard.** Four hats, eight emblems, four robes and four staffs, or a different one in every game. The colour always belongs to the game, because it shows the team.
-- **You know what hit you.** An arc around your wizard points at the attacker, and after a death a small card names the spell, your last hits and what helps against it.
+- **Your wizard.** Choose hat, robe, staff and emblem, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows the team.
+- **You know what hit you.** An arc points at the attacker, you hear spells from outside the picture on the side they come from, and after a death a small card says what helps against it.
 - **After the match** you see your own numbers, your best spell and awards for the most memorable deeds, not only the good ones.
-- **Music** that gets more intense when it matters, with tunes of their own for The Long Night and the Lich. It has its own volume, down to silent.
-- **Danger has a direction.** You hear a spell that flies at you from outside the picture, on the side it comes from.
 
 ## Start playing
 
 1. **Get the game** for Windows or Linux from the [releases page](../../releases) and unpack it, or [build it yourself](docs/building.md). You need a graphics card and driver with Vulkan 1.3.
-2. **One of you hosts:** choose **Host a game** in the main menu. Bots fill the empty places if you like. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
-3. **Everyone else** chooses **Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address. Next time one click brings you back.
+2. **One of you hosts:** choose **Host a game** in the main menu. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
+3. **Everyone else** chooses **Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address.
 
-**New here?** Choose **Tutorial** in the main menu: twelve short lessons, one by one or in a row, then a first match against easy bots. The game remembers which ones you have done. **To play alone**, choose **Play**. Neither needs a server.
+**New here?** Choose **Tutorial** in the main menu: twelve short lessons, then a first match against easy bots.
 
 Everybody needs the same version of the game. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
 
 ## Controls
 
-Everything can be rebound under Settings > Controls. The game always shows the keys you have chosen. If you already use `G` or `T` for something else, ping or emotes start without a key.
+Everything can be rebound under Settings > Controls.
 
 | Input | Action |
 | --- | --- |
@@ -178,28 +176,7 @@ Everything can be rebound under Settings > Controls. The game always shows the k
 | Mouse wheel | zoom |
 | Esc, F3, F11 | menu or one step back, network statistics, fullscreen |
 
-Menus also work with the arrow keys, Tab and Enter.
-
-<details>
-<summary><b>Graphics and comfort settings</b></summary>
-
-Under Settings > Graphics and Settings > Game. The game explains each setting when the mouse is on it, and every page can go back to its defaults.
-
-| Setting | What it does |
-| --- | --- |
-| Preset | **High** has everything. **Medium** has softer edges, fewer particles and only two spell lights that cast shadows. **Low** also drops contact shading and the shadows of spell lights. All of them show every spell, danger zone and mark, so nobody has an advantage. |
-| Brightness | for dark screens or bright rooms |
-| Glow | the shine around spells |
-| Flash intensity | turn it down if flashes bother you; at 0 lightning fades instead of flickering |
-| Camera shake | at 0 the camera stays calm |
-| Interface size | menus, names and the display in a match, 60 to 160 % |
-| Team colours | blue and red, blue and orange, or purple and yellow. Each team also has a sign, moon or sun, so you never need the colour alone |
-| Element keys on screen | the eight elements with their keys at the lower left. Switch them off once you know them |
-| Pings of your team, emotes of others | switch them off if they distract you |
-| Camera follows cursor | how far the picture leans towards the cursor, 0 to 100 % |
-| Render resolution | the quickest way to more frames on a weak graphics card |
-
-</details>
+Menus also work with the arrow keys, Tab and Enter. Flashes, camera shake, the size of the interface and the team colours can be changed in the settings. Every team also has a sign, so you never need the colour alone.
 
 ## Under the hood
 
@@ -207,8 +184,7 @@ Wizzwar is written in C++20 with its own Vulkan 1.3 renderer. A dedicated server
 
 | Read more | |
 | --- | --- |
-| [Building and developing](docs/building.md) | compile it, test it, find your way around the code |
-| [Performance](docs/performance.md) | what makes the game fast, and how to measure it |
-| [Hosting](docs/hosting.md) | from the menu or with the server program, settings, voting, match statistics, Docker |
+| [Building and developing](docs/building.md) | compile, test and measure it, find your way around the code |
+| [Hosting](docs/hosting.md) | from the menu, with Docker or as a service, settings, match statistics |
 | [Changing the game](docs/modding.md) | balance, your own maps, how spells look and sound |
 | [Assets](ASSETS.md) | where models and fonts come from, with their licences |

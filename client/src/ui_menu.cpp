@@ -191,10 +191,10 @@ void Ui::wizardMenu() {
         ImGui::Spacing();
         const WizardLook none{-1, -1, -1, -1};
         WizardLook l = m_settings.look.value_or(none);
-        static constexpr const char* kHatNames[kHats] = {"Folded", "Tall", "Broad", "Crooked"};
+        static constexpr const char* kHatNames[kHats] = {"Hood", "Tall", "Wide", "Horned"};
         static constexpr const char* kSignNames[kEmblems] = {"Star", "Moon", "Sun", "Diamond", "Triangle", "Eye", "Hourglass", "Crown"};
-        static constexpr const char* kRobeNames[kRobes] = {"Plain", "Stripes", "Stars", "Zigzag"};
-        static constexpr const char* kStaffNames[kStaffs] = {"Claws", "Crescent", "Ring", "Crook"};
+        static constexpr const char* kRobeNames[kRobes] = {"Plain", "Stripes", "Quarters", "Zigzag"};
+        static constexpr const char* kStaffNames[kStaffs] = {"Claws", "Crescent", "Sun", "Crook"};
         auto part = [&](const char* label, const char* const* names, int n, int now) {
             row(label, 110);
             return choice(label, names, n, now, -1, 4);
@@ -210,7 +210,7 @@ void Ui::wizardMenu() {
         } else if (m_settings.look && l != none) m_settings.look = l;
         if (m_settings.look != before) settingsChanged = true;
         ImGui::Spacing();
-        note("The game gives out the colours, because they show the teams.");
+        note("The game gives out your main colour, because it shows the team. The second colour goes with the robe.");
         ImGui::Spacing();
         const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
         if (button("Surprise me", {half, 56})) {
