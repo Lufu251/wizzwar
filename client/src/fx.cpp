@@ -108,6 +108,7 @@ void Fx::clear() {
     m_columns.clear();
     m_spikes.clear();
     m_storms.clear();
+    m_blasts.clear();
     m_structures.clear();
     m_trails.clear();
     m_sprayTimer.clear();
@@ -418,6 +419,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         break;
     case EventType::Rising: // somebody is about to climb out of the ground here
         graves.push_back({e.pos, 0, std::max(e.a, 0.1f)});
+        if (e.elems.n > 0) graves.back().color = lightColor(e.elems.e[0]); // a champion
         sound("rise", Sound::Rise, e.pos, 0.9f, rnd(0.9f, 1.1f));
         break;
     case EventType::FoePhase:
@@ -436,8 +438,8 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
 
 // The ground glows green and brighter, and a ring closes. When it is closed, somebody stands there
 void Fx::drawGraves(SceneFrame& f, float dt) {
-    const glm::vec3 green{0.30f, 1.0f, 0.55f};
     for (const Grave& g : graves) {
+        const glm::vec3 green = g.color;
         const float k = std::min(1.f, g.age / g.life), out = 1 - glm::clamp((g.age - g.life) / 0.5f, 0.f, 1.f), in = std::min(1.f, g.age * 5) * out;
         fxRing(f, g.pos, 0, 1.25f, 6, glm::vec4(green * (0.4f + 0.9f * k), 0.45f * in), 0.066f, true);
         fxRing(f, g.pos, 1.0f + 1.5f * (1 - k), 1.16f + 1.5f * (1 - k), 4, glm::vec4(green * 1.7f, 0.9f * in), 0.07f, true);

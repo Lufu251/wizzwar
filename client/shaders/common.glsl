@@ -7,10 +7,10 @@ layout(set = 0, binding = 0) uniform Scene {
     vec4 camPos;
     vec4 camRight;
     vec4 camUp;      // w: distance from which the scenery fades into the sky
-    vec4 sunDir;     // direction the light travels
-    vec4 sunColor;
+    vec4 sunDir;     // direction the light travels. w: x of where one sees from in the mist
+    vec4 sunColor;   // w: z of it
     vec4 ambient;
-    vec4 skyTop;
+    vec4 skyTop;     // w: how far one sees in the mist, 0 = there is none
     vec4 skyBottom;
     vec4 params;     // time, near, far, outline strength
     vec4 viewport;   // width, height, 1/width, 1/height

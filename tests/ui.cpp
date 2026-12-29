@@ -449,6 +449,25 @@ TEST(death_by_flames_mines_falls_magicks_and_oneself) {
         CHECK(f.death.flags & DeathOutside && f.story().how == "The shrinking circle got you" && f.story().own);
     }
 }
+TEST(death_by_what_belongs_to_nobody_says_what_it_was) {
+    ElementSet cold;
+    cold.add(Shield), cold.add(Cold), cold.add(Arcane);
+    Field star, mine, bomb;
+    star.w.actors[0].health = mine.w.actors[0].health = bomb.w.actors[0].health = 1;
+    star.w.dropMeteor({0, 0}, 0.2f);
+    star.run(0.5f);
+    CHECK(!star.w.actors[0].core.alive && star.story().own && star.story().how == "A falling star hit you" && !star.story().tip.empty());
+    mine.w.layMine({0, 0}, cold, 60);
+    mine.run(2);
+    CHECK(!mine.w.actors[0].core.alive && mine.story().how == "You stepped on a Freezing mine" && !mine.story().tip.empty());
+    const u8 champion = bomb.w.addFoe(Foe::Thrower, 1, kNoActor, Fire);
+    REQUIRE(champion != kNoActor);
+    bomb.w.spawn(champion, {{1, 0}, 0});
+    bomb.w.actors[champion].protect = 0;
+    bomb.w.damage(champion, kNoActor, 9999);
+    bomb.run(testData().night.endless.championFuse + 0.3f);
+    CHECK(!bomb.w.actors[0].core.alive && bomb.story().how == "blew up beside you" && bomb.story().tip.find("ring") != std::string::npos);
+}
 TEST(death_nonsense_from_the_network_is_harmless) {
     std::mt19937 rng(3);
     for (int i = 0; i < 20000; ++i) {

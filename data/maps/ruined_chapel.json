@@ -1,6 +1,7 @@
 {
   // Only for The Long Night. A nave without a roof, with one carpet down to the altar, and a churchyard all around it.
   // The walls are open every few steps: there is always a second way out, and no corner where the dead come from one side only.
+  // Most of its pillars have fallen: in the middle there is nothing to hide behind. Raise a wall of stone instead.
   "title": "Ruined Chapel",
   "mode": "night",
   "size": "medium",
@@ -19,13 +20,7 @@
   "altar": [16, 0],
   "blocks": [
     {"kind": "pillar", "circle": 0.9, "pos": [-10, -5.4], "h": 4.2},
-    {"kind": "stump", "circle": 0.9, "pos": [-3.5, -5.4], "h": 0.9, "low": true},
-    {"kind": "pillar", "circle": 0.9, "pos": [3, -5.4], "h": 4.2},
-    {"kind": "pillar", "circle": 0.9, "pos": [9.5, -5.4], "h": 4.2},
     {"kind": "stump", "circle": 0.9, "pos": [-10, 5.4], "h": 0.9, "low": true},
-    {"kind": "pillar", "circle": 0.9, "pos": [-3.5, 5.4], "h": 4.2},
-    {"kind": "stump", "circle": 0.9, "pos": [3, 5.4], "h": 0.9, "low": true},
-    {"kind": "pillar", "circle": 0.9, "pos": [9.5, 5.4], "h": 4.2},
     {"kind": "wall", "box": [2.8, 0.6], "pos": [-12.5, -10.2], "h": 3.2},
     {"kind": "wall", "box": [2.8, 0.6], "pos": [-3.5, -10.2], "h": 3.2},
     {"kind": "wall", "box": [2.8, 0.6], "pos": [5.5, -10.2], "h": 3.2},

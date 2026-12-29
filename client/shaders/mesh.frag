@@ -281,6 +281,11 @@ void main() {
         color = mix(color, color * vec3(0.62, 0.36, 0.72) + vec3(0.030, 0.002, 0.050) * (0.35 + smoothstep(0.35, 0.65, stripes)), outside);
         color += vec3(1.6, 0.3, 1.9) * smoothstep(0.35, 0.0, abs(edge)) * step(inWorld.y, 0.3);
     }
+    if (scene.skyTop.w > 0) { // a wave in the mist. What glows by itself still shows
+        float far = length(inWorld.xz - vec2(scene.sunDir.w, scene.sunColor.w)) + (cloud - 0.5) * 3.0;
+        float hide = smoothstep(scene.skyTop.w * 0.62, scene.skyTop.w * 1.05, far);
+        color = mix(color, scene.fog.rgb * (0.35 + 1.15 * cloud) + vec3(0.004, 0.007, 0.010), hide * 0.97);
+    }
     // Fade the far scenery into the sky
     color = mix(color, scene.skyBottom.rgb, smoothstep(scene.camUp.w, scene.camUp.w + 65, eyeDistance));
     outColor = vec4(color + glow, 1);

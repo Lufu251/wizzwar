@@ -38,7 +38,9 @@ struct WorldView { // what to draw this frame
     float timer = 0, safeRadius = 0, respawnIn = 0;
     int round = 0, teamScore[2]{};
     u8 winner = kNoActor;
-    int foesLeft = 0; // The Long Night
+    int foesLeft = 0, felled = 0; // The Long Night
+    int group = 0;                // same: the most wizards that were in it at the same time
+    Twist twist{};
     std::vector<PointState> points;
 };
 
@@ -76,6 +78,7 @@ public:
     void setup(const SetupMsg& m);   // what is played next. Only for whoever started the server
     void joinMatch(); // from the lobby into the running match
     void shuffleTeams();
+    void voteBots(u8 bots); // kNoVote = no opinion
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
     void setLook(u16 code) { m_look = code; } // see looks.hpp. The others see it at once
     void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in the sandbox at once. The server hears of it in update()
@@ -95,6 +98,7 @@ public:
     u8 slot = 0;
     std::string serverName;
     RosterMsg roster;
+    RecordsMsg records; // the best nights of this server, if it keeps them
     std::optional<double> startsIn() const { return m_startsAt < 0 ? std::nullopt : std::optional(std::max(0.0, m_startsAt - m_now)); } // seconds, while the lobby counts down
     std::vector<Award> awards;    // at the end of a match
     std::vector<MatchLine> lines; // same: what everyone did

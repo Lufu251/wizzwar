@@ -255,7 +255,7 @@ GameData parseGameData(const std::string& text) {
             if (!(r.x >= lo && r.x <= r.y && r.y <= hi)) throw std::runtime_error(std::string("\"") + key + "\" is out of range");
             return r;
         };
-        static constexpr const char* kFoes[kFoeCount] = {"", "thrower", "frostbinder", "bulwark", "sapper", "lich"};
+        static constexpr const char* kFoes[kFoeCount] = {"", "thrower", "frostbinder", "bulwark", "sapper", "mender", "rusher", "lich"};
         for (int f = 1; f < kFoeCount; ++f) {
             const json& j = sec(child(night, "enemies"), "night/enemies", kFoes[f]);
             const vec2 pause = pair(j, "pause", 0, 60);
@@ -266,6 +266,7 @@ GameData parseGameData(const std::string& text) {
             d.night.lichHealthMore = num(j, "healthMore", 0, 5);
             d.night.raiseTime = num(j, "raiseTime", 0.5f, 20), d.night.raisePause = num(j, "raisePause", 0, 120), d.night.raiseBreak = num(j, "raiseBreak", 0.01f, 1);
             d.night.raise = head(child(j, "raise"), "raise");
+            d.night.barrierPause = num(j, "barrierPause", 1, 120), d.night.burstPause = num(j, "burstPause", 1, 120), d.night.burstWarning = num(j, "burstWarning", 0.6f, 5);
         }
         section = "night";
         d.night.pause = num(night, "pause", 1, 120), d.night.rise = num(night, "rise", 0.2f, 20);
@@ -276,8 +277,8 @@ GameData parseGameData(const std::string& text) {
         }
         d.night.atOnce = head(child(night, "atOnce"), "atOnce");
         if (d.night.atOnce.one < 1) throw std::runtime_error("\"atOnce\" is out of range");
-        const json& waves = child(night, "waves");
-        if (!waves.is_array() || waves.empty() || waves.size() > 50) throw std::runtime_error("\"waves\" needs 1 to 50 entries");
+        auto readWaves = [&](const json& waves, const std::string& what, std::vector<GameData::Wave>& into) {
+        if (!waves.is_array() || waves.empty() || waves.size() > 50) throw std::runtime_error("\"" + what + "\" needs 1 to 50 entries");
         for (const json& w : waves) {
             GameData::Wave v;
             int all = 0;
@@ -292,7 +293,29 @@ GameData parseGameData(const std::string& text) {
                 all += v.foes[size_t(f - std::begin(kFoes))].one;
             }
             if (all < 1) throw std::runtime_error("every wave needs an enemy");
-            d.night.waves.push_back(v);
+            into.push_back(v);
+        }
+        };
+        readWaves(child(night, "waves"), "waves", d.night.waves);
+        {
+            const json& j = sec(night, "night", "endless");
+            auto& e = d.night.endless;
+            readWaves(child(j, "mixes"), "mixes", e.mixes);
+            e.count = num(j, "count", 0, 2), e.most = int(num(j, "most", 1, 200)), e.atOnce = num(j, "atOnce", 0, 2);
+            e.health = num(j, "health", 0.01f, 1), e.damage = num(j, "damage", 0.01f, 1); // never 0: every night has an end
+            e.speed = num(j, "speed", 0, 0.5f), e.speedMost = num(j, "speedMost", 1, 2);
+            e.pause = num(j, "pause", 0, 0.5f), e.pauseLeast = num(j, "pauseLeast", 0.2f, 1);
+            e.warning = num(j, "warning", 0, 0.5f), e.warningLeast = num(j, "warningLeast", 0.6f, 1);
+            e.lead = num(j, "lead", 0, 0.5f), e.lichEvery = int(num(j, "lichEvery", 2, 50));
+            e.championsFrom = int(num(j, "championsFrom", 1, 250)), e.champions = head(child(j, "champions"), "champions"), e.championsMore = num(j, "championsMore", 0, 2);
+            e.championHealth = num(j, "championHealth", 1, 10), e.championSize = num(j, "championSize", 1, 1.6f), e.championFuse = num(j, "championFuse", 0.5f, 5);
+        }
+        {
+            const json& j = sec(night, "night", "twists");
+            auto& t = d.night.twists;
+            t.from = int(num(j, "from", 1, 250)), t.every = int(num(j, "every", 1, 50)), t.mines = int(num(j, "mines", 0, 40));
+            t.hordeCount = num(j, "hordeCount", 1, 4), t.hordeHealth = num(j, "hordeHealth", 0.1f, 1), t.hordeSpeed = num(j, "hordeSpeed", 1, 2);
+            t.starPause = num(j, "starPause", 0.3f, 30), t.starFall = num(j, "starFall", 0.5f, 5), t.mist = num(j, "mist", 5, 40), t.risenHealth = num(j, "risenHealth", 0.1f, 1);
         }
     } catch (const std::exception& e) {
         throw std::runtime_error("balance data, " + section + ": " + e.what());

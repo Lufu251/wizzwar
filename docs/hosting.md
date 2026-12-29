@@ -30,7 +30,7 @@ wizzwar_server --config my-server.json        # without --config it uses data/se
 docker build -t wizzwar-server .
 docker run -d --name wizzwar -p 27500:27500/udp \
   -v "$PWD/data/server.json:/app/data/server.json:ro" \
-  -v wizzwar-matches:/app/matches wizzwar-server
+  -v wizzwar-matches:/app/matches -v wizzwar-records:/app/records wizzwar-server
 ```
 
 **Linux with systemd**, so that it starts with the computer and again after a crash: unpack the game so that `/opt/wizzwar/wizzwar_server` exists, copy `data/server.json` to `/etc/wizzwar/main.json` and change it there. Then take [`wizzwar@.service`](https://github.com/Lufu251/wizzwar/blob/main/scripts/release/wizzwar@.service) and run
@@ -46,8 +46,9 @@ Every entry in `data/server.json` is commented there. Good to know:
 
 - The **password** travels unencrypted, so do not reuse a real one.
 - **Voting:** the most votes win, and without votes the `mapRotation` decides. A fixed `"mode"` leaves only the map to vote on.
-- **Bots** fill the game up to the number in `"bots"` and make room for everyone who joins. With `0`, a player who is alone gets a sandbox.
+- **Bots** fill the game up to the number in `"bots"` and make room for everyone who joins. With `0`, a player who is alone gets a sandbox. The players can vote on that number in the lobby: the most votes win, and a tie goes to fewer bots. A vote counts until its player leaves. `"voteBots": false` turns this off.
 - **The Long Night** needs the map `ruined_chapel` in the `mapRotation`. Bots count as wizards there: more of them bring more enemies.
+- **Best nights:** the server keeps the five best nights for every size of group in `records/nights.json`, **with the names of the players**, and shows them to everybody who joins. It holds no addresses. Delete the file to start again, or set `"nightRecords": ""` to keep none. Whoever hosts from the menu finds the switch under More options.
 - **Lost connections:** place, team and score stay reserved for `reconnectSeconds`. Leaving through the menu frees the place at once.
 - Players in the same network see the server under **Join a game** only if it uses port 27500.
 

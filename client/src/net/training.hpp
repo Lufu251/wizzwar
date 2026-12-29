@@ -24,9 +24,11 @@ public:
     bool practising() const { return active() && m_kind == Kind::Practice; }
     bool hosting() const { return active() && m_kind == Kind::Host; }
     std::vector<std::string> maps() const;              // ids of all map files, sorted
+    std::filesystem::path records;                      // file for the best nights of a game that friends join, empty = none
     TrainingOptions options;                            // kept when the map changes
     std::string map, error;
     Kind failed = Kind::Practice; // what the error is about
+    bool duel = false;            // the last match against bots was a duel
     bool night = false;           // the last match against bots was The Long Night
     u16 port() const { return m_server ? m_server->port() : u16(0); }
 

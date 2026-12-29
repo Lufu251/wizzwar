@@ -10,7 +10,7 @@ public:
     // Throws std::runtime_error with a readable message if the map or the balance data is damaged.
     LocalServer(const std::filesystem::path& dataDir, const std::string& map, const TrainingOptions& options); // practice
     LocalServer(const std::filesystem::path& dataDir, const PlaySetup& setup);                                // a match against bots
-    LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup);                                // open for others
+    LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup, const std::filesystem::path& records = {}); // open for others. records: file for the best nights, a full path
     ~LocalServer(); // tells everyone who is still there. Disconnect first, or the client has to find out by itself
     LocalServer(const LocalServer&) = delete;
     u16 port() const { return m_port; }

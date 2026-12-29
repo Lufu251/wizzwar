@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "conductor.hpp"
+#include "night.hpp"
 #include <bit>
 #include <format>
 
@@ -51,6 +52,7 @@ void Ui::onMatchStart() {
     m_foes = {};
     m_rivals = {};
     m_toldPoint = m_toldShrink = false;
+    m_nightFrom = m_nightWave = 0;
     m_pings.clear();
     m_emotes.clear();
     m_pingWheel.cancel();
@@ -162,8 +164,9 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         if (!(a.status & StAlive)) continue;
         bool visible;
         const bool me = a.id == m_session.slot, dummy = a.status & StDummy;
+        if (a.foe != Foe::None && m_scene.frame.sight > 0 && glm::length(a.pos - m_scene.frame.sightFrom) > m_scene.frame.sight) continue; // lost in the mist
         const bool lich = a.foe == Foe::Lich && isNight(m_session.matchInfo.mode); // its health is at the top
-        const glm::vec2 p = m_scene.project(at(a.pos, 3.0f * (m_session.gd ? m_session.gd->foe(a.foe).size : 1)), m_size, &visible);
+        const glm::vec2 p = m_scene.project(at(a.pos, 3.0f * (m_session.gd ? m_session.gd->foeSize(a.foe, a.aspect) : 1)), m_size, &visible);
         if (!visible || p.x < -200 || p.x > m_size.x + 200 || p.y < -100 || p.y > m_size.y + 100) continue;
         const RosterEntry* r = m_session.player(a.id);
         const float max = a.foe != Foe::None ? std::max<float>(a.most, 1) : m_session.gd ? (dummy ? m_session.gd->sandbox.dummyHealth : m_session.gd->wizard.health) : 100;
@@ -216,6 +219,7 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         else if (a.status & StChilled) st(Effect::Kind::Chilled);
         if (const u16 resist = a.resistMask & u16(~(1u << int(Element::Life)))) st(Effect::Kind::Resist, resist);
         if (a.resistMask >> int(Element::Life) & 1) st(Effect::Kind::Healing);
+        if (a.aspect != Element::None) st(Effect::Kind::Resist, u16(1u << int(a.aspect))); // a champion
         if (a.status & StHaste) st(Effect::Kind::Haste);
         if (a.status & StProtected) st(Effect::Kind::Safe);
         if (auto e = m_emotes.find(a.id); e != m_emotes.end()) { // beside the head, so that the queue stays readable
@@ -307,12 +311,17 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         else if (v.timer > 0) below(std::format("{}.  Circle shrinks in {}", goal, clock(v.timer)), v.timer < 10 ? warn : bright);
         else below("The circle is shrinking: go to the middle", strange);
     } else if (isNight(mode)) {
-        const int waves = m_session.gd ? int(m_session.gd->night.waves.size()) : 10;
+        const auto [goal, beaten] = nightGoal(v);
         const float half = px(150);
-        plate(d, {cx - half, y, cx + half, y + h});
-        text(d, m_title, px(34), {cx, y + px(12)}, white, std::format("Wave {} of {}", std::max(v.round, 1), waves), 0.5f, false);
+        plate(d, {cx - half, y, cx + half, y + h}, look::plate, beaten && !goal.empty() ? gold : faded(lineSoft, 0.8f));
+        if (goal.empty()) text(d, m_title, px(34), {cx, y + px(12)}, white, std::format("Wave {}", std::max(v.round, 1)), 0.5f, false);
+        else {
+            text(d, m_title, px(30), {cx, y + px(3)}, white, std::format("Wave {}", std::max(v.round, 1)), 0.5f, false);
+            text(d, m_body, px(small), {cx, y + px(34)}, beaten ? gold : soft, goal, 0.5f, false);
+        }
+        const std::string special = v.twist == Twist::None ? "" : std::string(twistName(v.twist)) + ":  ";
         if (v.phase == Phase::RoundEnd) below(std::format("Next wave in {:.0f}", std::ceil(v.timer)), v.timer < 4 ? warn : good);
-        else if (v.phase == Phase::Playing) below(v.foesLeft == 1 ? "One enemy left" : std::format("{} enemies left", v.foesLeft));
+        else if (v.phase == Phase::Playing) below(special + (v.foesLeft == 1 ? "one enemy left" : std::format("{} enemies left", v.foesLeft)));
         else if (v.phase == Phase::Countdown) below("The bell is about to ring");
     } else if (!tutorial.on() || tutorial.finished()) {
         plate(d, {cx - px(130), y, cx + px(130), y + h});
@@ -336,7 +345,8 @@ void Ui::bossBar(ImDrawList* d, const WorldView& v) {
         if (a.foe != Foe::Lich || !(a.status & StAlive)) continue;
         const Box& b = m_hud.boss;
         const float k = glm::clamp(a.health / std::max<float>(a.most, 1), 0.f, 1.f), x0 = b.x0 + px(48), x1 = b.x1 - px(14), y0 = b.y1 - px(18), y1 = b.y1 - px(8);
-        const bool raising = a.state & FoeRaising, last = m_session.gd && v.round >= int(m_session.gd->night.waves.size());
+        const bool raising = a.state & FoeRaising;
+        const int phases = m_session.gd ? Night::waveAt(*m_session.gd, v.round, 1).phases : 1; // it gets worse below two thirds and one third
         plate(d, b, faded(panel, 0.94f), raising ? good : strange);
         skull(d, {b.x0 + px(25), b.middle().y}, px(12), bright);
         text(d, m_title, px(body), {x0, b.y0 + px(4)}, white, "The Lich", 0, false);
@@ -344,8 +354,8 @@ void Ui::bossBar(ImDrawList* d, const WorldView& v) {
         text(d, m_body, px(small), {x1, b.y0 + px(5)}, raising ? good : warn, now, 1, false);
         d->AddRectFilled({x0, y0}, {x1, y1}, night, px(4));
         if (k > 0) d->AddRectFilled({x0, y0}, {x0 + (x1 - x0) * k, y1}, strange, px(4));
-        if (last)
-            for (float part : {1.f / 3, 2.f / 3}) d->AddLine({x0 + (x1 - x0) * part, y0 - px(2)}, {x0 + (x1 - x0) * part, y1 + px(2)}, white, px(2));
+        for (float part : {2.f / 3, 1.f / 3})
+            if (phases > (part > 0.5f ? 1 : 2)) d->AddLine({x0 + (x1 - x0) * part, y0 - px(2)}, {x0 + (x1 - x0) * part, y1 + px(2)}, white, px(2));
         return;
     }
 }
@@ -861,8 +871,8 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
         if (v.phase == Phase::Playing) {
             m_audio.play(isNight(mode) ? Sound::Bell : Sound::Go);
             if (isNight(mode)) {
-                const auto [enemy, help] = newInWave(v.round);
-                m_banner.tell({.text = enemy == "The Lich" ? "The Lich is coming" : std::format("Wave {}", v.round), .colour = gold, .stays = 2, .weight = 5});
+                const bool lich = m_session.gd && Night::lichComes(*m_session.gd, v.round), special = v.twist != Twist::None;
+                m_banner.tell({.text = std::format("Wave {}", v.round) + (lich ? ": the Lich is coming" : special ? std::string(": ") + twistName(v.twist) : ""), .colour = lich || special ? strange : gold, .stays = 2, .weight = 5});
             } else if (!tutorial.on() && mode != Mode::Sandbox) m_banner.tell({.text = "Fight!", .colour = gold, .stays = 0.9f, .weight = 5});
         }
         if (v.phase == Phase::Countdown) m_toldPoint = m_toldShrink = false, m_lastAlive = 0, m_banner.clear(); // a new round
@@ -943,6 +953,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
     { Veil veil(d, m_veil[0], 0.3f); scoreHeader(d, v); bossBar(d, v); }
     if (isNight(mode)) enemySigns(d, v);
     if (tutorial.on()) lesson(d, v);
+    if (isNight(mode)) nightBest(v);
     if (!over) matchNews(v);
     connectionNews();
     banner(d, v, dt);

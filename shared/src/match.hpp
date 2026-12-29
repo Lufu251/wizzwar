@@ -8,7 +8,7 @@
 
 namespace wz {
 
-struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; }; // 0 = from the balance data
+struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; float respawnDelay = 0; }; // 0 = from the balance data
 
 struct TrainingOptions { // what a player can choose in training
     int dummies = 5;
@@ -58,6 +58,9 @@ public:
     float safeRadius = 0;   // 0 = no limit in this mode
     int round = 1;          // The Long Night: the wave
     int foesLeft = 0;       // The Long Night: enemies of this wave that are not defeated yet
+    int felled = 0;         // The Long Night: and those that are, of all waves
+    int group = 0;          // The Long Night: the most wizards that were in it at the same time, bots included
+    Twist twist() const;    // The Long Night: what is special about this wave, or in the pause about the next one
     int teamScore[2] = {0, 0};
     std::vector<PointState> points; // like arena.points, only in Capture
     u8 winner = kNoActor;   // team or slot, depending on mode; kNoActor = draw
@@ -67,7 +70,7 @@ public:
     bool botsAlone = false; // goes on when only bots are left, for tests and measurements
 
     int killsToWin, roundsToWin, scoreToWin;
-    float timeLimit;
+    float timeLimit, respawnTime;
 
 private:
     struct Crew { // only if there are bots or enemies

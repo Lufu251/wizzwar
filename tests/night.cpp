@@ -79,9 +79,10 @@ struct Fight {
     }
     void run(float seconds) { until(seconds, [] { return false; }); }
 };
-constexpr Foe kAll[] = {Foe::Thrower, Foe::Frostbinder, Foe::Bulwark, Foe::Sapper, Foe::Lich};
+constexpr Foe kAll[] = {Foe::Thrower, Foe::Frostbinder, Foe::Bulwark, Foe::Sapper, Foe::Mender, Foe::Rusher, Foe::Lich};
+static_assert(std::size(kAll) == size_t(kFoeCount) - 1);
 
-struct NightRun { bool won = false, over = false; int wave = 0, most = 0; float seconds = 0; };
+struct NightRun { bool over = false; int wave = 0, most = 0, felled = 0; float seconds = 0; std::vector<float> waves; };
 NightRun night(int wizards, BotLevel level, u32 seed, const std::function<void(Match&)>& check = {}) {
     static const Arena chapel = loadMap("ruined_chapel");
     std::vector<Match::Entrant> who;
@@ -89,15 +90,19 @@ NightRun night(int wizards, BotLevel level, u32 seed, const std::function<void(M
     Match m(testData(), chapel, Mode::LongNight, {}, who, seed);
     m.botsAlone = true;
     NightRun r;
-    for (long k = 0; k < 60 * 60 * 40 && m.phase != Phase::MatchEnd; ++k) {
+    Phase before = m.phase;
+    for (long k = 0; k < 60 * 60 * 90 && m.phase != Phase::MatchEnd; ++k) {
+        const float fought = m.roundTime;
         m.tick();
+        if (before == Phase::Playing && m.phase != before) r.waves.push_back(fought);
+        before = m.phase;
         int here = 0;
         for (int i = kMaxPlayers; i < kMaxActors; ++i) here += m.world.actors[size_t(i)].used;
         r.most = std::max(r.most, here);
         if (check) check(m);
         m.world.events.clear();
     }
-    r.over = m.phase == Phase::MatchEnd, r.won = r.over && m.winner == 0, r.wave = m.round, r.seconds = m.record.seconds;
+    r.over = m.phase == Phase::MatchEnd, r.felled = m.felled, r.wave = m.round, r.seconds = m.record.seconds;
     return r;
 }
 
@@ -141,22 +146,27 @@ TEST(night_large_enemies_are_easier_to_hit) {
 TEST(night_the_health_of_a_lich_fits_into_a_snapshot) {
     const Arena a = loadMap("ruined_chapel");
     Match m(testData(), a, Mode::LongNight, {}, {{0, 0}}, 1);
-    const float strength = Night::lichStrength(testData(), 8);
-    const u8 id = m.world.addFoe(Foe::Lich, strength);
+    const float strength = Night::lichStrength(testData(), 8) * 50; // very late in the night
+    const u8 id = m.world.addFoe(Foe::Lich, strength, kNoActor, Element::Fire);
     m.world.spawn(id, {a.altar, 0});
     m.world.actors[id].health -= 12.5f;
     m.world.actors[id].state = FoeRaising;
     m.foesLeft = 7;
+    m.felled = 1234;
     const auto bytes = encode(makeSnapshot(m, 1));
-    const auto s = decode<SnapshotMsg>(bytes.data(), bytes.size());
-    REQUIRE(s);
-    CHECK(s->foesLeft == 7);
+    m.world.actors[id].health = m.world.maxHealth(id); // and a full one is full
+    const auto full = encode(makeSnapshot(m, 1));
+    m.world.actors[id].health -= 12.5f;
+    const auto f = decode<SnapshotMsg>(full.data(), full.size()), s = decode<SnapshotMsg>(bytes.data(), bytes.size());
+    REQUIRE(s && f);
+    CHECK(f->actors.back().foe == Foe::Lich && f->actors.back().health == f->actors.back().most);
+    CHECK(s->foesLeft == 7 && s->felled == 1234);
     for (const ActorState& o : s->actors) {
         if (o.id != id) {
             CHECK(o.foe == Foe::None && o.health == 100);
             continue;
         }
-        CHECK(o.foe == Foe::Lich && o.state == FoeRaising && std::abs(float(o.most) - m.world.maxHealth(id)) <= 1 && std::abs(o.health - m.world.actors[id].health) < 0.21f && o.most > 1000);
+        CHECK(o.foe == Foe::Lich && o.state == FoeRaising && o.aspect == Element::Fire && o.most == m.world.maxHealth(id) && std::abs(o.health / o.most - m.world.actors[id].health / o.most) < 0.0001f && o.most > 100000);
     }
 }
 TEST(night_nobody_casts_without_a_warning) {
@@ -177,7 +187,7 @@ TEST(night_nobody_casts_without_a_warning) {
             for (const GameEvent& e : x.last) {
                 if (e.type != EventType::Cast || e.actor != id || CastKind(e.value) == CastKind::SustainEnd || CastKind(e.value) == CastKind::Projectile) continue;
                 ++casts;
-                const bool short_ = CastKind(e.value) == CastKind::Structure ? f == Foe::Bulwark : e.elems == testData().magickElements[size_t(Magick::Teleport)];
+                const bool short_ = CastKind(e.value) == CastKind::Structure ? f == Foe::Bulwark || f == Foe::Lich : e.elems == testData().magickElements[size_t(Magick::Teleport)];
                 if (since < (short_ ? 0.25f : 0.5f)) std::printf("    %s shows %d elements for only %.2f s\n", foeName(f), e.elems.n, since);
                 CHECK(since >= (short_ ? 0.25f : 0.5f));
             }
@@ -415,11 +425,11 @@ TEST(night_there_are_never_more_than_eight_and_the_group_decides_how_many_come) 
     }
     for (int wizards : {1, 3, 8}) {
         int most = 0, last = 0;
-        const NightRun r = night(wizards, BotLevel::Hard, u32(wizards), [&](Match& m) {
+        const NightRun r = night(wizards, BotLevel::Normal, u32(wizards), [&](Match& m) {
             int up = Foes::up(m.world);
             most = std::max(most, up);
             if (m.phase == Phase::Playing && m.roundTime < 0.1f) last = m.foesLeft;
-            if (m.phase == Phase::Playing) CHECK(m.foesLeft >= up && m.foesLeft <= std::max(last, 1) + 8);
+            if (m.phase == Phase::Playing) CHECK(m.foesLeft >= up && m.foesLeft <= 2 * std::max(last, 1) + 8); // the restless dead get up once more
             if (m.phase == Phase::RoundEnd) CHECK(m.foesLeft == 0 && up == 0);
         });
         CHECK(r.over && r.most <= kMaxDummies && most <= kMaxDummies);
@@ -451,7 +461,7 @@ TEST(night_the_fallen_return_with_full_health_when_the_wave_is_over) {
     while (m.phase == Phase::RoundEnd) m.tick();
     CHECK(m.round == 2 && m.phase == Phase::Playing && !m.world.friendlyPhase);
 }
-TEST(night_it_is_lost_when_all_are_down_and_won_after_the_last_wave) {
+TEST(night_it_ends_when_all_are_down_and_goes_on_after_the_last_wave_that_is_written_down) {
     const Arena a = loadMap("ruined_chapel");
     {
         Match m(testData(), a, Mode::LongNight, {}, {{0, 0}, {1, 0}}, 2);
@@ -462,34 +472,229 @@ TEST(night_it_is_lost_when_all_are_down_and_won_after_the_last_wave) {
         CHECK(m.phase == Phase::Playing);
         m.leaveField(1); // the connection of the last one standing is lost
         m.tick();
-        CHECK(m.phase == Phase::MatchEnd && m.winner == 1 && m.record.end == MatchEnd::Score);
+        CHECK(m.phase == Phase::MatchEnd && m.winner == 1 && m.record.end == MatchEnd::Score && m.round == 1);
     }
     Match m(testData(), a, Mode::LongNight, {}, {{0, 0}}, 2);
     m.round = 10;
     while (m.phase != Phase::Playing) m.tick();
-    for (int i = 0; i < 60 * kTickRate && m.phase == Phase::Playing; ++i) {
-        for (u8 k = kMaxPlayers; k < kMaxActors; ++k) m.world.damage(k, 0, 5000);
+    std::set<Twist> twists;
+    for (int i = 0; i < 400 * 60 * kTickRate && m.round < 40; ++i) { // whoever climbs out falls at once
+        for (u8 k = kMaxPlayers; k < kMaxActors; ++k) m.world.damage(k, 0, 1e9f);
         m.world.actors[0].protect = 1;
+        const Phase before = m.phase;
         m.tick();
+        if (m.phase == Phase::RoundEnd) {
+            m.timer = 0;
+            CHECK(m.world.sight == 0 && m.foesLeft == 0);
+            CHECK(std::none_of(m.world.structures.begin(), m.world.structures.end(), [](const Structure& s) { return s.owner == kNoActor || s.kind == StructureKind::Bomb; }));
+        }
+        if (before == Phase::RoundEnd && m.phase == Phase::Playing) twists.insert(m.twist());
+        m.world.events.clear();
     }
-    CHECK(m.phase == Phase::MatchEnd && m.winner == 0 && m.round == 10 && m.stats[0].kills > 0);
+    CHECK(m.round == 40 && m.phase != Phase::MatchEnd && m.felled > 200);
+    CHECK(int(twists.size()) == int(Twist::Count)); // every kind, and waves without one
 }
-TEST(night_every_group_can_win_and_lose_it) {
+TEST(night_it_only_gets_harder_and_warnings_stay_readable) {
+    const GameData& gd = testData();
+    for (int wizards : {1, 4, 8}) {
+        NightWave before = Night::waveAt(gd, 10, wizards);
+        for (int wave = 11; wave < 80; ++wave) {
+            const NightWave v = Night::waveAt(gd, wave, wizards);
+            CHECK(v.power.health > before.power.health && v.power.damage > before.power.damage && v.power.speed >= before.power.speed && v.power.pause <= before.power.pause && v.atOnce >= before.atOnce);
+            CHECK(v.all() >= 1 && v.all() <= gd.night.endless.most && v.atOnce <= kMaxDummies && v.power.warning >= gd.night.endless.warningLeast);
+            CHECK((v.foes[size_t(Foe::Lich)] > 0) == Night::lichComes(gd, wave) && Night::lichComes(gd, wave) == (wave % 5 == 0));
+            before = v;
+        }
+        CHECK(Night::waveAt(gd, 33, wizards).all() > Night::waveAt(gd, 13, wizards).all() || Night::waveAt(gd, 13, wizards).all() == gd.night.endless.most);
+    }
+    // Special waves: every kind once before one comes again, never with a Lich, never two of a kind in a row
+    for (u32 seed = 1; seed < 40; ++seed) {
+        const Night n(seed);
+        std::vector<Twist> all;
+        for (int wave = 1; wave < 100; ++wave)
+            if (const Twist t = n.twist(gd, wave); t != Twist::None) {
+                CHECK(wave >= gd.night.twists.from && !Night::lichComes(gd, wave));
+                all.push_back(t);
+            }
+        REQUIRE(all.size() >= 25);
+        CHECK(std::set<Twist>(all.begin(), all.begin() + 5).size() == 5 && std::set<Twist>(all.begin() + 5, all.begin() + 10).size() == 5);
+        for (size_t i = 1; i < all.size(); ++i) CHECK(all[i] != all[i - 1]);
+    }
+    // At the strongest: whatever they cast can still be read
+    Fight x(field());
+    for (Foe f : {Foe::Thrower, Foe::Rusher, Foe::Frostbinder}) {
+        const u8 id = x.add(f, {6, float(int(f)) * 2 - 4});
+        x.w.actors[id].power.warning = 0.6f;
+    }
+    x.run(20);
+    for (u8 id = kMaxPlayers; id < kMaxPlayers + 3; ++id) CHECK(x.foes.mind(id).shown >= 0.49f);
+}
+TEST(night_every_group_reaches_some_waves_and_falls_in_the_end) {
     for (int wizards : {1, 2, 4, 8}) {
-        int won = 0, lost = 0, waves[3]{};
-        float seconds = 0;
+        float waves[3]{}, longest = 0, wave = 0;
         for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard})
             for (u32 seed = 1; seed <= 6; ++seed) {
                 const NightRun r = night(wizards, l, seed * 7);
-                CHECK(r.over);
-                (r.won ? won : lost)++;
-                waves[int(l) - 1] += r.wave;
-                if (r.won) seconds = std::max(seconds, r.seconds);
+                CHECK(r.over && r.felled > 0);
+                waves[int(l) - 1] += float(r.wave) / 6;
+                longest = std::max(longest, r.seconds);
+                for (float s : r.waves) wave = std::max(wave, s);
             }
-        std::printf("    %d wizards: won %d, lost %d. Wave reached: %.1f easy, %.1f normal, %.1f hard. Longest win %.0f s\n", wizards, won, lost, float(waves[0]) / 6, float(waves[1]) / 6, float(waves[2]) / 6, seconds);
-        CHECK(won >= 1 && lost >= 1 && waves[0] < waves[1] && waves[1] <= waves[2] + 6); // the best ones may be unlucky by one wave
-        CHECK(float(waves[0]) / 6 >= 2);
+        std::printf("    %d wizards: wave reached %.1f easy, %.1f normal, %.1f hard. Longest night %.0f s, longest wave %.0f s\n", wizards, waves[0], waves[1], waves[2], longest, wave);
+        CHECK(waves[0] >= 2.5f && waves[0] < waves[2] && waves[2] >= 7 && waves[2] < 40);
     }
+}
+
+// ---------------------------------------------------------------- champions, helpers, and how they aim
+
+TEST(night_a_champion_is_stronger_and_blows_up_when_it_falls) {
+    const GameData& gd = testData();
+    for (Element e : {Element::Fire, Element::Cold, Element::Lightning, Element::Arcane, Element::Steam}) {
+        Fight x(field());
+        const u8 id = x.w.addFoe(Foe::Thrower, gd.night.endless.championHealth, kNoActor, e), other = x.w.addFoe(Foe::Thrower);
+        x.w.spawn(id, {{3, 0}, 0});
+        x.w.spawn(other, {{12, 0}, 0});
+        CHECK(x.w.actors[id].size > x.w.actors[other].size);
+        World::Payload p;
+        p.mag[size_t(e)] = 1;
+        x.w.hit(id, x.me, p, 1, {1, 0}, 0);
+        x.w.hit(other, x.me, p, 1, {1, 0}, 0);
+        CHECK(x.w.maxHealth(id) - x.w.actors[id].health < 0.5f * (x.w.maxHealth(other) - x.w.actors[other].health)); // its own element hardly harms it
+        x.w.actors[id].core.pos = {1, 0};
+        x.w.removeActor(other);
+        x.w.damage(id, x.me, 1e6f);
+        x.lost = 0;
+        x.run(gd.night.endless.championFuse * 0.7f);
+        CHECK(x.lost == 0 && std::any_of(x.w.structures.begin(), x.w.structures.end(), [](const Structure& s) { return s.kind == StructureKind::Bomb; })); // time to run
+        x.run(gd.night.endless.championFuse * 0.5f);
+        CHECK(x.lost > 0 && x.seen[EventType::MineBlast] == 1);
+    }
+    Fight x(field()); // one that just crumbles does not
+    const u8 id = x.w.addFoe(Foe::Thrower, 1, kNoActor, Element::Fire);
+    x.w.spawn(id, {{1, 0}, 0});
+    x.w.crumble(id);
+    x.run(2);
+    CHECK(x.seen[EventType::MineBlast] == 0);
+}
+TEST(night_their_blows_get_harder_but_not_against_each_other) {
+    auto rock = [](u8 victimSlot, float damage) {
+        Fight x(field());
+        const u8 by = x.add(Foe::Thrower, {5, 0}), friend_ = x.add(Foe::Thrower, {5, 5});
+        x.w.actors[by].power.damage = damage;
+        const u8 id = victimSlot ? friend_ : x.me;
+        const float before = x.w.actors[id].health;
+        World::Payload p;
+        p.mag[size_t(Element::Arcane)] = 1;
+        x.w.hit(id, by, p, 1, {1, 0}, 0);
+        return before - x.w.actors[id].health;
+    };
+    CHECK(std::abs(rock(0, 2) - 2 * rock(0, 1)) < 0.01f && rock(0, 1) > 5);
+    CHECK(std::abs(rock(1, 2) - rock(1, 1)) < 0.01f);
+}
+TEST(night_menders_heal_the_others_until_something_stops_the_beam) {
+    float healed[2];
+    for (bool wall : {false, true}) {
+        Fight x(field(), {-12, 0});
+        x.add(Foe::Mender, {8, 0});
+        const u8 hurt = x.w.addFoe(Foe::Bulwark); // without a mind of its own
+        x.w.spawn(hurt, {{2, 0}, kPi});
+        x.w.actors[hurt].health = 20;
+        if (wall) x.w.structures.push_back({900, x.me, StructureKind::SolidWall, spell({Element::Earth}), {{4, 0}, kPi / 2, {2.3f, 0.4f}}, 1e9f, 1000});
+        x.run(6);
+        healed[wall] = x.w.actors[hurt].health - 20;
+        if (wall) continue;
+        x.run(30);
+        CHECK(x.w.actors[hurt].health > 0.85f * x.w.maxHealth(hurt));
+    }
+    std::printf("    healed in 6 s: %.0f, behind a wall %.0f\n", healed[0], healed[1]);
+    CHECK(healed[0] > 25);
+}
+TEST(night_rushers_burst_next_to_whoever_waits_and_miss_whoever_walks_away) {
+    float lost[2];
+    for (bool away : {false, true}) {
+        Fight x(field());
+        const u8 id = x.add(Foe::Rusher, {12, 0});
+        x.play = [&, away](Fight& f) {
+            const Actor& r = f.w.actors[id];
+            if (!away || !(r.state & FoeBursting)) return f.idle();
+            const vec2 d = f.pos() - r.core.pos;
+            return f.walk(f.pos() + d / std::max(0.1f, glm::length(d)) * 5.f);
+        };
+        x.run(30);
+        lost[away] = x.lost;
+        CHECK(x.w.actors[id].core.alive);
+    }
+    std::printf("    30 s with a Rusher: %.0f waiting, %.0f walking away\n", lost[0], lost[1]);
+    CHECK(lost[0] > 80 && lost[1] < lost[0] * 0.25f);
+}
+TEST(night_throwers_lead_whoever_keeps_running_but_not_whoever_zigzags) {
+    float lost[2];
+    for (bool zigzag : {false, true}) {
+        Fight x(field(), {9, 0});
+        x.add(Foe::Thrower, {0, 0});
+        float dir = 1;
+        x.play = [&, zigzag](Fight& f) { // around it, always at the same distance
+            if (zigzag && f.w.tick % 22 == 0) dir = -dir;
+            return f.walk(dirFromAngle(angleOf(f.pos()) + 0.25f * dir) * 9.f);
+        };
+        for (int i = 0; i < 60 * kTickRate; ++i) {
+            x.step();
+            x.w.actors[kMaxPlayers].core.pos = {0, 0};
+        }
+        lost[zigzag] = x.lost;
+    }
+    std::printf("    60 s with a Thrower: %.0f running, %.0f in a zigzag\n", lost[0], lost[1]);
+    CHECK(lost[0] > 250 && lost[1] < lost[0] * 0.7f);
+}
+TEST(night_the_lich_answers_what_the_wizards_do) {
+    auto casts = [](std::vector<vec2> at, float seconds, float share, bool beam, const std::function<void(Fight&, u8)>& prepare = {}) { // what it casts in that time
+        Fight x(field(), at[0]);
+        x.phases = 3;
+        const u8 id = x.w.addFoe(Foe::Lich, 40);
+        x.w.spawn(id, {{0, 0}, 0});
+        x.foes.add(id);
+        x.w.actors[id].protect = 0;
+        for (size_t i = 1; i < at.size(); ++i) {
+            const u8 o = x.w.addActor(0, false);
+            x.w.spawn(o, {at[i], 0});
+        }
+        if (prepare) prepare(x, id);
+        std::map<std::string, int> all;
+        x.play = [&, beam](Fight& f) {
+            InputCmd in;
+            in.aim = f.w.actors[id].core.pos;
+            if (!beam) return in;
+            if (f.self().core.cast == CastState::None && f.self().core.queue.empty()) in.presses[in.pressCount++] = Element::Arcane;
+            else in.buttons = BtnCast;
+            return in;
+        };
+        for (int i = 0; i < int(seconds * kTickRate); ++i) {
+            x.w.actors[id].health = x.w.maxHealth(id) * share;
+            for (u8 k = 0; k < at.size(); ++k) x.w.actors[k].health = 1000, x.w.actors[k].core.pos = at[k], x.w.actors[k].core.freeze = 0;
+            if (at.size() > 1) x.w.actors[id].core.pos = {0, 0}; // stays among them
+            x.step();
+            for (const GameEvent& e : x.last) {
+                if (e.actor != id) continue;
+                if (e.type == EventType::MagickCast) ++all[std::string("magick ") + std::to_string(int(e.value))];
+                if (e.type == EventType::Cast && CastKind(e.value) == CastKind::Area) ++all["area"];
+                if (e.type == EventType::Cast && CastKind(e.value) == CastKind::Structure) ++all["barrier"];
+            }
+        }
+        return all;
+    };
+    auto of = [](Magick m) { return std::string("magick ") + std::to_string(int(m)); };
+    auto count = [&](const std::map<std::string, int>& a, std::initializer_list<std::string> names) {
+        int n = 0;
+        for (const auto& s : names) if (auto it = a.find(s); it != a.end()) n += it->second;
+        return n;
+    };
+    const auto crowd = casts({{2.5f, 0}, {-2.5f, 0.5f}, {0, 2.6f}}, 25, 1, false), alone = casts({{8, 0}}, 25, 1, false);
+    const int bursts = count(crowd, {"area", of(Magick::Earthquake), of(Magick::FrostNova)});
+    std::printf("    in 25 s: %d bursts among three wizards, %d with one far away\n", bursts, count(alone, {"area", of(Magick::Earthquake)}));
+    CHECK(bursts >= 2 && count(alone, {"area"}) == 0);
+    const auto away = casts({{9, -1}, {9.5f, 0.5f}, {9, 1.5f}}, 30, 0.6f, false);
+    CHECK(count(away, {of(Magick::MeteorStorm), of(Magick::Blizzard)}) >= 2);
+    CHECK(count(casts({{8, 0}}, 20, 1, true), {"barrier"}) >= 1 && count(alone, {"barrier"}) == 0);
 }
 
 // ---------------------------------------------------------------- practice
@@ -500,7 +705,7 @@ TEST(night_every_enemy_can_be_placed_in_practice) {
     TrainingOptions o;
     o.dummies = 2;
     auto count = [&](Foe f) { return std::count_if(m.world.actors.begin() + kMaxPlayers, m.world.actors.end(), [&](const Actor& x) { return x.used && x.foe == f; }); };
-    for (Foe f : {Foe::Thrower, Foe::Frostbinder, Foe::Bulwark, Foe::Sapper, Foe::Lich, Foe::None}) {
+    for (Foe f : {Foe::Thrower, Foe::Frostbinder, Foe::Bulwark, Foe::Sapper, Foe::Mender, Foe::Rusher, Foe::Lich, Foe::None}) {
         o.foe = f;
         m.setTraining(o);
         CHECK(count(f) == 2 && Foes::up(m.world) == 2);

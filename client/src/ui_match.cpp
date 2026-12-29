@@ -126,52 +126,6 @@ void Ui::connectionNews() {
     });
 }
 
-// Every kind of enemy comes for the first time in some wave. Before that, one sentence says what it does and what helps
-std::pair<std::string, std::string> Ui::newInWave(int wave) const {
-    if (!m_session.gd) return {};
-    const auto& waves = m_session.gd->night.waves;
-    if (wave < 1 || wave > int(waves.size())) return {};
-    for (int f = int(Foe::Lich); f > 0; --f) {
-        auto in = [&](int w) { return waves[size_t(w - 1)].foes[size_t(f)].one > 0; };
-        if (!in(wave)) continue;
-        bool before = false;
-        for (int w = 1; w < wave; ++w) before |= in(w);
-        if (before) continue;
-        switch (Foe(f)) {
-        case Foe::Thrower: return {"Throwers", "They throw rocks from afar: step aside when you see the elements above them"};
-        case Foe::Frostbinder: return {"Frostbinders", "First water, then cold, and you are frozen. Fire keeps you dry and warm"};
-        case Foe::Bulwark: return {"Bulwarks", "Their shield throws beams back. Use rocks or lightning, or get behind them"};
-        case Foe::Sapper: return {"Sappers", "They lay mines and run. Walk around them, or set them off with a spell cast around you"};
-        case Foe::Lich: return {"The Lich", "When it calls the dead, it stands still. Hit it then, and the spell breaks"};
-        default: break;
-        }
-    }
-    if (wave == int(waves.size())) return {"The last wave", waves.back().foes[size_t(Foe::Lich)].one > 0 ? "The Lich is back, and stronger. Everybody together" : "Everybody together"};
-    return {};
-}
-
-void Ui::nightNews(const WorldView& v) {
-    const ActorState* lich = nullptr;
-    int alive = 0;
-    for (const ActorState& a : v.actors) {
-        if (a.foe == Foe::Lich && (a.status & StAlive)) lich = &a;
-        alive += a.id < kMaxPlayers && (a.status & StAlive);
-    }
-    if (alive == 1 && m_lastAlive > 1) {
-        const bool me = std::any_of(v.actors.begin(), v.actors.end(), [&](const ActorState& a) { return a.id == m_session.slot && (a.status & StAlive); });
-        m_banner.tell({.text = me ? "You are the last one standing: stay alive!" : "Only one wizard is left", .colour = warn, .stays = 3, .weight = 3});
-    }
-    m_lastAlive = alive;
-    if (v.foesLeft == 1 && m_lastLeft > 1 && !lich) m_banner.tell({.text = "One enemy left", .colour = bright, .stays = 2, .key = "left"});
-    m_lastLeft = v.foesLeft;
-    const int state = lich ? lich->state : 0, fresh = state & ~m_lastState;
-    if (fresh & FoePhase3) m_banner.tell({.text = "The Lich opens a vortex: keep your distance", .colour = strange, .stays = 3, .weight = 4, .key = "lich"});
-    else if (fresh & FoePhase2) m_banner.tell({.text = "The Lich calls a blizzard: leave the circle", .colour = strange, .stays = 3, .weight = 4, .key = "lich"});
-    else if (fresh & FoeRaising) m_banner.tell({.text = "The Lich calls the dead: hit it now!", .colour = good, .stays = 2.5f, .weight = 3, .key = "lich"});
-    else if (fresh & FoeBroken) m_banner.tell({.text = "The spell is broken!", .colour = gold, .stays = 2, .weight = 3, .key = "lich"});
-    m_lastState = state;
-}
-
 // How the match goes, compared with the frame before
 void Ui::matchNews(const WorldView& v) {
     const Mode mode = m_session.matchInfo.mode;
@@ -186,15 +140,15 @@ void Ui::matchNews(const WorldView& v) {
         const int goal = mode == Mode::Capture ? m_session.matchInfo.scoreToWin : m_session.matchInfo.killsToWin;
         const int now = v.teamScore[0] == v.teamScore[1] ? -1 : v.teamScore[1] > v.teamScore[0];
         if (now >= 0 && now != m_leader) { // only when it turns, and not all the time in a close match
-            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = now == mine ? "Your team takes the lead" : std::string(look::team(now).name) + " team takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
+            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = duel() ? std::string(now == mine ? "You take the lead" : "Your rival takes the lead") : now == mine ? "Your team takes the lead" : std::string(look::team(now).name) + " team takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
             m_leader = now;
         }
         for (int t = 0; t < 2 && !m_toldPoint; ++t) {
             const int left = goal - v.teamScore[t];
             if (goal < 3 || left <= 0 || left > (mode == Mode::Capture ? goal / 10 : 1)) continue;
             m_toldPoint = true;
-            const std::string who = t == mine ? "Your team" : std::string(look::team(t).name) + " team";
-            m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + " needs one more kill", .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
+            const std::string who = duel() ? t == mine ? "You" : "Your rival" : t == mine ? "Your team" : std::string(look::team(t).name) + " team";
+            m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + (duel() && t == mine ? " need one more kill" : " needs one more kill"), .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
         }
     } else {
         int alive = 0;
@@ -228,17 +182,21 @@ void Ui::banner(ImDrawList* d, const WorldView& v, float dt) {
     if (v.phase == Phase::Countdown) {
         big = std::to_string(std::max(1, int(std::ceil(v.timer))));
         const int rounds = m_session.matchInfo.roundsToWin, kills = m_session.matchInfo.killsToWin, score = m_session.matchInfo.scoreToWin;
-        small = isNight(mode) ? std::format("Survive {}. Whoever falls returns after the wave. Spells hurt friends too", waveCount(m_session.gd ? int(m_session.gd->night.waves.size()) : 10))
+        small = isNight(mode) ? "How many waves can you survive? Whoever falls returns after the wave. Spells hurt friends too"
               : mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back"
               : mode == Mode::LastWizardStanding ? std::format("Be the last one standing. {} {} to win the match", rounds, rounds == 1 ? "round" : "rounds")
               : mode == Mode::Capture ? std::format("Stand in the circles to hold them. First to {}. Spells hurt friends too", score)
+              : duel() ? std::format("First to {}", kills)
                                       : std::format("First to {} kills. Spells hurt friends too", kills);
     } else if (v.phase == Phase::RoundEnd && isNight(mode)) { // first the good news, then what comes next
-        const float since = (m_session.gd ? m_session.gd->night.pause : 12) - v.timer;
-        const auto [enemy, help] = newInWave(v.round + 1);
-        if (since < 3.5f || enemy.empty()) {
+        const float pause = m_session.gd ? m_session.gd->night.pause : 12, since = pause - v.timer;
+        const auto next = comesNext(v.round + 1, v.twist);
+        if (since < 3.5f || next.empty()) {
             if (since < 4.5f) big = std::format("Wave {} survived!", v.round), small = "Everybody is back, with full health", col = gold;
-        } else big = "Next: " + enemy, small = help, col = bright;
+        } else { // one after the other
+            const auto& [what, help] = next[std::min(size_t((since - 3.5f) / std::max(pause - 3.5f, 0.1f) * float(next.size())), next.size() - 1)];
+            big = "Next: " + what, small = help, col = v.twist != Twist::None && what == twistName(v.twist) ? strange : bright;
+        }
     } else if (v.phase == Phase::RoundEnd) {
         const RosterEntry* p = v.winner == kNoActor ? nullptr : m_session.known(v.winner);
         big = v.winner == kNoActor ? "Nobody survived" : v.winner == m_session.slot ? "You win the round!" : (p ? p->name : std::string("Somebody")) + " wins the round";
@@ -511,9 +469,9 @@ static std::vector<RosterEntry> ranking(const Session& s) {
     return list;
 }
 
-void Ui::playerTable(const WorldView& v, bool details) {
+void Ui::playerTable(const WorldView& v, bool details, bool narrow) {
     const Mode mode = m_session.matchInfo.mode;
-    const bool rounds = mode == Mode::LastWizardStanding, teams = isTeamMode(mode);
+    const bool rounds = mode == Mode::LastWizardStanding, teams = isTeamMode(mode) && !duel();
     details &= !m_session.lines.empty();
     auto lineOf = [&](u8 slot) -> const MatchLine* {
         for (const MatchLine& l : m_session.lines)
@@ -530,7 +488,7 @@ void Ui::playerTable(const WorldView& v, bool details) {
         if (hasFriends(mode)) columns.push_back({"Healed", 100});
         if (mode == Mode::Capture) columns.push_back({"On points", 120});
     }
-    columns.push_back({"Ping", details ? 104.f : 130.f});
+    if (!narrow) columns.push_back({"Ping", details ? 104.f : 130.f});
     auto number = [&](const std::string& t, Colour color) { // in the next column, at its right side
         ImGui::TableNextColumn();
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(t.c_str()).x));
@@ -586,6 +544,7 @@ void Ui::playerTable(const WorldView& v, bool details) {
                 if (hasFriends(mode)) number(l ? std::to_string(l->healed) : "-", bright);
                 if (mode == Mode::Capture) number(l ? std::format("{} s", l->onPoint) : "-", bright);
             }
+            if (narrow) continue;
             if (p.bot != BotLevel::None) number(botLevelName(p.bot), quiet);
             else if (p.lostFor) number(std::format("lost, {} s", p.lostFor), warn);
             else number(std::format("{} ms", p.ping), p.ping < 70 ? good : p.ping < 140 ? warn : bad);
@@ -599,8 +558,8 @@ void Ui::scoreboard(const WorldView& v) {
     if (beginPanel("##score", 800, 0, 0.47f)) {
         title(m_session.roster.mapTitle.c_str(), number);
         const MatchStartMsg& m = m_session.matchInfo;
-        const std::string goal = m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
-                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? std::format("The Long Night: survive {}. Whoever falls returns after the wave", waveCount(m_session.gd ? int(m_session.gd->night.waves.size()) : 10)) : "Practice: nothing counts";
+        const std::string goal = duel() ? std::format("Duel: first to {}", m.killsToWin) : m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
+                               : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? std::format("The Long Night: wave {}, {} enemies defeated", std::max(v.round, 1), v.felled) : "Practice: nothing counts";
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(goal.c_str()).x) / 2);
         note(goal);
         ImGui::Spacing();
@@ -614,6 +573,29 @@ void Ui::summaryButtons() {
     m_menu = true;
     const bool night = isNight(m_session.matchInfo.mode);
     const float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
+    if (duel()) {
+        const float quarter = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4 / m_scale;
+        if (calmButton("Main menu", {quarter, 58})) return leaveMatch();
+        ImGui::SameLine();
+        if (button("Change the duel", {quarter, 58})) paused = m_fromResults = true, trail.open(Screen::Training);
+        ImGui::SameLine();
+        const RosterEntry* rival = nullptr;
+        for (const RosterEntry& p : m_session.roster.players)
+            if (p.bot != BotLevel::None) rival = &p;
+        const BotLevel now = rival ? rival->bot : m_settings.practice.level;
+        const bool harder = now != BotLevel::Hard;
+        if (button(harder ? "Stronger bot" : "Weaker bot", {quarter, 58})) {
+            m_settings.practice.kind = PracticeSetup::Duel;
+            m_settings.practice.level = BotLevel(int(now) + (harder ? 1 : -1));
+            m_settings.practice.map = m_session.matchInfo.mapId;
+            return startPractice();
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_nextStep != 0);
+        if (button("Rematch", {quarter, 58}, true)) m_nextStep = 1, m_session.setReady(true);
+        ImGui::EndDisabled();
+        return;
+    }
     if (m_training.playing()) {
         if (calmButton("Main menu", {third, 58})) return leaveMatch();
         ImGui::SameLine();
@@ -652,7 +634,7 @@ void Ui::summary(const WorldView& v) {
     const Mode mode = m_session.matchInfo.mode;
     const bool teams = isTeamMode(mode);
     const RosterEntry* me = m_session.player(m_session.slot);
-    if (!beginPanel("##summary", 1080, 0, 0.5f)) return endPanel();
+    if (!beginPanel("##summary", isNight(mode) && m_session.records.on ? 1280 : 1080, 0, 0.5f)) return endPanel();
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float middle = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() / 2;
     // Who won, and what that means for us
@@ -660,15 +642,19 @@ void Ui::summary(const WorldView& v) {
     Colour col = bright;
     bool won = false;
     const bool night = isNight(mode);
-    const int waves = m_session.gd ? int(m_session.gd->night.waves.size()) : 10;
     if (night) {
-        won = v.winner == 0;
-        who = won ? "You survived the night!" : v.winner == kNoActor ? "The night is over" : "The dead have won";
+        won = nightRecord(v);
+        who = std::format("You reached wave {}", v.round);
         col = won ? gold : bright;
     } else if (v.winner != kNoActor && teams) {
         who = std::string(look::team(v.winner).name) + " team wins!";
         col = look::team(v.winner).text;
         won = me && me->team == v.winner;
+        if (duel()) {
+            who = "You win the duel!";
+            for (const RosterEntry& p : m_session.roster.players)
+                if (!won && p.slot != m_session.slot) who = p.name + " wins the duel";
+        }
     } else if (v.winner != kNoActor) {
         const RosterEntry* p = m_session.known(v.winner);
         won = v.winner == m_session.slot;
@@ -682,9 +668,15 @@ void Ui::summary(const WorldView& v) {
         for (float side : {-1.f, 1.f}) teamSign(d, v.winner, {middle + side * (wide(m_title, size, who) / 2 + px(38)), o.y + size / 2}, px(20), col);
     ImGui::Dummy({1, px(56)});
     std::string result = teams ? std::format("{}  {} : {}", v.winner == kNoActor ? "Nobody" : won ? "Victory" : "Defeat", v.teamScore[0], v.teamScore[1]) : won ? "Victory" : v.winner == kNoActor ? "Nobody" : "Defeat";
-    if (night) result = won ? std::format("All {} waves in {}", waves, clock(float(m_session.fought))) : std::format("You reached wave {} of {} in {}", v.round, waves, clock(float(m_session.fought)));
+    if (duel()) result = std::format("{} : {}", v.teamScore[me ? me->team & 1 : 0], v.teamScore[me ? 1 - (me->team & 1) : 1]);
+    if (night) {
+        const int before = v.group > 0 && v.group <= kMaxPlayers ? m_bestBefore[size_t(v.group - 1)].wave : 0;
+        result = std::format("{} enemies defeated in {}", v.felled, clock(float(m_session.fought)));
+        if (won) result = (m_session.records.place == 0 ? "The best night on this server!  " : before ? "Your new best!  " : "") + result;
+        else if (before) result += std::format(".  Your best {}: wave {}", wizardCount(v.group), before);
+    }
     o = ImGui::GetCursorScreenPos();
-    text(d, m_title, px(look::heading), {middle, o.y - px(4)}, v.winner == kNoActor ? soft : won ? gold : soft, v.winner == kNoActor && teams ? std::format("{} : {}", v.teamScore[0], v.teamScore[1]) : result, 0.5f, false);
+    text(d, m_title, px(look::heading), {middle, o.y - px(4)}, won ? gold : soft, v.winner == kNoActor && teams ? std::format("{} : {}", v.teamScore[0], v.teamScore[1]) : result, 0.5f, false);
     ImGui::Dummy({1, px(34)});
 
     // Our own numbers
@@ -738,7 +730,26 @@ void Ui::summary(const WorldView& v) {
         ImGui::Dummy({full, h});
         ImGui::Spacing();
     }
-    playerTable(v, true);
+    if (night && m_session.records.on) { // beside each other: who did what, and the best nights here
+        const float full = ImGui::GetContentRegionAvail().x, left = full * 0.63f;
+        ImGui::BeginGroup();
+        ImGui::PushItemWidth(left);
+        if (ImGui::BeginTable("both", 2, ImGuiTableFlags_None, {full, 0})) {
+            ImGui::TableSetupColumn("a", ImGuiTableColumnFlags_WidthFixed, left);
+            ImGui::TableSetupColumn("b", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            playerTable(v, true, true);
+            ImGui::TableNextColumn();
+            ImGui::PushFont(m_body, px(small));
+            note(std::format("The best nights here {}", wizardCount(v.group)));
+            ImGui::PopFont();
+            nightList(v.group, m_session.records.wizards == v.group && m_session.records.place != kNoPlace ? m_session.records.place : -1, kNightsKept);
+            ImGui::EndTable();
+        }
+        ImGui::PopItemWidth();
+        ImGui::EndGroup();
+    } else playerTable(v, true);
     ImGui::Spacing();
     if (m_firstMatch && m_training.playing()) {
         if (!(m_settings.lessons >> kFirstMatch & 1)) m_settings.lessons |= 1 << kFirstMatch, settingsChanged = true;

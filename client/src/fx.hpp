@@ -1,5 +1,5 @@
 // Short-lived visual effects: particles, flying chunks, marks on the ground, flashes, lightning, floating numbers.
-// fx.cpp: events and general parts. fx_spells.cpp: Fire spray, Earth projectile, impacts. fx_elements.cpp: all other elements and forms.
+// fx.cpp: events and general parts. fx_spells.cpp: Fire spray, Earth projectile, impacts. fx_elements.cpp: all other elements and forms. fx_mines.cpp: mines.
 #pragma once
 #include "audio.hpp"
 #include "core.hpp"
@@ -16,6 +16,7 @@ class Ground;
 enum class Weather : u8; // see maplook.hpp
 
 glm::vec3 elementColor(Element e);      // bright, for effects and UI
+glm::vec3 lightColor(Element e);        // of the light it gives off
 Element deathElement(const ElementSet& s);
 inline glm::vec3 at(vec2 p, float y) { return {p.x, y, p.y}; }
 
@@ -68,7 +69,7 @@ public:
     void iceFly(SceneFrame& f, const ProjectileState& p, float dt);
     void structure(SceneFrame& f, const StructureState& s, float dt);
     void selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt); // resistances and the heal shield, one bit per element
-    struct Grave { vec2 pos; float age, life; };
+    struct Grave { vec2 pos; float age, life; glm::vec3 color{0.30f, 1.0f, 0.55f}; };
     std::vector<Grave> graves; // where somebody is about to climb out
     void drawGraves(SceneFrame& f, float dt);
     void drawMeteors(SceneFrame& f, float dt);
@@ -162,7 +163,13 @@ private:
     struct Storm;
     void drawStorm(SceneFrame& f, const Storm& s, int key, float dt);
     void magickHit(Magick m, vec2 pos, float radius);
+    // fx_mines.cpp
+    struct Blast { Element type; bool life; vec2 pos; float radius, share, age; int stage; }; // share: less light and shake for each when several go off together
+    void mine(SceneFrame& f, const StructureState& s, float grow, float dt);
     void mineBlast(vec2 pos, const ElementSet& s, float radius);
+    void blastStage(const Blast& b, int stage);
+    void stepBlasts(float dt);
+    void drawBlasts(SceneFrame& f) const;
     void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s);
     void drawChunk(SceneFrame& f, const Chunk& c, float t) const;
     void updateShapes(float dt);
@@ -206,6 +213,7 @@ private:
     std::vector<Column> m_columns;
     std::vector<Spike> m_spikes;
     std::vector<Storm> m_storms;
+    std::vector<Blast> m_blasts;
     std::map<u32, StructureLook> m_structures;
     std::map<u8, std::vector<glm::vec3>> m_trails; // x, z, age
     vec2 m_lastImpact{0};

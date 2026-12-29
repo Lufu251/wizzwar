@@ -1,11 +1,13 @@
 #pragma once
 #include "matchlog.hpp"
 #include "protocol.hpp"
+#include "records.hpp"
 #include <atomic>
 #include <chrono>
 #include <deque>
 #include <enet/enet.h>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <random>
 
@@ -24,8 +26,10 @@ struct ServerConfig {
     float reconnectSeconds = 60; // how long the place of a player with a lost connection is reserved, 0 = not at all
     float lobbyCountdown = 30;   // seconds, once more than half of the players are ready. 0 = the match waits for everyone
     int botPlaces = 0;           // bots fill up to this many places, 0 = no bots
+    bool voteBots = true;        // the players choose how many bots there are. Only together with "voting"
     BotLevel bots = BotLevel::Normal;
     std::filesystem::path matchLog; // folder for one file per match, empty = none
+    std::filesystem::path nightRecords; // file with the best nights and the names of the players, empty = none
     // Not in the settings file, only for the training that a client starts for its own player:
     bool localOnly = false;                  // cannot be reached from other computers
     std::optional<TrainingOptions> training; // the player may change the sandbox
@@ -78,6 +82,7 @@ private:
         u8 next = 0;            // during the results: 0 = still looks at them, 1 = ready for the next match, kToLobby
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
+        u8 botVote = kNoVote;   // stays for all matches
         bool rematch = false;   // mapVote means the card for the rematch
         bool late = false;      // came while the countdown was running: cannot stop it
         std::deque<InputCmd> inputs;
@@ -119,7 +124,8 @@ private:
     u8 smallerTeam() const;
     void joinMatch(Client& c);
     void takeOver(Client& c); // the wizard of a bot, on the same place
-    bool botsWanted() const { return m_cfg.botPlaces > 0 && !m_cfg.training; }
+    int votedBots() const;    // -1 = nobody has voted
+    int botsWanted() const;   // in the lobby, with the people who are there
     int people() const;       // places that are theirs, connected or not
     int filled() const;       // with bots
     int openBot() const;      // the best one to take over in the running match, -1 = none
@@ -153,6 +159,9 @@ private:
     void startMatch();
     void endMatch();
     void recordMatch(bool shutdown);
+    void recordNight();
+    void countWave();          // who is there in this wave of the night
+    void sendRecords(Client& c);
     void loadData();
     void runInputs(Client& c);
     void sendState();
@@ -177,6 +186,7 @@ private:
     double m_startsAt = 0;                // end of the countdown in the lobby, 0 = none is running
     u8 m_waitFor = kNoTeam;
     double m_shuffledAt = -1000;
+    int m_fill = 0; // the running match: bots go on for those who leave until there are fewer wizards than this, 0 = without bots
     std::vector<Award> m_awards;
     std::vector<MatchLine> m_lines;
     std::unique_ptr<Match> m_match;
@@ -188,6 +198,11 @@ private:
     std::unique_ptr<MatchLog> m_log;
     std::time_t m_matchStarted = 0;
     bool m_recorded = false; // this match is already in the log
+    std::unique_ptr<NightBook> m_nights;
+    std::map<std::string, int> m_nightWaves; // of the running night: by name, in how many waves somebody was there
+    int m_countedWave = 0;
+    bool m_nightRecorded = false;
+    u8 m_nightWizards = 0, m_nightPlace = kNoPlace; // of the last one, see RecordsMsg
     std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
     std::vector<GameEvent> m_events;
     std::string m_notice;

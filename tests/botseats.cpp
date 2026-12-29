@@ -267,3 +267,59 @@ TEST(net_bots_switched_on_while_a_place_is_reserved) {
     REQUIRE(n.until(4, [&] { return late.state == S::Match; }));
     CHECK(n.until(testData().tdm.respawnDelay + 3, [&] { return n.server.match()->world.actors[late.slot].core.alive; }));
 }
+
+// ---------------------------------------------------------------- the players vote on them
+
+TEST(net_bots_the_votes_decide_how_many) {
+    Lobby l(withBots(6), 3);
+    REQUIRE(l.until(2, [&] { return bots(*l.all[0]) == 3; }));
+    CHECK(l.first().voteBots && l.first().votedBots == kNoVote);
+    auto show = [&](int n) { return l.until(2, [&] { return bots(*l.all[0]) == n && l.first().votedBots == n; }); };
+    l.all[0]->voteBots(0);
+    CHECK(show(0)); // one vote is enough against none
+    l.all[1]->voteBots(5);
+    l.until(0.3f, [] { return false; });
+    CHECK(bots(*l.all[0]) == 0); // a tie: fewer
+    l.all[2]->voteBots(5);
+    CHECK(show(5));
+    CHECK(l.first().players.size() == 8);
+    l.all.push_back(&l.add("Late")); // people always get in
+    REQUIRE(l.until(3, [&] { return l.all.back()->state == S::Lobby && bots(*l.all[0]) == 4 && l.first().players.size() == 8; }));
+    for (Session* s : l.all) s->voteBots(kNoVote);
+    CHECK(l.until(2, [&] { return bots(*l.all[0]) == 2 && l.first().votedBots == kNoVote; })); // filled up to six again
+}
+TEST(net_bots_voted_away_stay_away) {
+    Lobby l(withBots(6), 2);
+    l.all[0]->voteBots(0);
+    REQUIRE(l.until(2, [&] { return bots(*l.all[0]) == 0; }));
+    REQUIRE(fights(l));
+    match(l).finish();
+    REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Lobby && l.all[1]->state == S::Lobby; }));
+    l.until(0.3f, [] { return false; });
+    CHECK(bots(*l.all[0]) == 0); // also for the next match
+    REQUIRE(fights(l));
+    l.all[0]->disconnect(); // nobody goes on for them, and the vote has gone with them
+    REQUIRE(l.until(3, [&] { return l.server.playerCount() == 1; }));
+    CHECK(match(l).botLevel(l.all[1]->slot == 0 ? 1 : 0) == BotLevel::None);
+}
+TEST(net_bots_go_on_for_others_after_a_vote_for_them) {
+    Lobby l(withBots(0), 2);
+    l.all[0]->voteBots(2);
+    REQUIRE(l.until(2, [&] { return bots(*l.all[0]) == 2; }));
+    REQUIRE(fights(l));
+    const u8 left = l.all[1]->slot;
+    l.all[1]->disconnect();
+    CHECK(l.until(3, [&] { return match(l).botLevel(left) != BotLevel::None; }));
+}
+TEST(net_bots_no_vote_where_it_is_off) {
+    for (bool voting : {true, false}) {
+        ServerConfig c = withBots(4);
+        c.voting = voting;
+        c.voteBots = !voting;
+        Lobby l(c, 1);
+        REQUIRE(l.until(2, [&] { return bots(*l.all[0]) == 3; }));
+        l.all[0]->voteBots(0);
+        l.until(0.4f, [] { return false; });
+        CHECK(bots(*l.all[0]) == 3 && !l.first().voteBots && l.all[0]->state == S::Lobby);
+    }
+}

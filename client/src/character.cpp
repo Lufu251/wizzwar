@@ -10,8 +10,8 @@ ModelData placeholderModel(glm::vec3 lo, glm::vec3 hi, glm::vec3 color);
 
 const Scene::Character& Scene::body(const ActorState& a) const {
     switch (a.foe) {
-    case Foe::Frostbinder: return m_foes[0];
-    case Foe::Bulwark: return m_foes[1];
+    case Foe::Frostbinder: case Foe::Mender: return m_foes[0];
+    case Foe::Bulwark: case Foe::Rusher: return m_foes[1];
     case Foe::Sapper: return m_foes[2];
     case Foe::Lich: return m_foes[3];
     default: return a.status & StDummy ? m_dummy : m_wizard;
@@ -24,6 +24,8 @@ static glm::vec4 boneTint(Foe f) {
     case Foe::Frostbinder: return {0.42f, 0.78f, 1.25f, 0.85f};
     case Foe::Bulwark: return {0.70f, 0.62f, 0.66f, 0.80f};
     case Foe::Sapper: return {1.15f, 0.50f, 0.42f, 0.80f};
+    case Foe::Mender: return {0.55f, 1.15f, 0.60f, 0.85f};
+    case Foe::Rusher: return {1.45f, 0.62f, 0.22f, 0.88f};
     case Foe::Lich: return {0.80f, 1.05f, 0.88f, 0.70f};
     default: return {0.8f, 0.8f, 0.8f, 0};
     }
@@ -177,11 +179,38 @@ void Scene::startAction(Look& l, const Character& c, const CastView& v, vec2 dir
     }
 }
 
+// Larger, in the colour of its element, which circles around it: everybody sees what will come out of it
+void Scene::champion(const ActorState& a, float size) {
+    const glm::vec3 c = elementColor(a.aspect);
+    const float pulse = 0.8f + 0.2f * std::sin(m_time * 4 + float(a.id));
+    fx.light(frame, at(a.pos, 1.3f * size), c, 5.5f * pulse, 5, 0.7f, false);
+    fxRing(frame, a.pos, 0.98f * size, 1.5f * size, 11, glm::vec4(c * 1.4f * pulse, 0.7f), 0.066f, true);
+    fxDecal(frame, a.pos, 1.45f * size, -m_time * 0.7f, 10, glm::vec4(c * 1.3f, 0.75f), 0.072f);
+    for (int i = 0; i < 5; ++i) {
+        const float t = std::fmod(m_time * 0.6f + float(i) * 0.2f, 1.f), turn = m_time * 1.7f + float(i) * 1.257f;
+        frame.particles.push_back({at(a.pos + dirFromAngle(turn) * (0.95f - 0.35f * t) * size, 0.15f + 2.3f * size * t), 0.36f * (1 - t) + 0.08f, glm::vec4(c * 1.7f, 0.85f * (1 - t))});
+    }
+}
+
+// Somebody is about to burst around itself: how far it will reach, and how much time is left to get out
+void Scene::burstRing(const ActorState& a, float since) {
+    auto whole = [&](Magick m) { return sameElements(a.queue, gd->magickElements[size_t(m)]); };
+    const float r = whole(Magick::FrostNova) ? gd->nova.radius : whole(Magick::Earthquake) ? gd->earthquake.radius : gd->area.radius;
+    const float full = a.foe == Foe::Lich ? gd->night.burstWarning : gd->foe(a.foe).warning, k = glm::clamp(since / full, 0.f, 1.f);
+    glm::vec3 c{0};
+    for (int i = 0; i < a.queue.n; ++i) c += elementColor(a.queue.e[size_t(i)]) / float(a.queue.n);
+    const float in = std::min(1.f, since * 6), blink = k > 0.65f ? 0.75f + 0.25f * std::sin(m_time * 34) : 1.f;
+    fxRing(frame, a.pos, r - 0.12f, r, 4, glm::vec4(glm::mix(c, glm::vec3(1.6f, 0.5f, 0.2f), 0.4f) * 1.6f * blink, 0.95f * in), 0.076f);
+    fxRing(frame, a.pos, 0, r * k, 6, glm::vec4(c * 0.9f, 0.30f * in), 0.068f);
+    fxRing(frame, a.pos, std::max(0.f, r * k - 0.35f), r * k, 11, glm::vec4(c * 1.6f, 0.75f * in), 0.07f);
+    fx.light(frame, at(a.pos, 0.8f), c, 7 * k, r * 1.3f, 0.7f, false);
+}
+
 void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::vec3 color, const WizardLook& look, bool me, bool victory, float dt) {
     const ModelData& d = c.model.data;
     bool alive = a.status & StAlive, frozen = a.status & StFrozen;
     vec2 dir = dirFromAngle(a.facing);
-    const float size = gd->foe(a.foe).size;
+    const float size = gd->foeSize(a.foe, a.aspect);
     const bool foe = a.foe != Foe::None;
     l.body = &c;
     if (!l.seen || alive != l.alive) {
@@ -221,6 +250,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     l.frozen = frozen;
     l.born += dt;
     l.raising = a.state & FoeRaising ? l.raising + dt : 0.f;
+    l.bursting = alive && a.state & FoeBursting ? l.bursting + dt : 0.f;
     l.facing = a.facing;
     float step = glm::length(a.pos - l.last);
     vec2 moved = a.pos - l.last;
@@ -240,8 +270,10 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     }
     if (a.queue.n > l.queued) l.queuePop = 1;
     if (alive && foe && a.queue.n > 0 && l.queued == 0) { // everyone warns in their own voice
-        static constexpr Sound voices[] = {Sound::Count, Sound::FoeThrower, Sound::FoeFrost, Sound::FoeBulwark, Sound::FoeSapper, Sound::LichCast};
-        fx.sound(a.foe == Foe::Lich ? "lichVoice" : "foeVoice", voices[size_t(a.foe)], a.pos);
+        static constexpr Sound voices[] = {Sound::Count, Sound::FoeThrower, Sound::FoeFrost, Sound::FoeBulwark, Sound::FoeSapper, Sound::FoeFrost, Sound::FoeBulwark, Sound::LichCast};
+        static constexpr float pitch[] = {1, 1, 1, 1, 1, 1.35f, 1.4f, 1};
+        static_assert(std::size(voices) == size_t(kFoeCount) && std::size(pitch) == size_t(kFoeCount));
+        fx.sound(a.foe == Foe::Lich ? "lichVoice" : "foeVoice", voices[size_t(a.foe)], a.pos, 1, pitch[size_t(a.foe)] * (a.aspect != Element::None ? 0.75f : 1.f));
     }
     if (alive && l.raising > 0) fx.soundLoop("lichCall", Sound::LichCall, 9100 + a.id, a.pos, std::min(1.f, l.raising * 3));
     l.queued = a.queue.n;
@@ -475,6 +507,8 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         m.param = gone;
         m.tint = glm::vec4(color, 0);
         if (foe) m.tint = boneTint(a.foe);
+        if (a.aspect != Element::None) m.tint = glm::vec4(glm::mix(glm::vec3(m.tint), elementColor(a.aspect) * 1.1f, 0.45f), 0.9f);
+        if (a.foe == Foe::Mender && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.20f, 0.52f, 0.26f, 2}; // green: the one who heals
         if (a.foe == Foe::Frostbinder && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.60f, 0.76f, 0.84f, 2}; // white with frost: no wizard has this colour
         switch (p.part) {
         case Part::Original:
@@ -506,6 +540,10 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     glm::vec3 mark = foe ? kGrave * 0.7f : color * (me ? 1.5f : 1.0f) + 0.04f;
     fxRing(frame, a.pos, 0.80f * size, 0.93f * size, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : foe ? 0.45f : 0.22f), 0.07f, true);
     if (c.wizard) fxRing(frame, a.pos, 0.93f * size, 1.25f * size, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f, true); // soft halo
+    if (a.foe == Foe::Mender) fx.light(frame, at(a.pos, 1.6f * size), elementColor(Element::Life), 2.4f + 0.5f * std::sin(m_time * 2.4f + float(a.id)), 3.4f, 0.6f, false);
+    if (a.foe == Foe::Rusher) fx.light(frame, at(a.pos, 1.0f * size), {1.0f, 0.42f, 0.10f}, 2.6f + 0.8f * std::sin(m_time * 11 + float(a.id)), 3.2f, 0.6f, false);
+    if (a.aspect != Element::None) champion(a, size);
+    if (l.bursting > 0) burstRing(a, l.bursting);
     if (a.foe == Foe::Lich) {
         const float pulse = 0.8f + 0.2f * std::sin(m_time * 3);
         glm::vec3 aura = a.state & FoePhase3 ? glm::vec3(0.75f, 0.25f, 1.0f) : a.state & FoePhase2 ? glm::vec3(0.30f, 0.70f, 1.0f) : kGrave;

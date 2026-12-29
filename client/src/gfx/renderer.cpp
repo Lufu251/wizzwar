@@ -690,10 +690,10 @@ bool Renderer::render(const SceneFrame& s, ImDrawData* ui, VkExtent2D windowSize
     u.camPos = glm::vec4(s.eye, 1);
     u.camRight = {s.view[0][0], s.view[1][0], s.view[2][0], 0};
     u.camUp = {s.view[0][1], s.view[1][1], s.view[2][1], s.fadeFrom};
-    u.sunDir = glm::vec4(sun, 0);
-    u.sunColor = glm::vec4(s.sunColor, 0);
+    u.sunDir = glm::vec4(sun, s.sightFrom.x);
+    u.sunColor = glm::vec4(s.sunColor, s.sightFrom.y);
     u.ambient = glm::vec4(s.ambient, 0);
-    u.skyTop = glm::vec4(s.skyTop, 0);
+    u.skyTop = glm::vec4(s.skyTop, s.sight);
     u.skyBottom = glm::vec4(s.skyBottom, 0);
     u.params = {s.time, s.nearZ, s.farZ, m_opt.outlines ? 0.85f : 0.f};
     u.viewport = {float(m_size.width), float(m_size.height), 1.f / float(m_size.width), 1.f / float(m_size.height)};

@@ -39,7 +39,7 @@ constexpr MagickSet kDefaultMagicks = magickBit(Magick::Teleport) | magickBit(Ma
 
 enum class Form : u8 { Barrier, Projectile, Beam, Lightning, Spray, None };
 enum class ProjectileKind : u8 { Rock, Shard };
-enum class StructureKind : u8 { Barrier, SolidWall, StormWall, Mine, Field, Count }; // Field: what a mine leaves on the ground
+enum class StructureKind : u8 { Barrier, SolidWall, StormWall, Mine, Field, Bomb, Count }; // Field: what a mine leaves on the ground. Bomb: goes off by itself, like a mine: what is left of a champion
 constexpr bool isShield(StructureKind k) { return k <= StructureKind::StormWall; } // a wizard has only one of these on the ground
 
 enum class Mode : u8 { Sandbox, TeamDeathmatch, LastWizardStanding, Capture, LongNight };
@@ -50,10 +50,16 @@ constexpr bool hasFriends(Mode m) { return isTeamMode(m) || isNight(m); }
 constexpr const char* modeTitle(Mode m) {
     return m == Mode::TeamDeathmatch ? "Team Deathmatch" : m == Mode::LastWizardStanding ? "Last Wizard Standing" : m == Mode::Capture ? "Capture" : m == Mode::LongNight ? "The Long Night" : "Sandbox";
 }
-enum class Foe : u8 { None, Thrower, Frostbinder, Bulwark, Sapper, Lich, Count }; // what a dummy really is. None: a plain one
+enum class Foe : u8 { None, Thrower, Frostbinder, Bulwark, Sapper, Mender, Rusher, Lich, Count }; // what a dummy really is. None: a plain one
 constexpr int kFoeCount = int(Foe::Count);
 constexpr const char* foeName(Foe f) {
-    return f == Foe::Thrower ? "Thrower" : f == Foe::Frostbinder ? "Frostbinder" : f == Foe::Bulwark ? "Bulwark" : f == Foe::Sapper ? "Sapper" : f == Foe::Lich ? "Lich" : "Dummy";
+    return f == Foe::Thrower ? "Thrower" : f == Foe::Frostbinder ? "Frostbinder" : f == Foe::Bulwark ? "Bulwark" : f == Foe::Sapper ? "Sapper" : f == Foe::Mender ? "Mender" : f == Foe::Rusher ? "Rusher" : f == Foe::Lich ? "Lich" : "Dummy";
+}
+// What makes some waves of The Long Night different. Horde: many weak and fast ones. Minefield: Sappers, and mines from the start.
+// Stars: meteors fall on everyone. Mist: nobody sees far. Restless: whoever falls gets up once more
+enum class Twist : u8 { None, Horde, Minefield, Stars, Mist, Restless, Count };
+constexpr const char* twistName(Twist t) {
+    return t == Twist::Horde ? "The horde" : t == Twist::Minefield ? "Minefield" : t == Twist::Stars ? "Falling stars" : t == Twist::Mist ? "Mist" : t == Twist::Restless ? "Restless dead" : "";
 }
 enum class DummyMode : u8 { Stand, Walk, Barrier, Cast, Fight, Count }; // what training dummies do. Fight: only in the tutorial
 enum class DummySpell : u8 { Beam, Rock, Spray, Lightning, Mixed, Count }; // what they cast

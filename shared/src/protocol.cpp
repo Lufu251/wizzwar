@@ -30,6 +30,9 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
     s.round = u8(std::min(m.round, 255));
     s.winner = m.winner;
     s.foesLeft = u8(std::min(m.foesLeft, 255));
+    s.twist = m.twist();
+    s.group = u8(m.group);
+    s.felled = u16(std::min(m.felled, 65535));
     for (int i = 0; i < 2; ++i) s.teamScore[i] = i16(m.teamScore[i]);
     s.points = m.points;
     for (u8 i = 0; i < kMaxActors; ++i) {
@@ -49,7 +52,7 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
         o.castTime = a.core.castTime;
         o.resistMask = u16(a.resistMask | (a.regenTime > 0 ? 1u << int(Element::Life) : 0u));
         o.foe = a.foe;
-        if (a.foe != Foe::None) o.most = u16(std::min(m.world.maxHealth(i), 6500.f)), o.state = a.state;
+        if (a.foe != Foe::None) o.most = m.world.maxHealth(i), o.state = a.state, o.aspect = a.aspect;
         s.actors.push_back(o);
     }
     for (const Projectile& p : m.world.projectiles) s.projectiles.push_back({p.id, p.owner, p.kind, p.spell, p.pos, p.vel, p.castSeq, p.index});

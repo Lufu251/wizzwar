@@ -39,7 +39,19 @@ static ServerConfig playConfig(const std::filesystem::path& dataDir, const PlayS
     c.patient = true;
     c.mode = modeKey(s.mode);
     c.map = s.map;
-    if (!s.map.empty()) c.rotation = {s.map};
+    if (s.duel) {
+        c.name = "Duel";
+        c.maxPlayers = c.botPlaces = 2;
+        c.limits = {.killsToWin = kDuelKills, .timeLimit = kDuelTime, .respawnDelay = kDuelPause};
+        if (c.map.empty()) { // any that is small enough, and the same one for a rematch
+            std::vector<std::string> small;
+            for (const std::string& id : mapFiles(dataDir)) try {
+                if (const Arena a = parseArena(id, readTextFile(dataDir / "maps" / (id + ".json"))); a.minPlayers <= 2 && !isNight(a.defaultMode)) small.push_back(id);
+            } catch (const std::exception&) {} // damaged: another one
+            if (!small.empty()) c.map = small[std::random_device{}() % small.size()];
+        }
+    }
+    if (!c.map.empty()) c.rotation = {c.map};
     else {
         c.rotation = mapFiles(dataDir); // another one every time, as far as they fit the number of wizards
         std::shuffle(c.rotation.begin(), c.rotation.end(), std::mt19937(std::random_device{}()));
@@ -47,8 +59,10 @@ static ServerConfig playConfig(const std::filesystem::path& dataDir, const PlayS
     return c;
 }
 
-static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostSetup& s) {
+static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostSetup& s, const std::filesystem::path& records) {
     ServerConfig c;
+    if (s.records) c.nightRecords = records;
+    c.voteBots = s.play.voteBots;
     c.hostKey = privateConfig("").hostKey;
     c.name = s.name.empty() ? "Wizzwar" : s.name;
     c.password = s.password.substr(0, kMaxPassword);
@@ -62,7 +76,7 @@ static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostS
     return c;
 }
 
-LocalServer::LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup) : LocalServer(dataDir, hostConfig(dataDir, setup)) {}
+LocalServer::LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup, const std::filesystem::path& records) : LocalServer(dataDir, hostConfig(dataDir, setup, records)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, const std::string& map, const TrainingOptions& options) : LocalServer(dataDir, trainingConfig(map, options)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, const PlaySetup& setup) : LocalServer(dataDir, playConfig(dataDir, setup)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, ServerConfig config)

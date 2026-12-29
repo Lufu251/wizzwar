@@ -114,7 +114,7 @@ Everyone votes in the lobby for the next map and mode.
 | ⚔️ **Team Deathmatch** | The team with the most kills wins. Killing a teammate costs a point. |
 | 👑 **Last Wizard Standing** | Everyone for themselves, one life per round, and the circle closes. |
 | 🚩 **Capture** | Hold the marked places, each gives your team 1 score per second. Kills only buy time. |
-| 🌙 **The Long Night** | All wizards together against ten waves of skeletons. Whoever falls returns after the wave. |
+| 🌙 **The Long Night** | All wizards together against the dead, wave after wave without an end. How far do you get? Whoever falls returns after the wave. |
 
 In **Capture** you take a place by standing in its circle, faster with a teammate. While both teams are in it, nothing moves, and a place of the enemy first has to become neutral. Mines cannot be laid inside.
 
@@ -122,7 +122,7 @@ In **Capture** you take a place by standing in its circle, faster with a teammat
 
 <p align="center"><img src="assets/maps/ruined_chapel.jpg" alt="The Ruined Chapel from above, at night" width="100%"></p>
 
-A ruined chapel, sixteen graves, and one to eight wizards who have to last until dawn. The more you are, the more enemies come. They use the same spells as you, show them before they cast, and hit each other too.
+A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the waves go on and get harder until nobody stands, and what counts is **how far you got**. The more you are, the more enemies come. They use the same spells as you, show them before they cast, and hit each other too. There is little to hide behind, so raise your own walls.
 
 | Enemy | What it does | What helps |
 | --- | --- | --- |
@@ -130,16 +130,22 @@ A ruined chapel, sixteen graves, and one to eight wizards who have to last until
 | **Frostbinder** | first water, then cold: you are frozen | Fire keeps you dry |
 | **Bulwark** | walks behind a shield that throws beams back | rocks, lightning, or get behind it |
 | **Sapper** | lays mines and runs | walk around them, or set them off with a spell cast around you |
-| **The Lich**, waves 5 and 10 | teleports, lightning, calls the dead, and worse | hit it while it calls: the spell breaks |
+| **Mender** | stays behind and heals the others | defeat it first, or put a wall into its beam |
+| **Rusher** | runs at you and bursts | a stone wall, ice, or a few steps back when it stops |
+| **The Lich**, every fifth wave | teleports, lightning, calls the dead, and worse. It watches you: stand around it and it bursts, stand together and rocks fall | spread out, and hit it while it calls: the spell breaks |
+
+- **Special waves:** the horde, a minefield, falling stars, mist, or dead who get up twice. The break before the wave tells you.
+- **Champions** come from wave 11 on: larger, with an element that does not hurt them. Run when one falls, it blows up.
+- **Best nights:** the game remembers your furthest wave for every size of group, and a server keeps a list of its best nights.
 
 ### Alone
 
 - **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
-- **Practice** gives you any map and up to 8 dummies that stand, walk, raise barriers or cast a spell of your choice at you. Or fight up to 8 bots, *Easy*, *Normal* or *Hard*, or the enemies of The Long Night.
+- **Practice** has a **duel** against one bot, as in a real match: first to five, then a rematch or a stronger bot. Or try things out where nothing counts: against up to 8 bots, the enemies of The Long Night, or dummies that stand, walk, raise barriers or cast a spell of your choice at you.
 
 ## Made for game nights
 
-- **Too few friends tonight?** Bots fill the empty places. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
+- **Too few friends tonight?** Bots fill the empty places, and you all vote on how many, or none. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
 - **Fallen?** Watch the others until you are back.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.

@@ -96,7 +96,7 @@ private:
         float covered = 0; // 0..1, something stands between this wizard and the camera
         std::vector<DangleState> cloth;
         const Character* body = nullptr;
-        float born = 10, raising = 0; // enemies: since they came out of the ground, and since they began to call others
+        float born = 10, raising = 0, bursting = 0; // enemies: since they came out of the ground, since they began to call others, and since they show a burst
     };
     struct Character {
         GpuModel model;
@@ -109,6 +109,9 @@ private:
     const Character& body(const ActorState& a) const;
     // d: empty if the file could not be read. clips: whose animations it uses, if it has none of its own
     Character loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard, const Character* clips = nullptr);
+    float m_mist = 0; // 0..1, a wave in which nobody sees far
+    void champion(const ActorState& a, float size);
+    void burstRing(const ActorState& a, float since);
     void applyHits();
     void applyCasts(u8 me);
     void startAction(Look& l, const Character& c, const CastView& v, vec2 dir);
@@ -130,7 +133,7 @@ private:
     std::filesystem::path m_assets;
     std::map<std::string, GpuModel> m_props;
     Character m_wizard, m_dummy;
-    std::array<Character, 4> m_foes; // Frostbinder, Bulwark, Sapper, Lich. A Thrower is the skeleton that stands around in practice
+    std::array<Character, 4> m_foes; // Frostbinder, Bulwark, Sapper, Lich. Others share these bodies. A Thrower is the skeleton that stands around in practice
     uint32_t m_rock = 0, m_crystal = 0, m_ground = 0, m_farGround = 0, m_box = 0;
     std::array<uint32_t, size_t(Shape::Count)> m_shapes{};
     uint32_t m_abyss = 0;

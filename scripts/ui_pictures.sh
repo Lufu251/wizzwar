@@ -26,7 +26,7 @@ export hosts=; grep -q 'Friends over the internet' "$bin/wizzwar" && hosts=1
 shot() { echo "shot $dir/$1.png"; }
 play() { # NAME, the script comes from the standard input
     { echo "preset high"; cat; echo quit; } >"$tmp/$1.txt"
-    timeout 100 "$bin/wizzwar" --headless --size "${SIZE:-1920x1080}" --script "$tmp/$1.txt" >"$tmp/$1.log" 2>&1 || { echo "$1 failed:"; tail -3 "$tmp/$1.log"; }
+    timeout "${LIMIT:-100}" "$bin/wizzwar" --headless --size "${SIZE:-1920x1080}" --script "$tmp/$1.txt" >"$tmp/$1.log" 2>&1 || { echo "$1 failed:"; tail -3 "$tmp/$1.log"; }
 }
 menus() { # NAME SIZE
     { echo "ui $2"; echo "wait 0.8"; shot "$1_main"
@@ -99,14 +99,16 @@ night() { # NAME WIZARDS SIZE: a night with little in it, through a wave, the pa
 import re, sys
 s = open(sys.argv[1]).read()
 s = re.sub(r'"waves": \[.*\n  \]', '"waves": [ { "thrower": [1, 0.3], "bulwark": [1, 0.3], "frostbinder": [1, 0.3] }, { "lich": [1, 0], "sapper": [1, 0.5], "phases": 3 } ]', s, flags=re.S)
+s = re.sub(r'"health": [\d.]+, "damage": [\d.]+,', '"health": 1, "damage": 1,', s) # per wave: so that it is over soon
+s = s.replace('"pause": 12,', '"pause": 6,')
 open(sys.argv[1], 'w').write(re.sub(r'"health": 720', '"health": 250', s))
 X
-    { echo "ui $3"; echo "play $2 hard night"; echo "ready"; for i in 01 02 03 04 05 06 07 08 09 10 11 12; do echo "wait 3.3"; shot "$1_$i"; done
-      echo "hold scoreboard"; echo "wait 0.2"; shot "$1_board"; echo "release scoreboard"; echo pause; echo "wait 0.3"; shot "$1_pause"; echo pause; echo results; echo "wait 3.5"; shot "$1_results"; } | bin=$b play "$1"
+    { echo "ui $3"; echo "best $2 1"; echo "play $2 normal night"; echo "ready"; for i in 01 02 03 04 05 06 07 08 09 10 11 12; do echo "wait 3.3"; shot "$1_$i"; done
+      echo "hold scoreboard"; echo "wait 0.2"; shot "$1_board"; echo "release scoreboard"; echo pause; echo "wait 0.3"; shot "$1_pause"; echo pause; echo results; echo "wait 3.5"; shot "$1_results"; } | LIMIT=200 bin=$b play "$1" # the only one that takes so long
 }
 foes() { # every enemy in practice
     [ -n "$nights" ] || return 0
-    { echo "training ruined_chapel"; echo "wait 2"; for f in thrower frostbinder bulwark sapper lich; do n=3; [ $f = lich ] && n=1; echo "dummies $n $f 0 reset"; echo "wait 1.9"; shot "foe_$f"; done; echo pause; echo "wait 0.3"; shot foe_pause; } | play foes
+    { echo "training ruined_chapel"; echo "wait 2"; for f in thrower frostbinder bulwark sapper mender rusher lich; do n=3; [ $f = lich ] && n=1; echo "dummies $n $f 0 reset"; echo "wait 1.9"; shot "foe_$f"; done; echo pause; echo "wait 0.3"; shot foe_pause; } | play foes
 }
 part() {
     case $1 in

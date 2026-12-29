@@ -17,8 +17,9 @@ COPY --from=build /src/build/server/bin/wizzwar_server /src/build/server/bin/wiz
 COPY --from=build /src/build/server/bin/data /app/data
 WORKDIR /app
 # One small file per match, see "matchLog" in data/server.json
-RUN mkdir matches && chown wizzwar matches
-VOLUME /app/matches
+# and the best nights, see "nightRecords"
+RUN mkdir matches records && chown wizzwar matches records
+VOLUME ["/app/matches", "/app/records"]
 USER wizzwar
 EXPOSE 27500/udp
 ENTRYPOINT ["/app/wizzwar_server"]

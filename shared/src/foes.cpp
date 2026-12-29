@@ -36,12 +36,37 @@ vec2 FoeMind::seen(const Scene& c, int ticks) const {
 
 bool FoeMind::clear(const Scene& c, vec2 from, vec2 to) const { return pathClear(from, to, c.w.arena, m_walls); }
 
+// The average of the last third of a second: whoever runs straight on is led by a full rock, whoever zigzags hardly at all
+vec2 FoeMind::moving(const Scene& c) const {
+    static constexpr int kPart = 3, kParts = 6;
+    if (c.w.actors[m_target].core.freeze > 0 || c.w.tick <= u32(kLate + kPart * kParts)) return vec2(0);
+    const vec2 now = seen(c, kLate);
+    vec2 last = now;
+    int n = 0;
+    for (; n < kParts; ++n) {
+        const vec2 p = seen(c, kLate + kPart * (n + 1));
+        if (glm::length(last - p) > 0.75f) break; // a teleport is no walking
+        last = p;
+    }
+    return n < 3 ? vec2(0) : (now - last) / (float(n * kPart) * kDt);
+}
+
 vec2 FoeMind::aimAt(const Scene& c) const {
+    if (m_act.mate != kNoActor) return c.w.actors[m_act.mate].core.pos;
     if (m_act.place) return *m_act.place;
-    const vec2 now = seen(c, kLate), before = seen(c, kLate + 9);
-    const vec2 vel = glm::length(now - before) < 2.5f ? (now - before) / (9 * kDt) : vec2(0); // not after a teleport
-    const float ahead = m_act.flight > 0 ? glm::length(now - c.pos) / m_act.flight + kLock : m_act.button == BtnMagick ? 0.5f : 0.f;
-    vec2 at = now + vel * (ahead + float(kLate) * kDt) * c.kind.lead;
+    const vec2 now = seen(c, kLate), vel = moving(c) * std::min(0.97f, c.kind.lead + c.me.power.lead);
+    const float late = float(kLate) * kDt;
+    float ahead = m_act.button == BtnMagick ? 0.5f : c.me.foe == Foe::Sapper ? 0.8f : c.me.foe == Foe::Frostbinder ? 0.15f : 0.f; // mines: where they are about to walk
+    if (m_act.flight > 0)
+        for (int i = 0; i < 2; ++i) ahead = glm::length(now + vel * (ahead + late) - c.pos) / m_act.flight + kLock;
+    const vec2 way = vel * (ahead + late);
+    const int steps = int(std::ceil(glm::length(way) / 0.4f));
+    vec2 at = now;
+    for (int i = 1; i <= steps; ++i) { // nobody walks through a wall or over an edge
+        const vec2 next = now + way * (float(i) / float(steps));
+        if (c.w.arena.blocked(next, 0.35f) || !clear(c, at, next)) break;
+        at = next;
+    }
     c.w.arena.clampInside(at, 0.5f);
     return glm::length(at - c.pos) < 0.3f ? now : at;
 }
@@ -53,6 +78,14 @@ void FoeMind::begin(std::initializer_list<Element> keys, u8 button, float hold, 
     m_stage = Stage::Show;
     m_pressed = 0;
     m_time = 0;
+}
+
+void FoeMind::beginMagick(const Scene& c, Magick m, float warning) {
+    const ElementSet& s = c.w.gd.magickElements[size_t(m)];
+    begin({}, BtnMagick, 0, warning);
+    for (int i = 0; i < s.n; ++i) m_act.keys[size_t(m_act.n++)] = s.e[size_t(i)];
+    m_act.spell = s;
+    m_act.free = true;
 }
 
 void FoeMind::drop(InputCmd& in, float pause) {
@@ -77,9 +110,11 @@ void FoeMind::decide(const Scene& c) {
     const bool open = clear(c, c.pos, t.core.pos);
     switch (c.me.foe) {
     case Foe::Thrower: // far away, with full weight. Somebody close only gets a weak one
-        if (!open || far > 16) break;
+        if (far > (c.w.sight > 0 ? c.w.sight + 1 : 16.f)) break; // in the mist nobody is hit by somebody they cannot see
+        if (!open && (m_blind < 1.5f || !c.w.arena.lineOfSight(c.pos, t.core.pos))) break; // a wall of stone is in the way? It will not stand for ever
         begin({Earth}, BtnCast, far > 5 ? gd.rock.chargeTime : 0.25f, warning);
         m_act.flight = glm::mix(gd.rock.speedMin, gd.rock.speedMax, std::min(1.f, m_act.hold / gd.rock.chargeTime));
+        m_act.free = !open;
         return;
     case Foe::Frostbinder: { // one makes wet, the next one freezes. Alone it takes twice as long
         bool wet = t.wet > 1;
@@ -101,11 +136,40 @@ void FoeMind::decide(const Scene& c) {
         }
         if (far > gd.area.radius - 0.4f || !open) break;
         begin({Earth}, BtnArea, 0, warning);
+        m_act.burst = true;
         return;
     case Foe::Sapper:
         if (m_flee > 0 || far > 8.5f || far < 2 || !open) break;
         if (random(0, 1) < 0.6f) begin({Shield, Arcane}, BtnCast, 0.04f, warning);
         else begin({Shield, Arcane, random(0, 1) < 0.5f ? Fire : Cold}, BtnCast, 0.04f, warning);
+        return;
+    case Foe::Mender: { // the one who has lost most. Whoever steps into the beam is healed instead
+        u8 worst = kNoActor;
+        float least = 0.92f;
+        for (u8 i = kMaxPlayers; i < kMaxActors; ++i) {
+            const Actor& o = c.w.actors[i];
+            if (i == c.self || !o.used || !o.core.alive || glm::length(o.core.pos - c.pos) > gd.beam.range - 2 || !clear(c, c.pos, o.core.pos)) continue;
+            if (const float share = o.health / c.w.maxHealth(i); share < least) least = share, worst = i;
+        }
+        if (worst != kNoActor) {
+            begin({Life, Life}, BtnCast, 1.6f, warning);
+            m_act.mate = worst;
+            m_act.free = true;
+            return;
+        }
+        const bool help = std::any_of(c.w.actors.begin() + kMaxPlayers, c.w.actors.end(), [](const Actor& o) { return o.used && o.core.alive && o.foe != Foe::Mender; });
+        if (!open || far > 13 || (help && far > 6)) break; // without anybody to heal they have to fight
+        begin({Arcane}, BtnCast, 0.8f, warning + 0.3f);
+        return;
+    }
+    case Foe::Rusher: // runs at somebody and bursts. Far away it hurries first
+        if (far < gd.area.radius * 0.62f && open) {
+            begin({Fire, Earth}, BtnArea, 0, warning);
+            m_act.burst = true;
+            return;
+        }
+        if (far < 4.5f || far > 18 || c.me.core.haste > 0 || c.me.core.magickCd[size_t(Magick::Haste)] > 0) break;
+        beginMagick(c, Magick::Haste, 0.85f);
         return;
     case Foe::Lich: return decideLich(c);
     default: break;
@@ -113,42 +177,149 @@ void FoeMind::decide(const Scene& c) {
     m_pause = 0.2f; // looks again in a moment
 }
 
+// It looks at what the wizards are doing, weighs its answers and takes the best one, with some luck. Never the same one three times in a row
 void FoeMind::decideLich(const Scene& c) {
     const GameData& gd = c.w.gd;
-    const Actor& t = c.w.actors[m_target];
-    const float far = glm::length(t.core.pos - c.pos), warning = c.kind.warning;
-    float nearest = 1e9f;
-    for (u8 i = 0; i < kMaxPlayers; ++i)
-        if (const Actor& a = c.w.actors[i]; a.used && a.core.alive && !a.left) nearest = std::min(nearest, glm::length(a.core.pos - c.pos));
+    const float warning = c.kind.warning, most = c.w.maxHealth(c.self), hurt = (m_worst - c.me.health) / most;
     auto ready = [&](Magick m) { return c.me.core.magickCd[size_t(m)] <= 0; };
-    auto magick = [&](Magick m, float w) {
-        const ElementSet& s = gd.magickElements[size_t(m)];
-        m_act = {};
-        begin({}, BtnMagick, 0, w);
-        for (int i = 0; i < s.n; ++i) m_act.keys[size_t(m_act.n++)] = s.e[size_t(i)];
-        m_act.spell = s;
-        m_act.free = true;
+    auto at = [&](u8 id) { const Actor& a = c.w.actors[id]; return c.w.tick > u32(kLate) ? a.history[(c.w.tick - u32(kLate)) % a.history.size()] : a.core.pos; };
+
+    int close = 0, together = 1; // wizards next to it, and the largest group further off
+    float nearest = 1e9f;
+    vec2 group{0};
+    u8 beamed = kNoActor, frozen = kNoActor, wet = kNoActor, weak = kNoActor;
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        if (!wizard(c, i)) continue;
+        const Actor& a = c.w.actors[i];
+        const vec2 p = at(i);
+        const float d = glm::length(p - c.pos);
+        const bool open = clear(c, c.pos, p);
+        nearest = std::min(nearest, d);
+        close += d < gd.area.radius + 0.4f;
+        if (a.core.cast == CastState::Beam && open && d < gd.beam.range && std::abs(wrapAngle(angleOf(c.pos - p) - a.core.facing)) < 0.2f) beamed = i;
+        if (open && a.core.freeze > 0.5f) frozen = i;
+        if (open && d < gd.lightning.range && a.wet > 1) wet = i;
+        if (open && d < gd.lightning.range && a.health < 0.3f * gd.wizard.health) weak = i;
+        int n = 0;
+        vec2 sum{0};
+        for (u8 k = 0; k < kMaxPlayers; ++k)
+            if (wizard(c, k) && glm::length(at(k) - p) < 3.6f) ++n, sum += at(k);
+        if (n > together && d > 4) together = n, group = sum / float(n);
+    }
+    const vec2 them = at(m_target);
+    const float far = glm::length(them - c.pos);
+    const bool open = clear(c, c.pos, them), behindStone = !open && c.w.arena.lineOfSight(c.pos, them);
+    const bool stoneNear = std::any_of(m_walls.begin(), m_walls.end(), [&](const Obb& w) { return distanceTo(w, c.pos) < gd.earthquake.radius - 1; });
+    const bool grouped = together > 1;
+
+    if (close == 0 && m_raisePause <= 0 && c.news.room > 0 && c.news.others <= 1 + c.news.wizards) return raise(c);
+
+    Answer best = Answer::None;
+    float top = 0;
+    auto weigh = [&](Answer a, float value) {
+        if (value <= 0 || (a == m_last1 && a == m_last2)) return;
+        if (value *= random(0.7f, 1); value > top) top = value, best = a;
     };
-    const float hurt = m_worst - c.me.health;
-    if ((nearest < 4 || hurt > 0.10f * c.w.maxHealth(c.self)) && ready(Magick::Teleport)) {
-        m_worst = c.me.health;
-        magick(Magick::Teleport, 0.55f);
-        m_act.place = away(c, gd.teleportRange);
+    const float more = 0.4f * float(together - 1);
+    if (m_burstPause <= 0 && close > 0) weigh(Answer::Burst, close > 1 ? 3.2f + 0.4f * float(close) : hurt > 0.05f ? 2.4f : 1.7f);
+    if (ready(Magick::Teleport)) {
+        if (close > 0) weigh(Answer::Leave, m_last1 == Answer::Burst ? 3.f : hurt > 0.10f ? 2.6f : 1.6f);
+        else if (hurt > 0.10f) weigh(Answer::Leave, 1.8f);
+        if (far > 11 || !open) weigh(Answer::Close, far > 11 ? 2.f : 1.6f); // nobody shoots at it from a safe distance, or hides for long
+    }
+    if (beamed != kNoActor && m_barrierPause <= 0) weigh(Answer::Barrier, 3.6f);
+    if (behindStone && stoneNear && ready(Magick::Earthquake)) weigh(Answer::Quake, 2.2f);
+    if (m_phase >= 2) {
+        if (ready(Magick::MeteorStorm) && far < gd.meteor.range) weigh(Answer::Meteors, (grouped ? 2.f + more : 1.2f) + (behindStone ? 1.f : 0.f));
+        if (ready(Magick::Blizzard) && far < gd.blizzard.range) weigh(Answer::Blizzard, (grouped ? 2.f + more : 1.6f) + (behindStone ? 0.6f : 0.f));
+    }
+    if (m_phase >= 3 && ready(Magick::Vortex) && far < gd.vortex.range && far > 4) weigh(Answer::Vortex, 1.9f + more);
+    if (frozen != kNoActor) weigh(Answer::Rock, 2.6f); // rocks crack the ice
+    else if (open && far < 15) weigh(Answer::Rock, 0.8f);
+    if (wet != kNoActor || weak != kNoActor || (open && far < gd.lightning.range)) weigh(Answer::Bolt, wet != kNoActor ? 2.5f : weak != kNoActor ? 1.9f : 1.3f);
+    if (best == Answer::None) {
+        m_pause = 0.2f;
         return;
     }
-    if (m_raisePause <= 0 && c.news.room > 0 && c.news.others <= 1 + c.news.wizards) return raise(c);
-    if (m_phase >= 3 && ready(Magick::Vortex) && far < gd.vortex.range && far > 4) return magick(Magick::Vortex, warning);
-    if (m_phase >= 2 && ready(Magick::Blizzard) && far < gd.blizzard.range) return magick(Magick::Blizzard, warning);
-    if (far < gd.lightning.range && clear(c, c.pos, t.core.pos)) {
+    m_last2 = std::exchange(m_last1, best);
+    const std::optional<vec2> middle = grouped ? std::optional(group) : std::nullopt;
+    switch (best) {
+    case Answer::Burst: // a different one each time, whatever is ready
+        if (m_phase >= 2 && ready(Magick::FrostNova) && random(0, 1) < 0.7f) beginMagick(c, Magick::FrostNova, gd.night.burstWarning);
+        else if (ready(Magick::Earthquake) && (stoneNear || random(0, 1) < 0.4f)) beginMagick(c, Magick::Earthquake, gd.night.burstWarning);
+        else begin({Fire, Fire, Earth}, BtnArea, 0, gd.night.burstWarning);
+        m_act.burst = true;
+        m_burstPause = gd.night.burstPause;
+        return;
+    case Answer::Quake:
+        beginMagick(c, Magick::Earthquake, gd.night.burstWarning);
+        m_act.burst = true;
+        return;
+    case Answer::Leave:
+        m_worst = c.me.health;
+        beginMagick(c, Magick::Teleport, 0.55f);
+        m_act.place = away(c, gd.teleportRange);
+        return;
+    case Answer::Close: { // a place from where it sees them
+        beginMagick(c, Magick::Teleport, 0.55f);
+        vec2 to = them + (far > 0.1f ? (c.pos - them) / far : vec2(1, 0)) * 7.f;
+        for (int i = 0; i < 12; ++i) {
+            const vec2 p = them + dirFromAngle(random(0, 2 * kPi)) * random(5.5f, 8);
+            if (glm::length(p - c.pos) < gd.teleportRange && !c.w.arena.blocked(p, 0.8f) && clear(c, p, them)) {
+                to = p;
+                break;
+            }
+        }
+        m_act.place = to;
+        return;
+    }
+    case Answer::Meteors:
+        beginMagick(c, Magick::MeteorStorm, warning);
+        m_act.place = middle;
+        return;
+    case Answer::Blizzard:
+        beginMagick(c, Magick::Blizzard, warning);
+        m_act.place = middle;
+        return;
+    case Answer::Vortex: return beginMagick(c, Magick::Vortex, warning);
+    case Answer::Barrier: // the beam goes back to where it came from
+        begin({Shield}, BtnCast, 0.04f, 0.4f);
+        m_act.place = at(beamed);
+        m_act.free = true;
+        m_barrierPause = gd.night.barrierPause;
+        return;
+    case Answer::Rock:
+        if (frozen != kNoActor) m_target = frozen, m_targetTime = 2.5f;
+        begin({Earth, Earth}, BtnCast, gd.rock.chargeTime * 0.7f, warning * 0.8f);
+        m_act.flight = glm::mix(gd.rock.speedMin, gd.rock.speedMax, 0.7f);
+        return;
+    default:
+        if (wet != kNoActor || weak != kNoActor) m_target = wet != kNoActor ? wet : weak, m_targetTime = 2;
         if (m_phase >= 3) return begin({Lightning, Lightning, Lightning}, BtnCast, 0.04f, warning);
         return begin({Lightning, Lightning}, BtnCast, 0.04f, warning);
     }
-    if (far > 11 && ready(Magick::Teleport)) { // nobody shoots at it from a safe distance
-        magick(Magick::Teleport, 0.55f);
-        m_act.place = t.core.pos + glm::normalize(c.pos - t.core.pos) * 7.f;
+}
+
+void FoeMind::sidestep(const Scene& c) {
+    if (m_sidestep > 0 || m_stage == Stage::Hold || (m_stage == Stage::Show && (m_act.burst || m_time > m_act.warning - 0.5f))) return;
+    for (u8 i = 0; i < kMaxPlayers; ++i) {
+        const Actor& a = c.w.actors[i];
+        if (!wizard(c, i) || a.core.cast != CastState::Charging || a.core.castTime < 0.4f) continue;
+        const vec2 d = c.pos - a.core.pos;
+        const float far = glm::length(d);
+        if (far < 3 || far > 18 || std::abs(wrapAngle(angleOf(d) - a.core.facing)) > 0.2f || !clear(c, a.core.pos, c.pos)) continue;
+        m_sidestep = 2.4f;
+        if (random(0, 1) > 0.7f) return; // not every time
+        const float side = random(0, 1) < 0.5f ? 1.f : -1.f;
+        for (float s : {side, -side})
+            if (const vec2 p = c.pos + vec2(-d.y, d.x) / far * (3.f * s); c.nav.straight(c.pos, p, m_danger, m_walls)) {
+                m_way = {p};
+                m_goal = p;
+                m_goalTime = 0.6f;
+                return;
+            }
         return;
     }
-    m_pause = 0.2f;
 }
 
 void FoeMind::raise(const Scene& c) {
@@ -168,6 +339,8 @@ void FoeMind::act(const Scene& c, InputCmd& in) {
         if (m_stage == Stage::Idle) return;
     }
     m_time += kDt;
+    if (m_act.mate != kNoActor && m_stage != Stage::Raise)
+        if (const Actor& o = c.w.actors[m_act.mate]; !o.used || !o.core.alive) return drop(in, 0.4f);
     if (m_stage == Stage::Raise) {
         in.aim = c.pos + dirFromAngle(me.facing);
         in.buttons = 0;
@@ -189,14 +362,16 @@ void FoeMind::act(const Scene& c, InputCmd& in) {
             in.presses[in.pressCount++] = m_act.keys[size_t(m_pressed++)];
             return;
         }
-        if (m_time < m_act.warning - 0.3f) return;
+        // Later in the night it goes faster, but never so fast that nobody can read it
+        const float warning = std::max(m_act.warning * c.me.power.warning, std::min(m_act.warning, 0.5f + kPress * float(m_act.n - 1)));
+        if (m_time < warning - 0.3f) return;
         const vec2 at = aimAt(c);
         in.aim = at; // stands and looks at it for the last moment
         in.buttons = u8(in.buttons & ~BtnMove);
-        if (m_time < m_act.warning) return;
+        if (m_time < warning) return;
         const bool aimed = m_act.button != BtnCast || std::abs(wrapAngle(angleOf(at - c.pos) - me.facing)) < 0.2f;
         const bool open = m_act.free || m_act.spell.has(Shield) || m_act.button == BtnArea || clear(c, c.pos, seen(c, 0));
-        if (!sameElements(me.queue, m_act.spell) || m_time > m_act.warning + 1.2f) return drop(in, 0.5f);
+        if (!sameElements(me.queue, m_act.spell) || m_time > warning + 1.2f) return drop(in, 0.5f);
         if (!aimed || !open || me.cooldown > 0.02f) return;
         in.buttons |= m_act.button;
         shown = m_time;
@@ -214,10 +389,11 @@ void FoeMind::act(const Scene& c, InputCmd& in) {
         return;
     }
     m_stage = Stage::Idle;
-    m_pause = random(c.kind.pauseMin, c.kind.pauseMax) * (m_phase > 2 ? 0.7f : 1.f);
+    m_pause = random(c.kind.pauseMin, c.kind.pauseMax) * (m_phase > 2 ? 0.7f : 1.f) * c.me.power.pause;
     if (c.me.foe == Foe::Thrower && m_act.hold < c.w.gd.rock.chargeTime) m_pause += 1.6f;             // hurried by somebody close
     if (c.me.foe == Foe::Frostbinder && m_act.spell.has(Water) && !partner(c)) m_pause += 2.2f; // has to do both alone: time to get dry
     if (c.me.foe == Foe::Bulwark && m_act.spell.has(Shield)) m_pause = 0.4f;
+    if (c.me.foe == Foe::Rusher && m_act.button == BtnMagick) m_pause = 0.1f;
     if (c.me.foe == Foe::Sapper) m_flee = c.news.others > 0 ? 3.6f : 1.8f, m_goalTime = 0; // the last one gets bolder
 }
 
@@ -253,6 +429,27 @@ vec2 FoeMind::place(const Scene& c) {
         want = m_flee > 0 ? 13.f : 5.5f;
         if (m_flee <= 0) around = them + t.core.vel * 0.7f; // where they are going
         break;
+    case Foe::Mender: { // behind the others, and away from anybody who comes for it
+        if (far < 6.5f) return away(c, 6);
+        vec2 middle{0};
+        int n = 0;
+        for (u8 k = kMaxPlayers; k < kMaxActors; ++k)
+            if (const Actor& o = c.w.actors[k]; k != c.self && o.used && o.core.alive && o.foe != Foe::Mender) middle += o.core.pos, ++n;
+        if (n > 0) {
+            middle /= float(n);
+            const vec2 d = middle - them;
+            const float len = glm::length(d);
+            vec2 p = them + (len > 0.1f ? d / len : vec2(1, 0)) * glm::clamp(len + 3.5f, 9.f, 14.f);
+            c.w.arena.clampInside(p, 1);
+            if (!c.w.arena.blocked(p, 0.8f)) return p;
+        }
+        want = n > 0 ? 11.f : 8.f;
+        break;
+    }
+    case Foe::Rusher:
+        if (m_stage != Stage::Idle || m_pause < 0.5f || c.me.core.haste > 0) return them;
+        want = 6; // steps back after a burst
+        break;
     case Foe::Lich: want = 7.5f; break;
     default: break;
     }
@@ -286,6 +483,8 @@ void FoeMind::walk(const Scene& c, InputCmd& in) {
         else m_way = c.nav.path(c.pos, m_goal, m_danger, m_walls);
     }
     if (c.me.foe == Foe::Bulwark && glm::length(c.w.actors[m_target].core.pos - c.pos) < 2.2f) return;
+    if (c.me.foe == Foe::Rusher && ((m_act.burst && m_stage == Stage::Show) || glm::length(c.w.actors[m_target].core.pos - c.pos) < 1.7f)) return;
+    if (c.me.foe == Foe::Lich && m_act.burst && m_stage == Stage::Show) return; // stands still, so that everyone can see how far it reaches
     while (!m_way.empty() && glm::length(m_way.front() - c.pos) < 0.45f) m_way.erase(m_way.begin());
     if (m_way.empty()) return;
     in.aim = m_way.front();
@@ -313,6 +512,9 @@ InputCmd FoeMind::think(const World& w, const NavGrid& nav, u8 self, const FoeNe
     m_barrier = std::max(0.f, m_barrier - kDt);
     m_raisePause = std::max(0.f, m_raisePause - kDt);
     m_broken = std::max(0.f, m_broken - kDt);
+    m_barrierPause = std::max(0.f, m_barrierPause - kDt);
+    m_burstPause = std::max(0.f, m_burstPause - kDt);
+    m_sidestep = std::max(0.f, m_sidestep - kDt);
     if (me.foe == Foe::Lich) {
         m_worst = std::max(me.health, m_worst - 0.03f * w.maxHealth(self) * kDt); // what it has lost lately. It gets over it slowly
         const float share = me.health / w.maxHealth(self);
@@ -343,11 +545,12 @@ InputCmd FoeMind::think(const World& w, const NavGrid& nav, u8 self, const FoeNe
         m_walls = w.solidWalls();
         m_danger.clear();
         for (const Structure& s : w.structures) // what their own side has laid. Those of the wizards they walk into
-            if (s.owner >= kMaxPlayers && (s.kind == StructureKind::Mine || s.kind == StructureKind::Field)) m_danger.push_back({s.box.pos, s.kind == StructureKind::Mine ? w.gd.mineType(s.spell).triggerRadius + 0.5f : s.box.half.x + 0.3f, 12});
+            if (s.owner >= kMaxPlayers && (s.kind == StructureKind::Mine || s.kind == StructureKind::Field || s.kind == StructureKind::Bomb)) m_danger.push_back({s.box.pos, s.kind == StructureKind::Mine ? w.gd.mineType(s.spell).triggerRadius + 0.5f : s.box.half.x + 0.3f, 12});
         for (const Storm& s : w.storms)
             if (s.owner >= kMaxPlayers) m_danger.push_back({s.pos, 4.5f, 5});
     }
     m_blind = clear(c, c.pos, w.actors[m_target].core.pos) ? 0.f : m_blind + kDt;
+    if (me.foe == Foe::Lich) sidestep(c);
     if (m_stage != Stage::Raise && m_broken <= 0) walk(c, in);
     if (!(in.buttons & BtnMove)) in.aim = seen(c, kLate);
     act(c, in);
@@ -359,18 +562,24 @@ InputCmd FoeMind::think(const World& w, const NavGrid& nav, u8 self, const FoeNe
 int Foes::up(const World& w) {
     return int(std::count_if(w.actors.begin() + kMaxPlayers, w.actors.end(), [](const Actor& a) { return a.used && a.core.alive; }));
 }
+void Foes::makeChampion(const GameData& gd, Rising& r, std::mt19937& rng) {
+    static constexpr Element kinds[] = {Fire, Cold, Lightning, Arcane, Steam};
+    r.aspect = kinds[rng() % std::size(kinds)];
+    r.power.health *= gd.night.endless.championHealth;
+}
 int Foes::room(const World& w) const {
     return kMaxDummies - int(rising.size()) - int(std::count_if(w.actors.begin() + kMaxPlayers, w.actors.end(), [](const Actor& a) { return a.used; }));
 }
 
-void Foes::rise(World& w, Foe kind, vec2 at, float seconds, float strength, bool raised) {
-    rising.push_back({kind, at, seconds, strength, raised});
+void Foes::rise(World& w, const Rising& r) {
+    rising.push_back(r);
     GameEvent e;
     e.type = EventType::Rising;
     e.tick = w.tick;
-    e.pos = at;
-    e.a = seconds;
-    e.value = u16(kind);
+    e.pos = r.pos;
+    e.a = r.left;
+    e.value = u16(r.kind);
+    if (r.aspect != None) e.elems.add(r.aspect);
     w.events.push_back(e);
 }
 
@@ -382,9 +591,12 @@ void Foes::step(World& w, const NavGrid& nav, bool fighting, int wizards, int ph
             continue;
         }
         const Rising now = r;
+        const u8 id = w.addFoe(now.kind, now.power, kNoActor, now.aspect);
+        if (id == kNoActor) { // no place yet: waits
+            ++i;
+            continue;
+        }
         rising.erase(rising.begin() + long(i));
-        const u8 id = w.addFoe(now.kind, now.strength);
-        if (id == kNoActor) continue;
         vec2 middle{0}; // looks at the wizards
         int n = 0;
         for (u8 k = 0; k < kMaxPlayers; ++k)
@@ -392,6 +604,7 @@ void Foes::step(World& w, const NavGrid& nav, bool fighting, int wizards, int ph
         const vec2 d = (n ? middle / float(n) : vec2(0)) - now.pos;
         w.spawn(id, {now.pos, glm::length(d) > 0.1f ? angleOf(d) : 0.f});
         w.actors[id].raised = now.raised;
+        w.actors[id].stays = now.stays;
         add(id);
     }
     for (u8 id = kMaxPlayers; id < kMaxActors; ++id) {
@@ -418,8 +631,9 @@ void Foes::step(World& w, const NavGrid& nav, bool fighting, int wizards, int ph
             const vec2 at = a.core.pos + dirFromAngle(turn(m_rng)) * out(m_rng);
             if (w.arena.blocked(at, 0.8f) || !w.arena.lineOfSight(a.core.pos, at)) continue;
             if (std::any_of(rising.begin(), rising.end(), [&](const Rising& r) { return glm::length(r.pos - at) < 1.8f; })) continue;
-            static constexpr Foe kinds[] = {Foe::Thrower, Foe::Thrower, Foe::Frostbinder, Foe::Sapper};
-            rise(w, kinds[m_rng() % std::size(kinds)], at, w.gd.night.rise, 1, true);
+            Rising r{calls[m_rng() % calls.size()], at, w.gd.night.rise, power, true};
+            if (callsChampions && k == 0) makeChampion(w.gd, r, m_rng);
+            rise(w, r);
             ++k;
         }
     }

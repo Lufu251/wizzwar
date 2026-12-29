@@ -5,8 +5,9 @@ You need a graphics card and driver with Vulkan 1.3.
 HOW TO PLAY
 New here? Choose Tutorial in the main menu: twelve short lessons, then a first
 match against easy bots.
-Alone: Play starts a match with and against bots, The Long Night is ten waves of
-skeletons. Practice lets you try out everything. None of them needs a network.
+Alone: Play starts a match with and against bots. The Long Night sends wave after
+wave of the dead: how far do you get? Practice has a duel against one bot, and lets
+you try out everything. None of them needs a network.
 With friends:
 1. One of you chooses Host a game. The game runs on that computer and ends when
    its owner leaves.
@@ -39,6 +40,8 @@ Esc, F3, F11           menu, network statistics, fullscreen
 Keep all files of this folder together, the game needs them.
 The settings of wizzwar_server are in data/server.json. It writes one small file per
 match without names into the folder matches; wizzwar_stats matches adds them up.
+The best nights of The Long Night are kept with names in records/nights.json;
+"nightRecords": "" turns that off.
 
 More: https://github.com/Lufu251/wizzwar
 Sources and licences: ASSETS.md, assets/licenses, assets/fonts and licenses

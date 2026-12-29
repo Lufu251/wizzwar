@@ -39,6 +39,18 @@
   "beam":  { "width": 0.42, "pieces": 34, "sparks": 26, "bounceSize": 1.05, "fade": 2.6 }, // bounceSize: star where it comes off a barrier, fade: length of the end that frays out when nothing is hit
   "self":  { "burst": 1.5, "circle": 1.0, "traceStay": 0.4 },  // amount of particles, seconds the circle stays, share of the usual life of ground marks
 
+  "mines": {                       // when one goes off
+    // light: of the flash, trauma: camera shake 0..1, thump: low-end sound, height: of what shoots up, pieces: amount of everything that flies
+    "arcane":    { "light": 42, "trauma": 0.42, "thump": 0.8,  "height": 10,  "pieces": 1.0 },
+    "fire":      { "light": 48, "trauma": 0.46, "thump": 1.0,  "height": 5.5, "pieces": 1.0 },
+    "water":     { "light": 14, "trauma": 0.32, "thump": 0.6,  "height": 7.5, "pieces": 1.0 },
+    "cold":      { "light": 20, "trauma": 0.28, "thump": 0.45, "height": 1.7, "pieces": 1.0 },
+    "lightning": { "light": 40, "trauma": 0.44, "thump": 0.7,  "height": 15,  "pieces": 1.0 },
+    "steam":     { "light": 10, "trauma": 0.36, "thump": 0.7,  "height": 6.5, "pieces": 1.0 },
+    "life":      { "light": 14, "trauma": 0,    "thump": 0,    "height": 4,   "pieces": 1.0 },
+    "together": 0.55               // share of light, shake and sound for each further one that goes off right next to another
+  },
+
   "impact": {
     // Damage of one hit (sprays: about 0.2 s of it) that counts as medium or heavy. A killing hit is always "lethal".
     "mediumFrom": 13, "heavyFrom": 32,

@@ -12,7 +12,7 @@ static float smooth(float a, float b, float x) {
     x = glm::clamp((x - a) / (b - a), 0.f, 1.f);
     return x * x * (3 - 2 * x);
 }
-static glm::vec3 lightColor(Element e) { return e == Element::Steam ? glm::vec3(0.50f, 0.40f, 0.34f) : e == Element::Ice ? glm::vec3(0.25f, 0.75f, 0.9f) : elementColor(e); }
+glm::vec3 lightColor(Element e) { return e == Element::Steam ? glm::vec3(0.50f, 0.40f, 0.34f) : e == Element::Ice ? glm::vec3(0.25f, 0.75f, 0.9f) : elementColor(e); }
 
 // ---------------------------------------------------------------- the vocabulary
 
@@ -1031,33 +1031,6 @@ void Fx::meteorHit(vec2 pos, float radius) {
     sound("debris", Sound::Debris, pos, 0.6f);
     addTrauma(pos, 0.2f);
 }
-void Fx::mineBlast(vec2 pos, const ElementSet& s, float radius) {
-    const Element type = mineElement(s);
-    const bool life = s.has(Element::Life);
-    const glm::vec3 color = lightColor(type);
-    const float strike = type == Element::Lightning ? 1.6f : radius; // the bolts to its victims come as their own events
-    burst(type, pos, strike, type == Element::Arcane ? 1.2f : 0.9f);
-    if (life && type != Element::Life) burst(Element::Life, pos, radius, 0.7f);
-    if (type == Element::Water) { // a geyser
-        column(pos, 1.1f, 4.2f, elementColor(Element::Water) * 1.3f, 0.45f);
-        for (int i = 0; i < 30; ++i) emit(Element::Water, at(pos + dirFromAngle(rnd(0, 6.28f)) * 0.3f, 0.3f), at(dirFromAngle(rnd(0, 6.28f)) * rnd(0.5f, 2.5f), rnd(5, 10)), 0.34f, 0.8f);
-    } else if (type == Element::Cold) {
-        for (int i = 0; i < 8; ++i) { // low, so whoever is frozen stays visible
-            vec2 d = dirFromAngle(float(i) * 0.7854f);
-            spike(true, pos + d * radius * (i % 2 ? 0.9f : 0.6f), d, rnd(0.35f, 0.6f), 1.0f);
-        }
-        sound("iceShatter", Sound::IceShatter, pos, 0.8f, 0.8f);
-    } else if (type == Element::Arcane) {
-        warp(at(pos, 0.8f), radius * 1.4f, 0.22f, 0.4f);
-    }
-    areaSound(type, pos);
-    ring(pos, strike, color * 1.6f, 0.35f);
-    flash(at(pos, 1), color, type == Element::Lightning ? 2.f : type == Element::Life || type == Element::Cold ? 12.f : 24.f, 9, 0.25f);
-    if (type == Element::Life) return; // friendly, so no bang
-    sound("blast", Sound::Blast, pos, type == Element::Arcane || type == Element::Fire ? 1.f : 0.5f);
-    addTrauma(pos, type == Element::Arcane ? 0.24f : 0.14f);
-}
-
 // ---------------------------------------------------------------- walls and mines
 
 void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
@@ -1088,7 +1061,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
     }
     float since = std::min(time - l.struck, 1.f);
     auto elem = [&](int i) { return s.spell.empty() ? Element::Shield : s.spell.e[size_t(i % s.spell.n)]; };
-    light(f, at(s.box.pos, 1.3f), s.kind == StructureKind::Barrier ? elementColor(Element::Shield) : lightColor(s.kind == StructureKind::Mine || s.kind == StructureKind::Field ? mineElement(s.spell) : elem(0)), tune("light.structure.power") * grow, tune("light.structure.radius"), 0.6f, false);
+    light(f, at(s.box.pos, 1.3f), s.kind == StructureKind::Barrier ? elementColor(Element::Shield) : lightColor(s.kind == StructureKind::Mine || s.kind == StructureKind::Field || s.kind == StructureKind::Bomb ? mineElement(s.spell) : elem(0)), tune("light.structure.power") * grow, tune("light.structure.radius"), 0.6f, false);
 
     switch (s.kind) {
     case StructureKind::Barrier: {
@@ -1192,94 +1165,19 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         l.marked = true;
         break;
     }
-    case StructureKind::Mine: {
-        // Every type has its own shape and movement, so it can be told apart without its colour.
+    case StructureKind::Mine: mine(f, s, grow, dt); break;
+    case StructureKind::Bomb: { // what was in a champion is about to come out
         const Element type = mineElement(s.spell);
-        const bool life = s.spell.has(Element::Life);
-        const float trigger = m_gd ? m_gd->mineType(s.spell).triggerRadius : 0.95f;
-        const bool armed = m_gd && s.age > m_gd->mineType(s.spell).armTime;
-        const float phase = float(s.id), pulse = 0.5f + 0.5f * std::sin(time * 6 + phase), hum = armed ? 0.5f + 0.7f * pulse : 0.05f;
-        const glm::vec3 color = lightColor(type), base = lightColor(life ? Element::Life : Element::Arcane);
-        float symbol = 1.2f;
-        auto gem = [&](glm::vec3 pos, glm::vec3 axis, float tilt, glm::vec3 size, glm::vec3 c, float glow) {
-            MeshInstance m;
-            m.prim = prims.crystal;
-            m.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), pos), tilt, axis), size * grow);
-            m.tint = glm::vec4(c, 1);
-            m.glow = c * glow;
-            f.meshes.push_back(m);
-        };
-        switch (type) {
-        case Element::Fire: // a bowl of embers with a flame in it
-            for (int i = 0; i < 5; ++i) {
-                vec2 d = dirFromAngle(float(i) * 1.257f + phase);
-                gem(at(s.box.pos + d * 0.22f, 0.02f), at(vec2(d.y, -d.x), 0), -0.75f, {0.8f, 0.5f, 0.8f}, glm::vec3(0.30f, 0.12f, 0.08f), armed ? 0.6f + pulse : 0.1f);
-            }
-            if (armed) flame(f, at(s.box.pos, 0.35f), 0.30f, dt);
-            symbol = 1.45f;
-            break;
-        case Element::Water: { // a bubble that swells and sinks over a small pool
-            fxDecal(f, s.box.pos, 0.8f, phase, 13, glm::vec4(0, 0, 1, 0.9f * grow), 0.07f);
-            MeshInstance m;
-            m.prim = prims.blob;
-            float swell = 0.30f + 0.06f * std::sin(time * 4 + phase);
-            m.model = glm::scale(glm::translate(glm::mat4(1), at(s.box.pos, 0.42f)), glm::vec3(swell, 0.62f - swell, swell) * grow);
-            m.tint = glm::vec4(color, 1);
-            m.glow = color * hum * 0.6f;
-            f.meshes.push_back(m);
-            if (armed && count(7, dt)) emit(Element::Water, at(s.box.pos, 0.6f), at(dirFromAngle(rnd(0, 6.28f)) * 0.8f, 2.2f), 0.16f, 0.5f);
-            break;
-        }
-        case Element::Cold: // a star of ice that stands still
-            for (int i = 0; i < 6; ++i) {
-                vec2 d = dirFromAngle(float(i) * 1.047f + phase);
-                crystal(f, at(s.box.pos, 0.05f), glm::normalize(at(d, 0.45f)), 0.62f * grow, 0.8f, glm::vec3(0.05f, 0.2f, 0.3f) * (0.4f + hum), phase + float(i));
-            }
-            crystal(f, at(s.box.pos, 0), {0, 1, 0}, 0.95f * grow, 1.0f, glm::vec3(0.05f, 0.2f, 0.3f) * (0.4f + hum), phase);
-            if (armed && count(5, dt)) emit(Element::Cold, at(s.box.pos + dirFromAngle(rnd(0, 6.28f)) * 0.5f, 0.15f), {0, 0.2f, 0}, 0.3f, 0.8f);
-            symbol = 1.4f;
-            break;
-        case Element::Lightning: { // hovers high and feels for the ground with small arcs
-            float y = 1.0f + 0.10f * std::sin(time * 5 + phase);
-            for (float up : {0.f, kPi}) gem(at(s.box.pos, y), at(dirFromAngle(time * 4), 0), up, {0.9f, 0.45f, 0.9f}, color, armed ? 1.2f : 0.1f);
-            if (armed) {
-                uint32_t step = uint32_t(time * 9) + uint32_t(s.id) * 7u;
-                for (uint32_t i = 0; i < 2; ++i) arc(f, at(s.box.pos, y), at(s.box.pos + dirFromAngle(float((step * 5 + i * 11) % 19) * 0.33f) * trigger * 0.9f, 0.08f), elementColor(type), 0.035f, step * 13 + i, 0.8f, false);
-            }
-            symbol = 1.75f;
-            break;
-        }
-        case Element::Steam: // a cracked vent
-            for (int i = 0; i < 4; ++i) {
-                vec2 d = dirFromAngle(float(i) * 1.571f + phase);
-                gem(at(s.box.pos + d * 0.30f, 0), at(vec2(d.y, -d.x), 0), 0.35f, {0.9f, 0.32f, 0.9f}, glm::vec3(0.28f, 0.25f, 0.24f), 0.15f);
-            }
-            if (count(armed ? 9.f : 3.f, dt)) emit(Element::Steam, at(s.box.pos, 0.25f), {rnd(-0.2f, 0.2f), 1.3f, rnd(-0.2f, 0.2f)}, 0.34f, 0.8f);
-            break;
-        case Element::Life: // a flower whose petals open when it is ready
-            for (int i = 0; i < 6; ++i) {
-                vec2 d = dirFromAngle(float(i) * 1.047f + time * 0.3f + phase);
-                gem(at(s.box.pos + d * 0.12f, 0.22f), at(vec2(d.y, -d.x), 0), armed ? -1.0f - 0.15f * pulse : -0.2f, {0.7f, 0.55f, 0.35f}, color, hum * 0.7f);
-            }
-            if (armed && count(5, dt)) emit(Element::Life, at(s.box.pos + dirFromAngle(rnd(0, 6.28f)) * 0.3f, 0.3f), {0, 1.2f, 0}, 0.22f, 0.8f);
-            break;
-        default: // Arcane: spinning splinters
-            for (int i = 0; i < 3; ++i) {
-                float turn = time * 1.5f + float(i) * 2.09f;
-                gem(at(s.box.pos + dirFromAngle(turn) * 0.13f, 0.14f + std::sin(time * 3 + phase) * 0.07f), at(dirFromAngle(turn + 1.57f), 0), 0.35f, {0.95f, 0.62f + 0.12f * float(i), 0.95f}, color, hum);
-            }
-            break;
-        }
-        // The rune shows Arcane or Life, the ring where it goes off
-        fxDecal(f, s.box.pos, 0.72f, time * 0.6f + phase, 10, glm::vec4(base * 1.6f, armed ? 0.95f : 0.3f), 0.075f);
-        if (armed) fxRing(f, s.box.pos, trigger * 0.95f, trigger, 4, glm::vec4(color * 1.2f, 0.26f + 0.22f * pulse), 0.07f);
-        ParticleInstance p; // symbol, so the element is readable without its colour
-        p.pos = at(s.box.pos, symbol);
-        p.size = 0.19f;
-        p.shape = uint32_t(type);
-        p.color = glm::vec4(elementColor(type) * 1.9f, armed ? 1.f : 0.4f);
-        p.additive = 0.3f;
-        f.particles.push_back(p);
+        const glm::vec3 c = lightColor(type);
+        const float fuse = m_gd ? m_gd->night.endless.championFuse : 1.f, k = glm::clamp(s.age / fuse, 0.f, 1.f), r = s.box.half.x, blink = 0.7f + 0.3f * std::sin(s.age * s.age * 60);
+        fxRing(f, s.box.pos, r - 0.12f, r, 4, glm::vec4(glm::mix(c, glm::vec3(1.6f, 0.5f, 0.2f), 0.35f) * 1.8f * blink, 0.95f), 0.076f);
+        fxRing(f, s.box.pos, 0, r * k, 6, glm::vec4(c, 0.34f), 0.068f);
+        fxDecal(f, s.box.pos, 1.1f + 0.4f * k, s.age * 6, 10, glm::vec4(c * 1.6f, 0.9f), 0.072f);
+        const float y = 0.5f + 0.9f * k;
+        f.particles.push_back({at(s.box.pos, y), 0.5f + 0.9f * k, glm::vec4(c * 2.2f, 0.9f)});
+        f.particles.push_back({at(s.box.pos, y), 1.3f + 1.6f * k, glm::vec4(c * blink, 0.5f)});
+        light(f, at(s.box.pos, y), c, 5 + 14 * k, r * 2, 0.8f, false);
+        for (int i = count(40 * k, dt); i > 0; --i) emit(type, at(s.box.pos + dirFromAngle(rnd(0, 6.28f)) * r * rnd(0.4f, 1), rnd(0.1f, 0.6f)), {0, rnd(1, 3), 0}, 0.3f, 0.45f); // drawn in
         break;
     }
     case StructureKind::Field: { // what a Fire or Steam mine leaves on the ground
@@ -1480,9 +1378,11 @@ void Fx::updateShapes(float dt) {
     age(m_columns);
     age(m_spikes);
     age(m_storms);
+    stepBlasts(dt);
     std::erase_if(m_structures, [&](const auto& kv) { return time - kv.second.seen > 0.5f; });
 }
 void Fx::drawShapes(SceneFrame& f) const {
+    drawBlasts(f);
     for (const Rune& r : m_runes) {
         float t = r.age / r.life, grow = 1 - std::pow(1 - std::min(1.f, t * 4), 3.f);
         fxDecal(f, r.pos, r.size * grow, time * 0.9f + r.pos.x, 10, glm::vec4(r.color, 0.7f * std::min(1.f, (1 - t) * 1.6f)), 0.072f);

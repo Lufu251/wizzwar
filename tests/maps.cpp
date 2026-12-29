@@ -106,11 +106,13 @@ TEST(maps_keep_the_character_they_were_planned_with) {
             if (id == p.id) CHECK(c.cross > p.crossMin && c.cross < p.crossMax && c.open >= p.open && c.density <= p.density);
     }
 }
-TEST(all_maps_differ_clearly_from_each_other) {
+TEST(all_maps_differ_clearly_from_each_other) { // those one can choose between: maps of the night are never on offer with the others
     std::vector<std::pair<std::string, Character>> all;
-    for (const std::string& id : allMaps()) all.push_back({id, measure(loadMap(id))});
+    std::vector<bool> night;
+    for (const std::string& id : allMaps()) all.push_back({id, measure(loadMap(id))}), night.push_back(isNight(loadMap(id).defaultMode));
     for (size_t i = 0; i < all.size(); ++i)
         for (size_t j = 0; j < i; ++j) {
+            if (night[i] != night[j]) continue;
             const Character &a = all[i].second, &b = all[j].second;
             int ways = 0;
             auto differs = [&](float x, float y, float least) { ways += std::abs(x - y) > std::max(0.25f * std::max(x, y), least); };
@@ -570,7 +572,7 @@ TEST(maps_of_the_night_have_no_corner_to_win_from) {
     for (const std::string& id : mapsForTheNight()) {
         const Arena a = loadMap(id);
         const NavGrid nav(a);
-        auto play = [&](const vec2* spot, u32 seed) { // the wave it reaches, 11 = won
+        auto play = [&](const vec2* spot, u32 seed) { // the wave it reaches
             Match m(testData(), a, Mode::LongNight, {}, {{0, 0, botMagicks(seed * 31, testData().magickSlots)}}, seed);
             Eyes eyes;
             Bot bot{BotLevel::Normal, seed};
@@ -587,7 +589,7 @@ TEST(maps_of_the_night_have_no_corner_to_win_from) {
                 m.world.events.clear();
             }
             CHECK(m.phase == Phase::MatchEnd);
-            return m.winner == 0 ? 11 : m.round;
+            return m.round;
         };
         float walking = 0, standing = 0, best = 0;
         for (u32 s = 1; s <= 32; ++s) walking += float(play(nullptr, s)) / 32;

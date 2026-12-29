@@ -78,8 +78,18 @@ struct GameData {
         float lichHealthMore; // for each further wizard, as a share of what the balance data say
         float raiseTime, raisePause, raiseBreak; // raiseBreak: share of the health that has to be taken to stop it
         Head raise;
+        float barrierPause, burstPause, burstWarning; // the Lich: seconds between two of them, and how long a burst around itself shows
+        struct { // after the last wave that is written down. "Per wave" counts from there
+            std::vector<Wave> mixes; // one after the other, again and again
+            float count, health, damage, speed, speedMost, pause, pauseLeast, warning, warningLeast, lead, atOnce; // more or less of it per wave, and where that ends
+            int most, lichEvery, championsFrom;
+            Head champions;
+            float championsMore, championHealth, championSize, championFuse;
+        } endless;
+        struct { int from, every, mines; float hordeCount, hordeHealth, hordeSpeed, starPause, starFall, mist, risenHealth; } twists;
     } night;
     const FoeData& foe(Foe f) const { return foes[size_t(f)]; }
+    float foeSize(Foe f, Element champion) const { return foe(f).size * (champion != Element::None ? night.endless.championSize : 1.f); }
 
     float stack(int copies) const { return copies <= 0 ? 0.f : stacking[std::min(copies, 3) - 1]; }
     Magick findMagick(const ElementSet& queue) const; // of all there are

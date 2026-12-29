@@ -14,7 +14,7 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard tdm|lws|capture|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N | practice 0-3 | best GROUP WAVE | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
@@ -119,6 +119,7 @@ int runApp(const AppOptions& opt) {
     const auto afterModels = Clock::now();
     Session session;
     Training training(session, opt.base / "data");
+    if (!settingsFile.empty()) training.records = settingsFile.parent_path() / "night_records.json";
     RejoinFile rejoin(settingsFile.empty() ? settingsFile : settingsFile.parent_path() / "rejoin.json");
     Ui ui(settings, session, training, rejoin, scene, audio, opt.base / "assets");
     Input input;
@@ -351,7 +352,8 @@ int runApp(const AppOptions& opt) {
                     std::string level, m;
                     l >> settings.play.wizards >> level >> m;
                     settings.play.bots = level == "easy" ? BotLevel::Easy : level == "hard" ? BotLevel::Hard : BotLevel::Normal;
-                    settings.play.mode = modeFromKey(m);
+                    settings.play.duel = m == "duel"; // for two
+                    settings.play.mode = settings.play.duel ? u8(Mode::TeamDeathmatch) : modeFromKey(m);
                     settings.play.map.clear();
                     l >> settings.play.map;
                     training.play(settings.play, settings.name);
@@ -375,7 +377,8 @@ int runApp(const AppOptions& opt) {
                     training.options.mode = a == "walk" ? DummyMode::Walk : a == "barrier" ? DummyMode::Barrier : DummyMode::Stand;
                     for (int i = 0; i < 5; ++i)
                         if (a == spells[i]) training.options.mode = DummyMode::Cast, training.options.spell = DummySpell(i);
-                    static constexpr const char* foes[] = {"-", "thrower", "frostbinder", "bulwark", "sapper", "lich"};
+                    static constexpr const char* foes[] = {"-", "thrower", "frostbinder", "bulwark", "sapper", "mender", "rusher", "lich"};
+                    static_assert(std::size(foes) == size_t(kFoeCount));
                     training.options.foe = Foe::None;
                     for (int i = 1; i < kFoeCount; ++i)
                         if (a == foes[i]) training.options.foe = Foe(i);
@@ -409,6 +412,9 @@ int runApp(const AppOptions& opt) {
                     l >> a >> m >> r;
                     session.vote(a == "-" ? "" : a, modeFromKey(m), r == "rematch");
                 }
+                else if (cmd == "practice") l >> settings.practice.kind; // 0-3: what the screen shows
+                else if (cmd == "votebots") { int n = 0; l >> n; session.voteBots(n < 0 ? kNoVote : u8(n)); } // -1: no opinion
+                else if (cmd == "best") { int group = 1; l >> group; l >> settings.nights[size_t(glm::clamp(group, 1, kMaxPlayers) - 1)].wave; } // best GROUP WAVE: as if we had been there
                 else if (cmd == "lobby") { // like the buttons there, without waiting for anything
                     l >> a;
                     if (a == "ready" || a == "unready") session.setReady(a == "ready");
@@ -621,7 +627,9 @@ int runApp(const AppOptions& opt) {
             else ui.curtain(curtain);
             if (session.matchInfo.mode == Mode::Sandbox) ui.mapOverlay();
             ui.hud(view, input, dt);
-            music = conductor.match(view, Conductor::stage(session));
+            Conductor::Stage goals = Conductor::stage(session);
+            goals.proud = ui.nightRecord(view);
+            music = conductor.match(view, goals);
             if (ui.tutorial.on()) music = ui.tutorial.finished() ? Conductor::Choice{Tune::Won, 0} : Tutorial::Step(ui.tutorial.step()) == Tutorial::Step::Fight ? Conductor::Choice{Tune::Night, 1} : Conductor::Choice{Tune::Match, 0};
             if (!playing) ui.lostConnection();
             else if (ui.paused) ui.pauseMenu();

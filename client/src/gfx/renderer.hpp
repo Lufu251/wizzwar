@@ -79,6 +79,8 @@ struct SceneFrame {
     float shadowRange = 34; // the moon casts shadows this far around the focus
     glm::vec3 skyTop{0.2f, 0.4f, 0.8f}, skyBottom{0.7f, 0.8f, 0.9f}, sunColor{3}, ambient{0.5f}, sunDir{-0.4f, -1, -0.5f};
     glm::vec2 safeCenter{0};
+    float sight = 0; // everything further away than this drowns in mist, but for what glows. 0 = none
+    glm::vec2 sightFrom{0};
     float time = 0, safeRadius = 0, saturation = 1.1f, fade = 1;
     glm::vec4 fog{0}, fog2{0.6f, 0.05f, 0.1f, 0.15f}, character{0.1f, 0.1f, 0.1f, 0.5f}; // see common.glsl
     float exposure = 1, contrast = 0, vignette = 0.35f, bloom = 0.35f, bloomThreshold = 1, aoStrength = 0.8f;

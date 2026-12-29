@@ -536,7 +536,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
     fx.soundLoop("ambience", m_map->mood.ambience, 9000, m_focus);
 
     for (const ActorState& a : v.actors)
-        if (a.status & StAlive) frame.movers.push_back({at(a.pos, 0), 1.15f * gd->foe(a.foe).size}), frame.bodies.push_back({at(a.pos, 1.05f * gd->foe(a.foe).size), gd->foe(a.foe).size});
+        if (a.status & StAlive) frame.movers.push_back({at(a.pos, 0), 1.15f * gd->foeSize(a.foe, a.aspect)}), frame.bodies.push_back({at(a.pos, 1.05f * gd->foeSize(a.foe, a.aspect)), gd->foeSize(a.foe, a.aspect)});
     for (const ProjectileState& p : v.projectiles) frame.movers.push_back({at(p.pos, 0), 1.5f});
     drawArena(v.safeRadius, v.round);
     drawPoints(v);
@@ -548,6 +548,12 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
 
     for (const StructureState& t : v.structures) fx.structure(frame, t, dt);
 
+    // Mist: comes and goes slowly
+    const bool misty = v.twist == Twist::Mist && (v.phase == Phase::Playing || (v.phase == Phase::RoundEnd && v.timer < 3)) && !free && !mapPicture;
+    m_mist = glm::clamp(m_mist + (misty ? dt : -dt) / 2.5f, 0.f, 1.f);
+    frame.sight = m_mist > 0 ? glm::mix(45.f, gd->night.twists.mist, glm::smoothstep(0.f, 1.f, m_mist)) : 0.f;
+    frame.sightFrom = me ? me->pos : m_focus;
+
     for (const ActorState& a : v.actors) {
         bool dummy = a.status & StDummy;
         if (dummy) fx.wizards &= ~(1u << a.id);
@@ -557,7 +563,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
         if (previewLook >= 0 && a.id == s.slot) look = previewWear ? *previewWear : lookOfPlace(previewLook);
         glm::vec3 color = a.foe == Foe::Lich ? glm::vec3(0.11f, 0.035f, 0.22f) : dummy ? glm::vec3(0.8f) : playerColor(u8(previewLook >= 0 && a.id == s.slot ? previewLook : a.id), p ? p->team : 0, s.mode);
         bool victory = !dummy && (v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && v.winner != kNoActor && v.winner == (hasFriends(s.mode) ? (p ? p->team : kNoActor) : a.id);
-        if (isNight(s.mode)) victory = !dummy && ((v.phase == Phase::RoundEnd && v.timer > gd->night.pause - 2.6f) || (v.phase == Phase::MatchEnd && v.winner == 0)); // a short cheer, then get ready
+        if (isNight(s.mode)) victory = !dummy && ((v.phase == Phase::RoundEnd && v.timer > gd->night.pause - 2.6f)); // a short cheer, then get ready
         Look& l = m_looks[a.id];
         drawWizard(a, l, body(a), color, a.foe == Foe::Lich ? WizardLook{} : look, a.id == s.slot, victory, dt);
         if (!(a.status & StAlive)) continue;
@@ -578,7 +584,7 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
                 if (t.kind == StructureKind::Barrier || t.kind == StructureKind::SolidWall) walls.push_back({t.box, t.kind == StructureKind::Barrier, t.owner});
             std::vector<BeamTarget> targets;
             for (const ActorState& o : v.actors)
-                if (o.status & StAlive) targets.push_back({o.id, o.pos, gd->foe(o.foe).size});
+                if (o.status & StAlive) targets.push_back({o.id, o.pos, gd->foeSize(o.foe, o.aspect)});
             fx.beamPath(frame, a.id, traceBeam(a.pos, dir, a.id, *gd, *m_arena, walls, targets), l.staff, a.spell, a.castTime, dt);
         } else if (a.cast == CastState::Charging) {
             bool rock = a.spell.has(Element::Earth);

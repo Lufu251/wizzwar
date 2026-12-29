@@ -67,7 +67,8 @@ public:
     void onEvent(const GameEvent& e, const Session& s);
     void onMatchStart();
     void onMatchLeft();
-    static std::string waveCount(int n);           // "ten waves"
+    static std::string wizardCount(int n);         // "alone", "with 3 wizards"
+    bool nightRecord(const WorldView& v) const;    // the night that is over went further than all before
     void letGo() { m_pingWheel.cancel(), m_emoteWheel.cancel(); } // the window has lost the focus: nothing was chosen
     void onElements(const InputCmd& in); // elements just pressed, before the simulation gets them
     void onCast(const CastEvent& c); // our own casts and failures
@@ -147,9 +148,10 @@ private:
     void scoreboard(const WorldView& v);
     void summary(const WorldView& v);
     void summaryButtons();
+    bool duel() const { return m_training.playing() && m_training.duel; }
     void leaveMatch();                           // to the main menu
     void wizardMenu();                           // name and look
-    void playerTable(const WorldView& v, bool details);
+    void playerTable(const WorldView& v, bool details, bool narrow = false); // narrow: something else is beside it
     void killFeed(ImDrawList* d, float dt);
     void tellKill(const KillEntry& k);
     void deathCard(ImDrawList* d, const WorldView& v, const ActorState& me);
@@ -157,7 +159,13 @@ private:
     void personal(ImDrawList* d, const WorldView& v, float dt);
     void matchNews(const WorldView& v);          // what changes while the clock runs
     void nightNews(const WorldView& v);
-    std::pair<std::string, std::string> newInWave(int wave) const; // an enemy that was not there before, and what helps against it
+    // ui_night.cpp
+    std::vector<std::pair<std::string, std::string>> comesNext(int wave, Twist twist) const; // what is new or special in a wave, and what helps against it
+    void nightBest(const WorldView& v);
+    std::pair<std::string, bool> nightGoal(const WorldView& v) const; // the wave to beat. true: that is done
+    const NightRecord* firstHere(int group) const; // the best night of this server
+    void nightList(int group, int mark, int rows);
+    void nightTiles(int now);
     std::string nameOf(u8 id) const;             // of a wizard or an enemy
     void connectionNews();
     void signals(ImDrawList* d, const WorldView& v, Input& in, float dt);
@@ -185,7 +193,9 @@ private:
     std::vector<std::string> mapList(bool night); // night: those of The Long Night, which no other mode uses
     std::pair<std::string, std::string> mapWords(const std::string& id, bool vote);
     bool mapGrid(const std::vector<std::string>& maps, std::string& chosen, int rowsInView, bool any, bool vote); // any: also a card for a map by chance, vote: which the players choose. true: one was clicked
-    void mapChoice(std::string& map, bool night, bool vote);
+    enum class MapsFor { Play, Host, Practice };
+    std::vector<std::string> mapsFor(MapsFor who);
+    void mapChoice(std::string& map, MapsFor who);
     void mapsMenu();
     void startPlaying();
     void hostMenu();                             // before a game is open, and by its host from the lobby
@@ -198,6 +208,8 @@ private:
     void askLeave();
     void trainingMenu();
     void trainingPanel();
+    void practiceOptions(TrainingOptions& o);
+    void startPractice();
     void startTutorial(int step = 0);
     void lessonsMenu();
     void tutorialMenu();                         // while paused
@@ -296,6 +308,9 @@ private:
     std::array<Foe, kMaxActors> m_foes{};        // what the enemies are, also just after they fell
     int m_lastLeft = 0, m_lastState = 0;         // The Long Night: enemies left, and what the Lich was doing
     bool m_toldPoint = false, m_toldShrink = false;
+    int m_nightFrom = 0, m_nightWave = 0;        // the wave we came in, 0 = not yet. The one that is announced
+    std::array<NightBest, kMaxPlayers> m_bestBefore{}; // as it was before this night
+    std::array<int, kMaxPlayers> m_hereBefore{};       // same: the best waves of the server
     // Signals
     Wheel m_pingWheel{kPings - 1}, m_emoteWheel{kEmotes};
     vec2 m_pingAt{0};
@@ -319,8 +334,7 @@ private:
     std::unique_ptr<LanSearch> m_lan;         // while the list is open
     bool m_askPassword = false;                   // the cursor goes to the password
     std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
-    std::string m_chosenMap; // for training
-    bool m_mapsOfHost = false;  // the list of maps is open for: our own game, or a match against bots
+    MapsFor m_mapsFor = MapsFor::Play; // the list of maps is open for
     bool m_hostMore = false;    // the options that are seldom needed
     int m_kick = -1;            // slot: this one goes at the next click
     float m_kickAt = 0;

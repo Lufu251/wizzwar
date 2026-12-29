@@ -108,6 +108,9 @@ vec2 Bot::guess(const Scene& c, u8 id, float ahead) const {
     return p;
 }
 
+// What a player would see too: on the screen, and in the mist no further than it lets them
+static bool visible(const World& w, vec2 from, vec2 place, float margin = 0) { return onScreen(from, place, margin) && (w.sight <= 0 || glm::length(place - from) <= w.sight + margin); }
+
 void Bot::remember(const Scene& c) {
     const vec2 from = c.s.wizards[c.self].pos; // where the picture was then
     for (u8 i = 0; i < kMaxActors; ++i) {
@@ -115,13 +118,13 @@ void Bot::remember(const Scene& c) {
         const Sight::Wizard& o = c.s.wizards[i];
         Known& k = m_known[i];
         if (!o.here) k.known = false; // everyone is told
-        else if (onScreen(from, o.pos)) k = {true, o, c.s.tick};
-        else if (k.known && (c.s.tick > k.tick + u32(kRemember * kTickRate) || onScreen(from, k.w.pos, -2))) k.known = false; // not there any more
+        else if (visible(c.w, from, o.pos)) k = {true, o, c.s.tick};
+        else if (k.known && (c.s.tick > k.tick + u32(kRemember * kTickRate) || visible(c.w, from, k.w.pos, -2))) k.known = false; // not there any more
     }
     m_walls.clear();
     m_danger.clear();
     for (const Sight::Thing& t : c.s.things) {
-        if (!onScreen(from, t.box.pos, 2)) continue;
+        if (!visible(c.w, from, t.box.pos, 2)) continue;
         if (t.kind == StructureKind::SolidWall) m_walls.push_back(t.box);
         else if (t.kind == StructureKind::Mine) {
             if (mineElement(t.spell) != Life) m_danger.push_back({t.box.pos, c.w.gd.mineType(t.spell).triggerRadius + 0.5f, 25});
@@ -130,7 +133,7 @@ void Bot::remember(const Scene& c) {
             for (float x = -t.box.half.x; x <= t.box.half.x; x += 1) m_danger.push_back({t.box.pos + dirFromAngle(t.box.angle) * x, 1.3f, 8});
     }
     for (const Sight::Zone& z : c.s.zones)
-        if (onScreen(from, z.pos, z.radius) && z.kind != Magick::Sanctuary && z.kind != Magick::Rain) m_danger.push_back({z.pos, z.radius + 0.6f, 6});
+        if (visible(c.w, from, z.pos, z.radius) && z.kind != Magick::Sanctuary && z.kind != Magick::Rain) m_danger.push_back({z.pos, z.radius + 0.6f, 6});
 }
 
 // ---------------------------------------------------------------- staying alive
@@ -155,7 +158,7 @@ void Bot::watchOut(const Scene& c) {
             }
     };
     for (const Sight::Shot& p : c.s.shots) {
-        if (p.owner == c.self || !onScreen(from, p.pos)) continue;
+        if (p.owner == c.self || !visible(c.w, from, p.pos)) continue;
         const float speed = glm::length(p.vel);
         if (speed < 1) continue;
         const vec2 d = p.vel / speed, at = p.pos + p.vel * late, to = c.pos - at;

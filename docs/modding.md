@@ -15,11 +15,11 @@ Balance, maps and effects are commented JSON files in `data`. Which copy to edit
 | `magicks.json` | recipes, cooldowns, effects, and how many a wizard can take along (`slots`) |
 | `match.json` | rules of the modes, and how wizards move. `killCreditTime`: whoever dies or leaves this many seconds after a hit counts as defeated by that enemy |
 | `bots.json` | how fast, precise and clever bots are. They work out their spells from the other files, so they adapt to your numbers |
-| `night.json` | The Long Night: enemies and waves |
+| `night.json` | The Long Night: enemies, the Lich, waves, champions and special waves |
 
 Only the host needs the changed files: the server reads them again after each match and sends them to all players. If a file has a mistake, the server says where and keeps the old values.
 
-A wave of The Long Night is one line, for example `{ "thrower": [4, 2], "sapper": [2, 1.5] }`: four Throwers for one wizard and two more for each further one. Add or remove lines for a longer or shorter night.
+A wave of The Long Night is one line, for example `{ "thrower": [4, 2], "sapper": [2, 1.5] }`: four Throwers for one wizard and two more for each further one. These lines are the beginning of the night. After the last one come the `mixes` of `endless`, again and again, with a Lich every `lichEvery` waves. `endless` also says how much stronger every wave is and when champions come; `twists` holds the special waves. Health and damage have to grow, otherwise a night might never be over.
 
 ## Maps
 

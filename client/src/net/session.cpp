@@ -141,6 +141,7 @@ void Session::close() {
     presentationLag = 0;
     lastDeath = {};
     roster = {};
+    records = {};
     rules.reset();
     awards.clear();
     lines.clear();
@@ -293,6 +294,9 @@ void Session::onPacket(const u8* data, size_t n) {
             }
         }
         break;
+    case Msg::Records:
+        if (auto m = decode<RecordsMsg>(data, n)) records = std::move(*m);
+        break;
     case Msg::MatchStart:
         if (auto m = decode<MatchStartMsg>(data, n)) onMatchStart(std::move(*m));
         break;
@@ -317,6 +321,7 @@ void Session::onPacket(const u8* data, size_t n) {
 }
 
 void Session::onMatchStart(MatchStartMsg&& m) {
+    records.place = kNoPlace;
     try {
         if (mapChecksum(m.mapJson) != m.mapSum) throw std::runtime_error("the map \"" + m.mapId + "\" arrived damaged");
         gd = std::make_unique<GameData>(parseGameData(m.balance));
@@ -487,7 +492,7 @@ void Session::predictStructure(const CastEvent& c, u32 inputSeq) {
 void Session::predictLightning(const CastEvent& c) {
     std::vector<LightningTarget> targets;
     for (const ActorState& a : view(1).actors)
-        if (a.id != slot && (a.status & StAlive)) targets.push_back({a.id, a.pos, gd->foe(a.foe).size});
+        if (a.id != slot && (a.status & StAlive)) targets.push_back({a.id, a.pos, gd->foeSize(a.foe, a.aspect)});
     for (const LightningBolt& b : planLightning(c, *gd, *arena, walls(), targets)) {
         GameEvent e;
         e.type = EventType::Bolt;
@@ -517,7 +522,7 @@ void Session::stepGhosts() {
         bool hit = g.life <= 0 || arena->hitsTall(g.pos, g.radius * 0.5f) || arena->raycast(g.pos, glm::normalize(g.vel), 0.05f) <= 0;
         for (const Obb& b : w) hit = hit || distanceTo(b, g.pos) < g.radius;
         for (const ActorState& a : v.actors)
-            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius * gd->foe(a.foe).size) hit = g.atWizard = true;
+            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius * gd->foeSize(a.foe, a.aspect)) hit = g.atWizard = true;
         g.hidden = hit;
         if (hit && !g.atWizard) { // walls do not move, so there is no need to wait: burst right away
             GameEvent e;
@@ -564,6 +569,9 @@ WorldView Session::view(float alpha) const {
     v.round = now.round;
     v.winner = now.winner;
     v.foesLeft = now.foesLeft;
+    v.felled = now.felled;
+    v.group = now.group;
+    v.twist = now.twist;
     v.teamScore[0] = now.teamScore[0];
     v.teamScore[1] = now.teamScore[1];
     v.points = now.points;
@@ -653,6 +661,11 @@ std::vector<u32> Session::takeRejectedCasts() { return std::exchange(m_rejected,
 void Session::setTeam(int team) {
     SetTeamMsg m;
     m.team = u8(team);
+    send(m, kChControl, true);
+}
+void Session::voteBots(u8 bots) {
+    BotVoteMsg m;
+    m.bots = bots;
     send(m, kChControl, true);
 }
 void Session::vote(const std::string& map, u8 mode, bool rematch) {

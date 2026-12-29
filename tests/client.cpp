@@ -468,14 +468,17 @@ TEST(conductor_the_night_breathes_and_the_lich_has_its_own_tune) {
     CHECK((now() == C{Tune::Lich, 2})); // until the wave is over
     f.v.round = 3;
     CHECK((now() == C{Tune::Night, 1}));
-    f.s.waves = 10;
-    f.v.round = 8;
-    CHECK((now() == C{Tune::Night, 1}));
     f.v.round = 9;
-    CHECK((now() == C{Tune::Night, 2})); // the last two waves
-    f.s.waves = 20;
+    f.v.twist = Twist::Horde;
+    CHECK((now() == C{Tune::Night, 2})); // a special wave
+    f.v.twist = Twist::None;
     f.v.round = 10;
-    CHECK((now() == C{Tune::Night, 1})); // a longer night takes longer
+    CHECK((now() == C{Tune::Night, 1}));
+    f.v.phase = Phase::MatchEnd; // it always ends. What counts is how far it went
+    f.v.winner = 1;
+    CHECK((now() == C{Tune::Lost, 0}));
+    f.s.proud = true;
+    CHECK((now() == C{Tune::Won, 0}));
 }
 TEST(conductor_plays_an_ending_when_the_match_is_decided) {
     Fight f(Mode::LastWizardStanding, 5, 4);

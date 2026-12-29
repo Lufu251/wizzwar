@@ -12,6 +12,7 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     killsToWin = lim.killsToWin > 0 ? lim.killsToWin : gd.tdm.killsToWin;
     timeLimit = lim.timeLimit > 0 ? lim.timeLimit : mode == Mode::Capture ? gd.capture.timeLimit : gd.tdm.timeLimit;
     scoreToWin = lim.scoreToWin > 0 ? lim.scoreToWin : arena.points.size() < 2 ? gd.capture.scoreToWinOnePoint : gd.capture.scoreToWin;
+    respawnTime = lim.respawnDelay;
     world.capture = mode == Mode::Capture;
     if (mode == Mode::Capture) points.resize(arena.points.size());
     roundsToWin = lim.roundsToWin > 0 ? lim.roundsToWin : gd.lws.roundsToWin;
@@ -227,11 +228,15 @@ void Match::beginWave() {
     phase = Phase::Playing;
     timer = roundTime = 0;
     world.friendlyPhase = false;
-    crew().night.begin(world, round, playerCount());
+    group = std::clamp(playerCount(), group, kMaxPlayers);
+    crew().night.begin(world, crew().foes, round, playerCount());
     foesLeft = m_crew->night.left(world, m_crew->foes);
 }
 
+Twist Match::twist() const { return isNight(mode) && m_crew ? m_crew->night.twist(gd, phase == Phase::RoundEnd ? round + 1 : round) : Twist::None; }
+
 void Match::breathe() {
+    m_crew->night.end(world);
     phase = Phase::RoundEnd;
     timer = gd.night.pause;
     world.friendlyPhase = true;
@@ -248,9 +253,7 @@ void Match::stepNight() {
     c.night.step(world, c.foes);
     foesLeft = c.night.left(world, c.foes);
     if (standing() == 0 && playerCount() > 0) return endMatch(MatchEnd::Score);
-    if (foesLeft > 0) return;
-    if (round >= int(gd.night.waves.size())) endMatch(MatchEnd::Score);
-    else breathe();
+    if (foesLeft == 0) breathe();
 }
 
 bool Match::onlyBotsFight() const {
@@ -299,6 +302,7 @@ void Match::scoreDeaths() {
     for (const auto& [victim, killer, reflected, fell, cause] : world.deaths) {
         Actor& v = world.actors[victim];
         ++stats[victim].deaths;
+        felled += isNight(mode) && v.foe != Foe::None && !v.raised;
         if (world.stats) {
             auto friends = [&](u8 id) { return id == victim || (id < kMaxActors && hasFriends(mode) && world.actors[id].team == v.team); };
             record.kill(cause, {killer, victim, friends(killer), friends(cause.mirror)}, fell);
@@ -368,7 +372,7 @@ void Match::stepPoints() {
     for (int t = 0; t < 2; ++t) teamScore[t] = int(m_held[t] + 0.001f);
 }
 
-float Match::respawnDelay() const { return mode == Mode::Sandbox ? gd.sandbox.respawnDelay : mode == Mode::Capture ? gd.capture.respawnDelay : gd.tdm.respawnDelay; }
+float Match::respawnDelay() const { return respawnTime > 0 ? respawnTime : mode == Mode::Sandbox ? gd.sandbox.respawnDelay : mode == Mode::Capture ? gd.capture.respawnDelay : gd.tdm.respawnDelay; }
 
 void Match::countTime() {
     record.seconds += kDt;
@@ -389,7 +393,7 @@ void Match::endMatch(MatchEnd why) {
     world.friendlyPhase = true;
     winner = kNoActor;
     if (isNight(mode)) {
-        if (why == MatchEnd::Score) winner = standing() > 0 ? 0 : 1;
+        if (why == MatchEnd::Score) winner = 1; // always the dead. What counts is how far it went
     } else if (isTeamMode(mode)) {
         if (teamScore[0] != teamScore[1]) winner = teamScore[0] > teamScore[1] ? 0 : 1;
     } else {

@@ -12,7 +12,7 @@ public:
         int goal = 0;          // kills, score or rounds to win
         float safeRadius = 0;  // of the whole map, Last Wizard Standing
         int best = 0;          // most rounds won by one wizard, Last Wizard Standing
-        int waves = 0;         // of The Long Night
+        bool proud = false;    // The Long Night: it went further than ever before
         int match = 0;         // which match this is: a new one starts quietly
         u8 slot = 0, team = 0; // us
     };

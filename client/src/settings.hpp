@@ -15,12 +15,24 @@ std::string bindingName(const Binding& b); // uses the player's keyboard layout
 
 Bindings defaultBindings();
 
+struct NightBest { int wave = 0, felled = 0; }; // how far the player got in The Long Night
+
+struct PracticeSetup { // what the player has practised last
+    enum Kind { Duel, Bots, Dummies, Dead };
+    int kind = Duel;
+    BotLevel level = BotLevel::Normal; // of the rival in a duel
+    std::string map;                   // empty = any
+    TrainingOptions options;
+};
+
 struct Settings {
     std::string name = "Wizard", address = "";
     int port = 27500;
     std::vector<RecentServer> servers; // where the player has been
     PlaySetup play;                    // the last match against bots
     PlaySetup night{1, BotLevel::Normal, u8(Mode::LongNight), ""}; // the last night without other people
+    PracticeSetup practice;
+    std::array<NightBest, kMaxPlayers> nights{}; // [size of the group - 1], on whatever server
     std::string lastMap = "pumpkin_hollow"; // of the last match, behind the menu
     HostSetup host;                    // the last game that friends could join. The password is not stored
     GraphicsOptions gfx;

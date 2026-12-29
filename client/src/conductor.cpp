@@ -11,7 +11,6 @@ Conductor::Stage Conductor::stage(const Session& s) {
     r.mode = s.matchInfo.mode;
     r.goal = r.mode == Mode::LastWizardStanding ? s.matchInfo.roundsToWin : r.mode == Mode::Capture ? s.matchInfo.scoreToWin : s.matchInfo.killsToWin;
     r.safeRadius = s.arena ? s.arena->safeRadius : 0;
-    r.waves = s.gd ? int(s.gd->night.waves.size()) : 0;
     r.match = s.matchCounter;
     r.slot = s.slot;
     if (const RosterEntry* me = s.player(s.slot)) r.team = me->team;
@@ -24,11 +23,11 @@ bool Conductor::decided(const WorldView& v, const Stage& s) {
     if (v.phase == Phase::MatchEnd) return true;
     return v.phase == Phase::RoundEnd && v.winner != kNoActor && s.goal > 0 && s.best >= s.goal; // the last round
 }
-bool Conductor::won(const WorldView& v, const Stage& s) { return v.winner == kNoActor || v.winner == (hasFriends(s.mode) ? s.team : s.slot); }
+bool Conductor::won(const WorldView& v, const Stage& s) { return isNight(s.mode) ? s.proud : v.winner == kNoActor || v.winner == (hasFriends(s.mode) ? s.team : s.slot); }
 
 int Conductor::tension(const WorldView& v, const Stage& s) const {
     if (v.phase != Phase::Playing || s.mode == Mode::Sandbox) return 0;
-    if (isNight(s.mode)) return (s.waves > 0 && v.round >= s.waves - 1) || (standing(v) == 1 && m_started > 1) ? 2 : 1; // the last waves, or everything depends on one
+    if (isNight(s.mode)) return v.twist != Twist::None || (standing(v) == 1 && m_started > 1) ? 2 : 1; // a special wave, or everything depends on one
     if (s.mode == Mode::LastWizardStanding) {
         const int n = standing(v);
         if (v.safeRadius < s.safeRadius * 0.995f || (n <= 2 && m_started > 2)) return 2; // the circle closes, or a duel is left

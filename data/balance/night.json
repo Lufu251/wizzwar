@@ -7,34 +7,70 @@
 
   // "health": like a wizard's 100       "speed", "turn", "size": shares of what a wizard has
   // "warning": seconds that the elements are to be seen before the spell comes       "pause": seconds between two spells, [least, most]
-  // "lead": how well they aim at where somebody is going to be, 0..1
+  // "lead": how well they aim at where somebody is going to be, 0..1. The aim is fixed a moment before a rock leaves: a late step aside always helps
   // Their spells do exactly what the same spells of a wizard do.
   "enemies": {
-    "thrower":     { "health": 65,  "speed": 0.62, "turn": 0.6,  "size": 1.0,  "warning": 0.8, "pause": [1.0, 1.9], "lead": 0.7 },
-    "frostbinder": { "health": 70,  "speed": 0.80, "turn": 0.8,  "size": 1.0,  "warning": 0.9, "pause": [0.6, 1.4], "lead": 0.3 },
+    "thrower":     { "health": 65,  "speed": 0.62, "turn": 0.6,  "size": 1.0,  "warning": 0.8, "pause": [1.0, 1.9], "lead": 0.9 },
+    "frostbinder": { "health": 70,  "speed": 0.80, "turn": 0.8,  "size": 1.0,  "warning": 0.9, "pause": [0.6, 1.4], "lead": 0.7 },
     "bulwark":     { "health": 140, "speed": 0.60, "turn": 0.05, "size": 1.25, "warning": 1.0, "pause": [1.2, 2.0], "lead": 0.0 },
-    "sapper":      { "health": 45,  "speed": 0.95, "turn": 1.0,  "size": 0.85, "warning": 0.8, "pause": [2.0, 3.2], "lead": 0.5 },
-    "lich":        { "health": 720, "speed": 0.70, "turn": 0.8,  "size": 1.4,  "warning": 1.1, "pause": [0.7, 1.5], "lead": 0.5 }
+    "sapper":      { "health": 45,  "speed": 0.95, "turn": 1.0,  "size": 0.85, "warning": 0.8, "pause": [2.0, 3.2], "lead": 0.7 },
+    "mender":      { "health": 60,  "speed": 0.80, "turn": 0.9,  "size": 1.0,  "warning": 0.7, "pause": [0.9, 1.6], "lead": 0.0 },
+    "rusher":      { "health": 80,  "speed": 0.72, "turn": 1.0,  "size": 1.08, "warning": 0.85, "pause": [1.4, 2.4], "lead": 0.4 },
+    "lich":        { "health": 720, "speed": 0.70, "turn": 0.8,  "size": 1.4,  "warning": 1.1, "pause": [0.7, 1.5], "lead": 0.7 }
   },
   "lich": {
     "healthMore": 0.85,  // for each further wizard, as a share of the health above. The only enemy that grows
     "raise": [1, 0.6],   // how many it calls at once
     "raiseTime": 3.0,    // seconds that it stands still for that
     "raisePause": 11,    // seconds until it does it again
-    "raiseBreak": 0.12   // taking this share of its health meanwhile stops it
+    "raiseBreak": 0.12,  // taking this share of its health meanwhile stops it
+    "burstWarning": 1.1, // seconds that it shows before it bursts around itself
+    "burstPause": 4,     // seconds between two bursts, on top of what the magicks need
+    "barrierPause": 6    // seconds between two barriers against beams
   },
 
-  // "phases": 1 = teleports, lightning and raising; 2 = Blizzard below two thirds of its health; 3 = Vortex below one third
+  // "phases": 1 = teleports, lightning, bursts and raising; 2 = Blizzard, meteors and Frost Nova below two thirds of its health; 3 = Vortex below one third
   "waves": [
-    { "thrower": [3, 2.5] },
-    { "thrower": [4, 2.5], "sapper": [1, 1.2] },
-    { "thrower": [3, 1.5], "frostbinder": [3, 2.5] },
-    { "thrower": [4, 2], "bulwark": [1, 1], "sapper": [2, 1.5] },
+    { "thrower": [2, 2.3] },
+    { "thrower": [3, 2.3], "sapper": [1, 1] },
+    { "thrower": [3, 1.5], "frostbinder": [2, 1.6] },
+    { "thrower": [3, 1.7], "bulwark": [1, 0.7], "sapper": [1, 1] },
     { "lich": [1, 0], "phases": 1 },
     { "frostbinder": [5, 3], "sapper": [3, 2] },
-    { "bulwark": [3, 2], "thrower": [5, 3] },
-    { "bulwark": [2, 2], "frostbinder": [4, 2.5], "sapper": [3, 1.5] },
-    { "thrower": [5, 3], "frostbinder": [3, 2], "bulwark": [2, 1.5], "sapper": [2, 1.5] },
+    { "bulwark": [2, 2], "thrower": [4, 2.5], "mender": [1, 0.5] },
+    { "rusher": [3, 2], "frostbinder": [3, 2], "sapper": [2, 1.5] },
+    { "thrower": [4, 2.5], "frostbinder": [2, 1.5], "bulwark": [1, 1], "sapper": [1, 1], "rusher": [2, 1], "mender": [1, 0.4] },
     { "lich": [1, 0], "thrower": [1, 1], "phases": 3 }
-  ]
+  ],
+
+  // The night has no end. After the waves above these come one after the other, again and again, and a Lich every "lichEvery" waves.
+  // All numbers "per wave" count from the last wave above. Health and damage go on growing for ever, so every night is over some time.
+  "endless": {
+    "mixes": [
+      { "thrower": [4, 2.5], "rusher": [2, 1.5], "mender": [1, 0.5] },
+      { "frostbinder": [4, 2.5], "bulwark": [2, 1.2], "sapper": [2, 1] },
+      { "bulwark": [2, 1.5], "thrower": [4, 2], "mender": [2, 0.6] },
+      { "rusher": [4, 2.5], "sapper": [2, 1.5], "frostbinder": [2, 1] }
+    ],
+    "count": 0.07, "most": 40,               // more enemies per wave, and never more than this
+    "atOnce": 0.08,                          // more of them up at the same time per wave. Never more than eight
+    "health": 0.1, "damage": 0.09,          // more per wave, each time of what it was before
+    "speed": 0.012, "speedMost": 1.25,       // faster per wave, and at most
+    "pause": 0.025, "pauseLeast": 0.6,       // shorter pauses between two spells per wave, and at least
+    "warning": 0.012, "warningLeast": 0.8,   // shorter warnings per wave, and at least: there always has to be time to react
+    "lead": 0.01,                            // aim better per wave
+    "lichEvery": 5,
+    // Champions: larger ones with an element. It does not harm them, and it blows up when they fall
+    "championsFrom": 11, "champions": [1, 0.35], "championsMore": 0.1,   // from this wave on, so many, and so much more per wave
+    "championHealth": 2.4, "championSize": 1.3, "championFuse": 0.9      // shares of the usual, seconds until it blows up
+  },
+  // Some waves are special. Every kind comes once before one comes again. Never together with a Lich: then it is the wave after
+  "twists": {
+    "from": 6, "every": 3,
+    "hordeCount": 1.7, "hordeHealth": 0.45, "hordeSpeed": 1.3,           // shares of the usual
+    "mines": 7,                                                          // of a minefield, from the start
+    "starPause": 1.5, "starFall": 1.15,                                  // seconds between two meteors, and how long they show where they fall
+    "mist": 9.5,                                                         // how far one can see
+    "risenHealth": 0.5                                                   // share of the health they get up with
+  }
 }

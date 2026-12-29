@@ -134,6 +134,20 @@ void Settings::load(const std::filesystem::path& file) {
             night.wizards = wizards;
             night.bots = BotLevel(bots);
         } catch (const std::exception&) {}
+        if (const json p = j.value("practice", json()); p.is_object()) try {
+            PracticeSetup s;
+            s.kind = glm::clamp(wholeNumber(p.at("kind")), 0, int(PracticeSetup::Dead));
+            s.level = BotLevel(glm::clamp(wholeNumber(p.at("level")), int(BotLevel::Easy), int(BotLevel::Hard)));
+            s.map = plainText(p.value("map", ""), 64);
+            s.options.dummies = glm::clamp(wholeNumber(p.at("many")), 0, kMaxDummies);
+            if (s.kind == PracticeSetup::Dead) s.options.foe = Foe(glm::clamp(wholeNumber(p.at("foe")), 1, kFoeCount - 1));
+            if (s.kind == PracticeSetup::Bots) s.options.bot = BotLevel(glm::clamp(wholeNumber(p.at("bot")), int(BotLevel::Easy), int(BotLevel::Hard)));
+            practice = s;
+        } catch (const std::exception&) {}
+        if (const json m = j.value("nights", json()); m.is_array())
+            for (size_t i = 0; i < std::min(m.size(), nights.size()); ++i) try {
+                nights[i] = {glm::clamp(wholeNumber(m[i].at(0)), 0, 65535), glm::clamp(wholeNumber(m[i].at(1)), 0, 65535)};
+            } catch (const std::exception&) {}
         if (const json p = j.value("host", json()); p.is_object()) try {
             HostSetup s;
             s.name = plainText(p.value("name", ""), 32);
@@ -144,6 +158,8 @@ void Settings::load(const std::filesystem::path& file) {
             const int mode = wholeNumber(p.at("mode"));
             s.play.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
             s.play.map = plainText(p.value("map", ""), 64);
+            s.play.voteBots = p.value("voteBots", true);
+            s.records = p.value("records", true);
             host = s;
         } catch (const std::exception&) {}
         if (const json m = j.value("servers", json()); m.is_array())
@@ -192,7 +208,10 @@ void Settings::save(const std::filesystem::path& file) const {
     if (look) j["look"] = writeLook(*look);
     j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", play.mode == kNoVote ? 0 : int(play.mode)}, {"map", play.map}};
     j["night"] = {{"wizards", night.wizards}, {"bots", int(night.bots)}};
-    j["host"] = {{"name", host.name}, {"port", host.port}, {"places", host.places}, {"bots", int(host.play.places)}, {"strength", int(host.play.bots)}, {"mode", host.play.mode == kNoVote ? 0 : int(host.play.mode)}, {"map", host.play.map}};
+    j["host"] = {{"name", host.name}, {"port", host.port}, {"places", host.places}, {"bots", int(host.play.places)}, {"strength", int(host.play.bots)}, {"mode", host.play.mode == kNoVote ? 0 : int(host.play.mode)}, {"map", host.play.map}, {"voteBots", host.play.voteBots != 0}, {"records", host.records}};
+    j["practice"] = {{"kind", practice.kind}, {"level", int(practice.level)}, {"map", practice.map}, {"many", practice.options.dummies}, {"foe", int(practice.options.foe)}, {"bot", int(practice.options.bot)}};
+    j["nights"] = json::array();
+    for (const NightBest& n : nights) j["nights"].push_back({n.wave, n.felled});
     j["servers"] = json::array();
     for (const RecentServer& r : servers) j["servers"].push_back({{"name", r.name}, {"address", r.address}, {"port", r.port}});
     for (int i = 0; i < kActionCount; ++i) j["keys"][kActionKeys[i]] = {keys[size_t(i)].mouse, keys[size_t(i)].code};

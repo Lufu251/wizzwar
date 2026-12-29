@@ -53,6 +53,32 @@ TEST(net_training_starts_on_every_map) {
     p.training.stop();
     CHECK(p.session.state == S::Offline && p.session.error.empty() && !p.training.active());
 }
+// The player only stands there: that is enough for a loss, the results and a rematch
+TEST(net_duel_is_a_real_match_up_to_the_rematch) {
+    Practice p;
+    p.training.play({2, BotLevel::Hard, u8(Mode::TeamDeathmatch), "", true}, "Ada");
+    REQUIRE(p.until(8, [&] { return p.session.state == S::Match && p.session.view(1).phase == Phase::Playing; }));
+    CHECK(p.training.duel && p.training.playing() && !p.training.practising());
+    CHECK(p.session.matchInfo.mode == Mode::TeamDeathmatch && p.session.matchInfo.killsToWin == kDuelKills);
+    CHECK(p.session.roster.players.size() == 2 && p.session.roster.players[0].team != p.session.roster.players[1].team);
+    CHECK(p.session.view(1).timer > kDuelTime - 5 && p.session.view(1).timer <= kDuelTime);
+    CHECK(p.session.arena->minPlayers <= 2);
+    const std::string map = p.session.matchInfo.mapId;
+    float longest = 0;
+    const bool over = p.until(110, [&] {
+        const WorldView v = p.session.view(1);
+        longest = std::max(longest, v.respawnIn);
+        return v.phase == Phase::MatchEnd;
+    });
+    REQUIRE(over);
+    const WorldView end = p.session.view(1);
+    CHECK(std::max(end.teamScore[0], end.teamScore[1]) == kDuelKills && end.winner != p.session.player(p.session.slot)->team);
+    CHECK(longest > kDuelPause - 0.3f && longest <= kDuelPause + 0.01f);
+    REQUIRE(p.until(2, [&] { return !p.session.lines.empty(); }));
+    p.session.setReady(true); // "Rematch"
+    REQUIRE(p.until(8, [&] { return p.session.state == S::Match && p.session.view(1).phase == Phase::Playing; }));
+    CHECK(p.session.matchInfo.mapId == map && p.session.view(1).teamScore[0] == 0 && p.session.view(1).teamScore[1] == 0);
+}
 #ifdef __linux__
 static long threads() { return std::distance(fs::directory_iterator("/proc/self/task"), {}); }
 static long sockets() {

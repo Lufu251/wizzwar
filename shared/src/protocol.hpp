@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 17; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 18; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -35,7 +35,7 @@ struct Token {
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Setup, Kick, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Setup, Kick, Records, BotVote, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -91,11 +91,19 @@ inline u8 modeFromKey(const std::string& key) { // kNoVote: the one of the map
         if (key == modeKey(u8(m))) return u8(m);
     return kNoVote;
 }
+struct BotVoteMsg { // how many bots the next matches should have. Stays until this player says something else or leaves
+    static constexpr Msg kId = Msg::BotVote;
+    u8 bots = kNoVote;
+    template <class A> void serialize(A& a) { a.raw(bots); if constexpr (A::reading) if (bots != kNoVote && bots >= kMaxPlayers) a.fail(); }
+};
+constexpr int kDuelKills = 5;
+constexpr float kDuelTime = 300, kDuelPause = 2; // seconds: the longest duel, and until somebody returns
 struct PlaySetup { // a match against bots, without other people
     int wizards = 6;            // with the player
     BotLevel bots = BotLevel::Normal;
     u8 mode = u8(Mode::TeamDeathmatch); // kNoVote = the one each map was made for
     std::string map;            // empty = another one every time
+    bool duel = false;          // against one bot, see kDuelKills
     bool operator==(const PlaySetup&) const = default;
 };
 struct SetupMsg { // only from the player whose game runs this server: what is played next
@@ -104,7 +112,8 @@ struct SetupMsg { // only from the player whose game runs this server: what is p
     BotLevel bots = BotLevel::Normal;
     u8 mode = kNoVote;          // Mode, kNoVote = by vote
     std::string map;            // empty = by vote
-    template <class A> void serialize(A& a) { a.en(places, kMaxPlayers + 1); a.en(bots, int(BotLevel::Count)); a.raw(mode); a.str(map, 64); }
+    u8 voteBots = 1;            // the players may vote on the number of bots
+    template <class A> void serialize(A& a) { a.en(places, kMaxPlayers + 1); a.en(bots, int(BotLevel::Count)); a.raw(mode); a.str(map, 64); a.en(voteBots, 2); }
 };
 struct KickMsg { // only from the same player: somebody has to go
     static constexpr Msg kId = Msg::Kick;
@@ -115,6 +124,7 @@ struct HostSetup { // a game that friends can join
     std::string name = "", password = "";
     int port = kDefaultPort, places = kMaxPlayers;
     SetupMsg play{4, BotLevel::Normal, kNoVote, ""};
+    bool records = true;   // keeps a list of the best nights, with names
 };
 struct LeaveSandboxMsg {
     static constexpr Msg kId = Msg::LeaveSandbox;
@@ -218,6 +228,7 @@ struct RosterEntry {
     u8 playing = 0;  // in the running match. The others wait in the lobby
     BotLevel bot = BotLevel::None;
     u16 look = 0; // see looks.hpp
+    u8 botVote = kNoVote; // how many bots they want
 };
 struct MapChoice { // a map that can be voted for
     std::string id, title;
@@ -247,6 +258,8 @@ struct RosterMsg { // lobby and scoreboard
     u16 timeLeft = 0;                  // same, in seconds
     u8 round = 0;                      // same
     u8 botPlaces = 0;                  // bots fill up to this many places, 0 = no bots
+    u8 voteBots = 0;                   // the number of bots can be voted on
+    u8 votedBots = kNoVote;            // the result: exactly so many, instead of filling up. kNoVote = nobody has voted
     BotLevel botLevel = BotLevel::Normal;
     u8 host = kNoActor;                // slot of the player whose game runs this server
     std::vector<RosterEntry> players;
@@ -282,6 +295,8 @@ struct RosterMsg { // lobby and scoreboard
         a.raw(timeLeft);
         a.raw(round);
         a.en(botPlaces, kMaxPlayers + 1);
+        a.en(voteBots, 2);
+        a.raw(votedBots);
         a.en(botLevel, int(BotLevel::Count));
         a.raw(host);
         a.size(players, kMaxPlayers);
@@ -295,6 +310,7 @@ struct RosterMsg { // lobby and scoreboard
             a.en(p.playing, 2);
             a.en(p.bot, int(BotLevel::Count));
             serializeLook(a, p.look);
+            a.raw(p.botVote);
         }
     }
 };
@@ -347,16 +363,24 @@ struct ActorState {
     float castTime = 0;
     u16 resistMask = 0; // one bit per element. Life: a heal shield is at work
     Foe foe = Foe::None;
-    u16 most = 0;       // enemies: their full health
+    float most = 0;     // enemies: their full health. It has no limit, so what they have left is sent as a share of it
     u8 state = 0;       // enemies: FoeState
+    Element aspect = Element::None; // enemies: a champion of this element
     template <class A> void serialize(A& a) {
         a.en(foe, kFoeCount);
-        if (foe != Foe::None) a.raw(most), a.raw(state);
+        if (foe != Foe::None) {
+            u16 share = most > 0 ? u16(std::min(65535.f, std::ceil(glm::clamp(health / most, 0.f, 1.f) * 65535))) : u16(0);
+            a.f32(most), a.raw(share), a.raw(state), a.raw(aspect);
+            if constexpr (A::reading) {
+                health = most * float(share) / 65535;
+                if (aspect != Element::None && int(aspect) >= kElementCount) a.fail();
+            }
+        }
         a.en(id, kMaxActors);
         a.raw(status);
         serializePos(a, pos);
         serializeAngle(a, facing);
-        a.quant(health, foe == Foe::None ? 100.f : 5.f); // a Lich has more than fits otherwise
+        if (foe == Foe::None) a.quant(health, 100);
         a.quant(ward, 100);
         serializeElements(a, queue);
         serializeElements(a, spell);
@@ -386,7 +410,7 @@ struct ProjectileState {
 };
 struct StructureState {
     u16 id = 0;
-    u8 owner = 0;
+    u8 owner = 0; // kNoActor: laid by nobody
     StructureKind kind{};
     ElementSet spell;
     Obb box;
@@ -396,7 +420,8 @@ struct StructureState {
     u8 index = 0;
     template <class A> void serialize(A& a) {
         a.raw(id);
-        a.en(owner, kMaxActors);
+        a.raw(owner);
+        if constexpr (A::reading) if (owner >= kMaxActors && owner != kNoActor) a.fail();
         a.en(kind, int(StructureKind::Count));
         a.raw(castSeq);
         a.raw(index);
@@ -424,6 +449,9 @@ struct SnapshotMsg {
     float timer = 0, safeRadius = 0;
     u8 round = 0, winner = kNoActor;
     u8 foesLeft = 0; // The Long Night
+    Twist twist{};   // what is special about this wave, or in the pause about the next one
+    u16 felled = 0;  // enemies defeated so far
+    u8 group = 0;    // the most wizards that were in this night at the same time
     i16 teamScore[2]{};
     u32 ackSeq = 0;  // last input of the receiving client that is included in this state
     PlayerCore self; // exact state for prediction
@@ -443,6 +471,9 @@ struct SnapshotMsg {
         a.raw(round);
         a.raw(winner);
         a.raw(foesLeft);
+        a.en(twist, int(Twist::Count));
+        a.raw(felled);
+        a.en(group, kMaxPlayers + 1);
         a.raw(teamScore[0]);
         a.raw(teamScore[1]);
         a.raw(ackSeq);
@@ -532,6 +563,36 @@ struct AwardsMsg { // at the end of a match: what was remarkable, and what every
             a.en(l.slot, kMaxPlayers);
             for (u16* v : {&l.damage, &l.friendDamage, &l.healed, &l.casts, &l.hits, &l.freezes, &l.onPoint, &l.longestLife, &l.best, &l.bestDamage}) a.raw(*v);
             serializeElements(a, l.bestElements);
+        }
+    }
+};
+
+struct NightRecord { // how far a group got in The Long Night
+    u16 wave = 0, felled = 0, seconds = 0; // the wave they reached, and the enemies they have defeated
+    u8 bots = 0;
+    std::string date;               // 2026-12-31
+    std::vector<std::string> names; // the people
+    bool beats(const NightRecord& o) const { return wave != o.wave ? wave > o.wave : felled > o.felled; }
+};
+constexpr int kNightsKept = 5;
+constexpr u8 kNoPlace = 0xff;
+struct RecordsMsg { // the best nights of this server: after the Welcome, and after every night
+    static constexpr Msg kId = Msg::Records;
+    u8 on = 0;                                             // it keeps them
+    u8 wizards = 0, place = kNoPlace;                      // the night that is just over: how many took part, and where it is on their list
+    std::array<std::vector<NightRecord>, kMaxPlayers> best; // [size of the group - 1], the best one first
+    template <class A> void serialize(A& a) {
+        a.en(on, 2);
+        a.en(wizards, kMaxPlayers + 1);
+        a.raw(place);
+        for (auto& list : best) {
+            a.size(list, kNightsKept);
+            for (NightRecord& r : list) {
+                a.raw(r.wave); a.raw(r.felled); a.raw(r.seconds); a.raw(r.bots);
+                a.str(r.date, 10);
+                a.size(r.names, kMaxPlayers);
+                for (std::string& n : r.names) a.str(n, 64);
+            }
         }
     }
 };

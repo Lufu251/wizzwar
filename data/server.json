@@ -7,6 +7,7 @@
   "voting": true,             // players vote for the next map and mode in the lobby. false = the rotation decides
   "bots": 4,                  // bots fill up to this many places and make room for everyone who joins. 0 = no bots
   "botStrength": "normal",    // "easy", "normal" or "hard"
+  "voteBots": true,           // players vote on the number of bots in the lobby. Then "bots" only counts until somebody has voted. Needs "voting"
   "mode": "map",              // "map" = by vote, or the mode each map was built for. "tdm", "lws", "capture" or "night" to force one mode
   "mapRotation": ["shattered_span", "sunken_courtyard", "ember_rift", "frostmere", "pumpkin_hollow", "harvest_vale", "moonwell",
                   "sunken_ruins", "forgotten_citadel", "overgrown_monastery", "crystal_cavern",
@@ -16,6 +17,7 @@
 
   "lobbyCountdownSeconds": 30, // once more than half of the players are ready, the match starts after this time without the others. 0 = it waits for everyone, at most 60
 
+  "nightRecords": "records/nights.json", // file with the best nights of The Long Night. It holds the names of the players, and everybody on the server sees it. "" = off
   "matchLog": "matches",      // folder for one small file per match, for wizzwar_stats. Without names and addresses. "" = off
 
   // 0 = use the value from data/balance/match.json
