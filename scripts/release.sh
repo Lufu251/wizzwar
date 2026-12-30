@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets the version, builds the Windows and the Linux version, runs all tests and packs both into build/dist.
+# Sets the version, builds the Windows and the Linux version, runs all tests and packs both, and the launcher, into build/dist.
 # Usage: scripts/release.sh 1.0.1     scripts/release.sh --clean: deletes the small Ubuntu again
 # Nothing is committed or uploaded; the last lines say what is left to do.
 #
@@ -85,6 +85,20 @@ pack() {
     for p in cgltf enet glm imgui miniaudio nlohmann-json sdl3 stb vk-bootstrap volk vulkan-headers vulkan-memory-allocator; do cp "$5/$p/copyright" "$d/licenses/$p.txt"; done
     sed "s/@VERSION@/$v/" scripts/release/README.txt >"$d/README.txt"
 }
+# launcher FOLDER_OF_THE_PROGRAMS ENDING STRIP: one program without a version in its name, so that the links to it never change
+launcher() {
+    "$3" -s -o "$tmp/wizzwar-launcher$2" "$1/wizzwar-launcher$2"
+    ! grep -qaF "$HOME" "$tmp/wizzwar-launcher$2" || fail "wizzwar-launcher$2 contains the path of your home folder"
+}
+# The launchers that people already have do not update themselves. They only find a game that looks like this
+fits_the_launcher() {
+    python3 -I - "$1" "$2" "$3" <<'P' || fail "the launcher could not install $1"
+import sys, tarfile, zipfile
+file, top, program = sys.argv[1:]
+names = zipfile.ZipFile(file).namelist() if file.endswith(".zip") else tarfile.open(file).getnames()
+sys.exit({n.split("/")[0] for n in names} != {top} or f"{top}/{program}" not in names)
+P
+}
 
 echo "Building Wizzwar $v for Linux and Windows. Progress: build/release-linux.log and build/release-windows.log"
 [ -e "$root/packages-ready" ] || echo "The first time this takes longer: Ubuntu and all libraries have to be set up."
@@ -104,8 +118,16 @@ cp /usr/share/licenses/mingw-w64-crt/COPYING.MinGW-w64-runtime.txt "$tmp/wizzwar
 sed -i 's/$/\r/' "$tmp/wizzwar-$v-windows-x64/README.txt"
 tar czf "$tmp/linux.tar.gz" --owner=0 --group=0 --numeric-owner -C "$tmp" "wizzwar-$v-linux-x64"
 (cd "$tmp" && python3 -I -c "import shutil, sys; shutil.make_archive('windows', 'zip', '.', sys.argv[1])" "wizzwar-$v-windows-x64")
+launcher "$root/src/build/linux/bin" "" strip
+launcher build/windows-cross/bin .exe x86_64-w64-mingw32-strip
+tar czf "$tmp/launcher.tar.gz" --owner=0 --group=0 --numeric-owner -C "$tmp" wizzwar-launcher # as a package, so that it stays a program
+(cd "$tmp" && python3 -I -m zipfile -c launcher.zip wizzwar-launcher.exe)
+fits_the_launcher "$tmp/linux.tar.gz" "wizzwar-$v-linux-x64" wizzwar
+fits_the_launcher "$tmp/windows.zip" "wizzwar-$v-windows-x64" wizzwar.exe
 mv "$tmp/linux.tar.gz" "$dist/wizzwar-$v-linux-x64.tar.gz"
 mv "$tmp/windows.zip" "$dist/wizzwar-$v-windows-x64.zip"
+mv "$tmp/launcher.tar.gz" "$dist/wizzwar-launcher-linux-x64.tar.gz"
+mv "$tmp/launcher.zip" "$dist/wizzwar-launcher-windows-x64.zip"
 
 notes=$dist/RELEASE_NOTES-$v.md
 [ -e "$notes" ] || cat >"$notes" <<N
@@ -115,12 +137,14 @@ notes=$dist/RELEASE_NOTES-$v.md
 
 ## Download
 
-| System | File |
-| --- | --- |
-| Windows 10 / 11, 64-bit | \`wizzwar-$v-windows-x64.zip\` |
-| Linux, 64-bit (Ubuntu 24.04 or newer, or similar) | \`wizzwar-$v-linux-x64.tar.gz\` |
+**You have the launcher?** Then you have nothing to do: it gets this version by itself.
 
-You need a graphics card and driver with Vulkan 1.3. Unpack everything into one folder and start \`wizzwar\`. \`README.txt\` explains how to host and join.
+| System | Launcher, keeps the game up to date | Only this version |
+| --- | --- | --- |
+| Windows 10 / 11, 64-bit | \`wizzwar-launcher-windows-x64.zip\` | \`wizzwar-$v-windows-x64.zip\` |
+| Linux, 64-bit (Ubuntu 24.04 or newer, or similar) | \`wizzwar-launcher-linux-x64.tar.gz\` | \`wizzwar-$v-linux-x64.tar.gz\` |
+
+You need a graphics card and driver with Vulkan 1.3. Unpack the launcher, start it and press Play. Without it, unpack everything into one folder and start \`wizzwar\`; \`README.txt\` explains how to host and join.
 
 The programs are not signed, so Windows may show a warning at the first start.
 N
@@ -129,6 +153,8 @@ cat <<N
 Done:
   $dist/wizzwar-$v-windows-x64.zip
   $dist/wizzwar-$v-linux-x64.tar.gz
+  $dist/wizzwar-launcher-windows-x64.zip
+  $dist/wizzwar-launcher-linux-x64.tar.gz
   $notes   <- write down what is new
 
 What is left to do:
@@ -136,5 +162,7 @@ What is left to do:
   2. git add -A && git commit -m "v$v"
      git tag v$v && git push origin main v$v
   3. On GitHub: Releases > Draft a new release, choose the tag v$v, title "Wizzwar v$v",
-     paste the release notes, add both packages, publish.
+     paste the release notes, add all four files, publish it as the latest release.
+     Always add the launcher too: the links in the README lead to the one of the latest release.
+     Do not rename anything, the launchers that people have look for exactly these names.
 N

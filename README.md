@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases">Download</a> ·
+  <a href="#start-playing">Download</a> ·
   <a href="#start-playing">Start playing</a> ·
   <a href="#the-maps">Maps</a> ·
   <a href="#controls">Controls</a> ·
@@ -141,7 +141,8 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 ### Alone
 
 - **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: *Normal* and *Hard* ones ward themselves against what you keep casting, put out their fire with water, and raise a wall when they are hurt and you have a free line to them. *Easy* ones do that only now and then, and often too late.
-- **Practice** has a **duel** against one bot, as in a real match: first to five, then a rematch or a stronger bot. Or try things out where nothing counts: against up to 8 bots, the enemies of The Long Night, or dummies that stand, walk, raise barriers or cast a spell of your choice at you.
+- A **duel**, also under **Play**, is you against one bot: first to five, then a rematch or a stronger bot.
+- **Practice** is for trying out spells, and nothing counts: on dummies that stand, walk, raise barriers or cast a spell of your choice at you, on up to 8 bots, or on the enemies of The Long Night.
 
 ## Made for game nights
 
@@ -155,13 +156,21 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 
 ## Start playing
 
-1. **Get the game** for Windows or Linux from the [releases page](../../releases) and unpack it, or [build it yourself](docs/building.md). You need a graphics card and driver with Vulkan 1.3.
+1. **Get the launcher** for [Windows](../../releases/latest/download/wizzwar-launcher-windows-x64.zip) or [Linux](../../releases/latest/download/wizzwar-launcher-linux-x64.tar.gz), unpack it, start it and press **Play**. It downloads the game, keeps it up to date and puts Wizzwar into your menu. You need a graphics card and driver with Vulkan 1.3.
 2. **One of you hosts:** choose **Host a game** in the main menu. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
 3. **Everyone else** chooses **Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address.
 
 **New here?** Choose **Tutorial** in the main menu: twelve short lessons, then a first match against easy bots.
 
-Everybody needs the same version of the game. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
+Everybody needs the same version of the game, and the launcher takes care of that. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
+
+### The launcher
+
+- **It updates by itself** whenever you start it, and shows what is new. Without internet you play the version you have.
+- **Your own things stay:** settings, maps you added, and files in `data` that you changed. If the game no longer works with a changed file, **Repair** puts the originals back and keeps a copy of yours in `my changes`.
+- **Where it is:** `%LOCALAPPDATA%\Wizzwar` on Windows, `~/.local/share/Wizzwar` on Linux, always for your user only. To remove the game, delete this folder and the entry in the menu. On Linux your settings are in there too.
+- **Windows may warn** at the first start, because the program is not signed: **More info**, then **Run anyway**.
+- **Without the launcher:** the [releases page](../../releases/latest) also has the plain packages, for example for a server. Or [build it yourself](docs/building.md).
 
 ## Controls
 

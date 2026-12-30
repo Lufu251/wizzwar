@@ -197,7 +197,7 @@ private:
     std::vector<std::string> mapsFor(MapsFor who);
     void mapChoice(std::string& map, MapsFor who);
     void mapsMenu();
-    void startPlaying();
+    void startPlaying(const PlaySetup& setup);
     void hostMenu();                             // before a game is open, and by its host from the lobby
     void internetPage();                         // how friends from elsewhere get in
     std::vector<std::string> ownPlaces();        // what friends in the same network have to enter

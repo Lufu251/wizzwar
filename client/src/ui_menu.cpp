@@ -40,7 +40,7 @@ void Ui::menus() {
     }
     if (trail.now() != Screen::Connect || m_session.state != S::Offline) m_lan.reset();
     if (m_training.active() && !(m_training.hosting() && m_session.state == S::Lobby)) return connecting();
-    if (!m_training.error.empty() && trail.now() == Screen::Main) trail.open(m_training.failed == Training::Kind::Bots ? m_training.night ? Screen::Night : m_training.duel ? Screen::Training : Screen::Play : m_training.failed == Training::Kind::Host ? Screen::Host : Screen::Training); // show why it ended
+    if (!m_training.error.empty() && trail.now() == Screen::Main) trail.open(m_training.failed == Training::Kind::Bots ? m_training.night ? Screen::Night : Screen::Play : m_training.failed == Training::Kind::Host ? Screen::Host : Screen::Training); // show why it ended
     if (m_session.state == S::Lobby) {
         // The last seconds can be heard, even if the player looks elsewhere
         const std::optional<double> startsIn = m_session.startsIn();
@@ -147,9 +147,9 @@ void Ui::mainMenu() {
         ImGui::SameLine();
         if (twoLines("Join a game", "You go to a friend", {half, 78})) trail.open(Screen::Connect);
         ImGui::Spacing();
-        if (button("Tutorial", {half, 48})) trail.open(Screen::Tutorial);
+        if (twoLines("Tutorial", "Learn to cast, step by step", {half, 72})) trail.open(Screen::Tutorial);
         ImGui::SameLine();
-        if (button("Practice", {half, 48})) trail.open(Screen::Training);
+        if (twoLines("Practice", "Try spells on dummies", {half, 72})) trail.open(Screen::Training);
         if (button("Spellbook", {half, 48})) trail.open(Screen::Spellbook);
         ImGui::SameLine();
         if (button("Your wizard", {half, 48})) trail.open(Screen::Wizard);
@@ -269,7 +269,7 @@ void Ui::lessonsMenu() {
             ImGui::Dummy({w, px(208)});
             ImGui::EndGroup();
             if (!go) continue;
-            if (!isNight(c.mode)) m_settings.play.mode = u8(c.mode);
+            if (!isNight(c.mode)) m_settings.play.mode = u8(c.mode), m_settings.play.duel = false;
             trail.open(isNight(c.mode) ? Screen::Night : Screen::Play);
         }
         ImGui::Spacing();
@@ -468,7 +468,7 @@ std::vector<std::string> Ui::mapList(bool night) {
 
 std::vector<std::string> Ui::mapsFor(MapsFor who) {
     std::vector<std::string> maps = mapList(who == MapsFor::Host && m_settings.host.play.mode == u8(Mode::LongNight));
-    if (const auto night = mapList(true); who == MapsFor::Practice && m_settings.practice.kind != PracticeSetup::Duel) maps.insert(maps.end(), night.begin(), night.end()); // there one may practise everywhere
+    if (const auto night = mapList(true); who == MapsFor::Practice) maps.insert(maps.end(), night.begin(), night.end()); // there one may practise everywhere
     return maps;
 }
 
@@ -569,38 +569,46 @@ static std::string modeHint(u8 mode, bool host, const GameData* gd) {
     }
 }
 
-void Ui::startPlaying() {
+void Ui::startPlaying(const PlaySetup& setup) {
     resume();
     m_firstMatch = false;
     m_connectAttempted = false;
     settingsChanged = true;
-    m_training.play(m_settings.play, m_settings.name);
+    m_training.play(setup, m_settings.name);
 }
 
 void Ui::playMenu() {
     if (beginPanel("##play", 1180, 0)) {
         PlaySetup& s = m_settings.play;
         title("Play");
-        static constexpr const char* modes[] = {"Team Deathmatch", "Last Wizard Standing", "Capture", "By map"};
+        static constexpr const char* modes[] = {"Duel", "Team Deathmatch", "Last Wizard Standing", "Capture", "By map"};
         static_assert(int(Mode::TeamDeathmatch) == 1 && int(Mode::Capture) == 3);
-        const int mode = choice("mode", modes, 4, s.mode == kNoVote ? 3 : s.mode - 1);
-        s.mode = mode == 3 ? kNoVote : u8(mode + 1);
-        middle(modeHint(s.mode, false, rules()), look::bright);
+        const int mode = choice("mode", modes, 5, s.duel ? 0 : s.mode == kNoVote ? 4 : s.mode);
+        s.duel = mode == 0;
+        s.mode = s.duel ? u8(Mode::TeamDeathmatch) : mode == 4 ? kNoVote : u8(mode);
+        middle(s.duel ? std::format("You against one bot. The first with {} kills wins.", kDuelKills) : modeHint(s.mode, false, rules()), look::bright);
         ImGui::Spacing();
         mapChoice(s.map, MapsFor::Play);
         ImGui::SameLine(0, px(28));
         ImGui::BeginGroup();
-        section("Who fights");
-        row("Wizards");
-        s.wizards = stepper("wizards", s.wizards, 2, kMaxPlayers, std::format("{} wizards", s.wizards), 250);
-        const bool teams = s.mode == u8(Mode::TeamDeathmatch) || s.mode == u8(Mode::Capture);
-        ImGui::SameLine(0, px(18));
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(11));
-        note(teams ? std::format("{} against {}", (s.wizards + 1) / 2, s.wizards / 2) : s.wizards == 2 ? "You and a bot" : std::format("You and {} bots", s.wizards - 1));
-        row("Bots");
+        section(s.duel ? "Your rival" : "Who fights");
+        if (!s.duel) {
+            row("Wizards");
+            s.wizards = stepper("wizards", s.wizards, 2, kMaxPlayers, std::format("{} wizards", s.wizards), 250);
+            const bool teams = s.mode == u8(Mode::TeamDeathmatch) || s.mode == u8(Mode::Capture);
+            ImGui::SameLine(0, px(18));
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(11));
+            note(teams ? std::format("{} against {}", (s.wizards + 1) / 2, s.wizards / 2) : s.wizards == 2 ? "You and a bot" : std::format("You and {} bots", s.wizards - 1));
+        }
+        row(s.duel ? "Strength" : "Bots");
         s.bots = BotLevel(choice("bots", kLevels, 3, int(s.bots) - 1) + 1);
+        if (s.duel) {
+            static constexpr const char* how[] = {"Takes its time, and misses often.", "Knows the spells, and uses them.", "Reacts fast, aims well and punishes mistakes."};
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(130));
+            note(how[int(s.bots) - 1]);
+        }
         const Arena* a = s.map.empty() ? nullptr : mapFile(s.map);
-        if (a && (s.wizards > a->maxPlayers || s.wizards < a->minPlayers)) note(std::format("{} is best with {} to {} wizards.", a->title, std::max(a->minPlayers, 2), a->maxPlayers), look::warn);
+        if (const int wizards = s.duel ? 2 : s.wizards; a && (wizards > a->maxPlayers || wizards < a->minPlayers)) note(std::format("{} is best with {} to {} wizards.", a->title, std::max(a->minPlayers, 2), a->maxPlayers), look::warn);
         section("What you take along");
         magickRow("Magicks", false, 130);
         ImGui::EndGroup();
@@ -611,7 +619,7 @@ void Ui::playMenu() {
         if (calmButton("Back", {220, 62})) back();
         ImGui::SameLine();
         ImGui::BeginDisabled(none);
-        if (button("Fight!", {-1, 62}, true)) startPlaying();
+        if (button(s.duel ? "Begin the duel" : "Fight!", {-1, 62}, true)) startPlaying(s);
         ImGui::EndDisabled();
     }
     endPanel();
@@ -897,24 +905,17 @@ void Ui::trainingMenu() {
     if (beginPanel("##training", 1240, 0)) {
         PracticeSetup& p = m_settings.practice;
         title("Practice");
-        static constexpr const char* kinds[] = {"Duel", "Bots", "Dummies", "The dead"};
-        const int kind = p.kind = choice("kind", kinds, 4, p.kind);
-        if (const int side = kind == PracticeSetup::Bots ? 1 : kind == PracticeSetup::Dead ? 2 : 0; kind != PracticeSetup::Duel && side != sideOf(p.options)) takeSide(p.options, side);
-        static constexpr const char* what[] = {"You against one bot, as in a real match: first to five.", "Bots that fight as in a match. Nothing counts, and you can change everything at any time.",
-                                               "Try your spells on somebody who does what you want. Nothing counts.", "The enemies of The Long Night, one kind at a time. Nothing counts."};
-        middle(what[kind], look::bright);
+        const int was = sideOf(p.options), side = choice("kind", kSides, 3, was);
+        if (side != was) takeSide(p.options, side);
+        static constexpr const char* what[] = {"Try your spells on somebody who does what you want. Nothing counts.", "Try your spells on bots that fight back. Nothing counts.",
+                                               "The enemies of The Long Night, one kind at a time. Nothing counts."};
+        middle(what[side], look::bright);
         ImGui::Spacing();
         mapChoice(p.map, MapsFor::Practice);
         ImGui::SameLine(0, px(28));
         ImGui::BeginGroup();
-        section(kind == PracticeSetup::Duel ? "Your rival" : "Against whom");
-        if (kind == PracticeSetup::Duel) {
-            row("Strength");
-            p.level = BotLevel(choice("level", kLevels, 3, int(p.level) - 1) + 1);
-            static constexpr const char* how[] = {"Takes its time, and misses often.", "Knows the spells, and uses them.", "Reacts fast, aims well and punishes mistakes."};
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(130));
-            note(how[int(p.level) - 1]);
-        } else practiceOptions(p.options);
+        section("Against whom");
+        practiceOptions(p.options);
         section("What you take along");
         magickRow("Magicks", false, 130);
         ImGui::EndGroup();
@@ -925,7 +926,7 @@ void Ui::trainingMenu() {
         if (calmButton("Back", {220, 62})) back();
         ImGui::SameLine();
         ImGui::BeginDisabled(maps.empty());
-        if (button(kind == PracticeSetup::Duel ? "Begin the duel" : "Start", {-1, 62}, true)) startPractice();
+        if (button("Start", {-1, 62}, true)) startPractice();
         ImGui::EndDisabled();
     }
     endPanel();
@@ -936,9 +937,8 @@ void Ui::startPractice() {
     resume();
     m_firstMatch = m_connectAttempted = false;
     settingsChanged = true;
-    if (p.kind == PracticeSetup::Duel) return m_training.play({2, p.level, u8(Mode::TeamDeathmatch), p.map, true}, m_settings.name);
     std::string map = p.map;
-    if (const auto small = mapList(p.kind == PracticeSetup::Dead); map.empty() && !small.empty()) map = small[std::random_device{}() % small.size()];
+    if (const auto small = mapList(p.options.foe != Foe::None); map.empty() && !small.empty()) map = small[std::random_device{}() % small.size()];
     m_training.options = p.options;
     m_training.start(map, m_settings.name);
 }
@@ -1461,10 +1461,8 @@ void Ui::pauseMenu() {
         if (button("Resume", {w, 58}, true)) resume();
         if (button("Spellbook", {w, 50})) trail.open(Screen::Spellbook);
         if (button("Settings", {w, 50})) trail.open(Screen::Settings);
-        if (alone && button(night ? "Change the group" : m_training.duel ? "Change the duel" : "Change the match", {w, 50})) trail.open(night ? Screen::Night : m_training.duel ? Screen::Training : Screen::Play);
+        if (alone && button(night ? "Change the group" : m_training.duel ? "Change the duel" : "Change the match", {w, 50})) trail.open(night ? Screen::Night : Screen::Play);
         if (training && button("Change map", {w, 50})) {
-            const int side = sideOf(m_training.options);
-            m_settings.practice.kind = side == 1 ? PracticeSetup::Bots : side == 2 ? PracticeSetup::Dead : PracticeSetup::Dummies;
             m_settings.practice.options = m_training.options;
             m_settings.practice.map = m_training.map;
             trail.open(Screen::Training);

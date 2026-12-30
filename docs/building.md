@@ -38,9 +38,19 @@ On Linux with MinGW-w64 (on Arch: `mingw-w64-gcc`), `rsync` and `python3`:
 scripts/release.sh 1.0.1
 ```
 
-This sets the version, builds and tests everything and puts both packages and a draft of the release notes into `build/dist`. It commits and uploads nothing, but prints the steps that are left. `--clean` deletes the small Ubuntu that it builds the Linux version in.
+This sets the version, builds and tests everything and puts both packages, the launcher for both systems and a draft of the release notes into `build/dist`. It commits and uploads nothing, but prints the steps that are left. `--clean` deletes the small Ubuntu that it builds the Linux version in.
 
 Which number: the last one for fixes, the middle one for new content or when old and new versions cannot play together, the first one for very big changes.
+
+### What the launcher relies on
+
+The launcher does not update itself, so the ones that people have must be able to install every later release. These things have to stay as they are:
+
+- the address of the repository, and the tag `v1.2.3` of a release that is marked as the latest
+- the names `wizzwar-1.2.3-windows-x64.zip` and `wizzwar-1.2.3-linux-x64.tar.gz`, and in each of them one folder with `wizzwar.exe` or `wizzwar` in it
+- both launcher files in every release, because the links in the README lead to the latest one
+
+It only installs a higher number than the one it has. To try it without touching your own installation: `wizzwar-launcher --root /tmp/w`. `--api URL` takes the releases from elsewhere, and `--picture STATE FILE` draws one state of the window.
 
 ## How it fits together
 
@@ -49,6 +59,7 @@ Which number: the last one for fixes, the middle one for new content or when old
 | `shared` | the simulation, spell rules, bots, data loading and network messages; used by both sides |
 | `server` | lobby, matches, match files. A library for the server program and for games inside the client |
 | `client` | Vulkan 1.3 renderer, input, sound, interface, prediction, reconnecting |
+| `launcher` | gets the newest release from GitHub, installs, repairs and starts it. Draws with SDL, so it also opens without Vulkan |
 | `tests` | rules, spells, matches, and real connections with latency, loss and interruptions |
 
 - **Network:** the server runs the only true simulation at 60 ticks per second. Clients send inputs, never results. They apply their own inputs at once through the same code (`shared/src/core.cpp`) and correct themselves with every snapshot. Change `kProtocolVersion` in `shared/src/protocol.hpp` with every change to the messages or that code.

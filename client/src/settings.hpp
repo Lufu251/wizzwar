@@ -18,11 +18,8 @@ Bindings defaultBindings();
 struct NightBest { int wave = 0, felled = 0; }; // how far the player got in The Long Night
 
 struct PracticeSetup { // what the player has practised last
-    enum Kind { Duel, Bots, Dummies, Dead };
-    int kind = Duel;
-    BotLevel level = BotLevel::Normal; // of the rival in a duel
-    std::string map;                   // empty = any
-    TrainingOptions options;
+    std::string map;         // empty = any
+    TrainingOptions options; // against whom, too
 };
 
 struct Settings {

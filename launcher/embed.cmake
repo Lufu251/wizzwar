@@ -1,0 +1,11 @@
+# Writes files into a .cpp, so that they are inside the program: cmake -DOUT=... "-DFILES=name=path;name=path" -P embed.cmake
+set(text "#include \"files.hpp\"\n\nnamespace wz::launcher::files {\n")
+foreach(entry ${FILES})
+    string(REGEX MATCH "^([^=]+)=(.*)$" _ "${entry}")
+    set(name ${CMAKE_MATCH_1})
+    file(READ "${CMAKE_MATCH_2}" hex HEX)
+    string(REGEX REPLACE "(................................)" "\\1\n" hex "${hex}")
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," hex "${hex}")
+    string(APPEND text "static const unsigned char ${name}Bytes[] = {\n${hex}};\nconst std::string_view ${name}(reinterpret_cast<const char*>(${name}Bytes), sizeof ${name}Bytes);\n")
+endforeach()
+file(WRITE "${OUT}" "${text}} // namespace wz::launcher::files\n")

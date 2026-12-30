@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 2.6.0 LANGUAGES C CXX)
+project(Wizzwar VERSION 2.7.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -71,6 +71,7 @@ add_custom_target(game_files ALL
 
 if(WIZZWAR_CLIENT)
     add_subdirectory(client)
+    add_subdirectory(launcher)
 endif()
 
 if(WIZZWAR_TESTS)
@@ -81,6 +82,10 @@ if(WIZZWAR_TESTS)
     target_include_directories(wizzwar_tests PRIVATE client/src)
     target_compile_definitions(wizzwar_tests PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
     target_link_libraries(wizzwar_tests PRIVATE hosting)
+    if(WIZZWAR_CLIENT)
+        target_sources(wizzwar_tests PRIVATE tests/launcher.cpp)
+        target_link_libraries(wizzwar_tests PRIVATE launching)
+    endif()
     add_test(NAME wizzwar_tests COMMAND wizzwar_tests)
 
     # Players without a picture, to fill a server

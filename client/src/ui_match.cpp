@@ -577,18 +577,19 @@ void Ui::summaryButtons() {
         const float quarter = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4 / m_scale;
         if (calmButton("Main menu", {quarter, 58})) return leaveMatch();
         ImGui::SameLine();
-        if (button("Change the duel", {quarter, 58})) paused = m_fromResults = true, trail.open(Screen::Training);
+        if (button("Change the duel", {quarter, 58})) paused = m_fromResults = true, trail.open(Screen::Play);
         ImGui::SameLine();
         const RosterEntry* rival = nullptr;
         for (const RosterEntry& p : m_session.roster.players)
             if (p.bot != BotLevel::None) rival = &p;
-        const BotLevel now = rival ? rival->bot : m_settings.practice.level;
+        const BotLevel now = rival ? rival->bot : m_settings.play.bots;
         const bool harder = now != BotLevel::Hard;
         if (button(harder ? "Stronger bot" : "Weaker bot", {quarter, 58})) {
-            m_settings.practice.kind = PracticeSetup::Duel;
-            m_settings.practice.level = BotLevel(int(now) + (harder ? 1 : -1));
-            m_settings.practice.map = m_session.matchInfo.mapId;
-            return startPractice();
+            m_settings.play.bots = BotLevel(int(now) + (harder ? 1 : -1));
+            PlaySetup again = m_settings.play;
+            again.duel = true;
+            again.map = m_session.matchInfo.mapId; // the same one, but whoever wants another every time keeps that
+            return startPlaying(again);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(m_nextStep != 0);

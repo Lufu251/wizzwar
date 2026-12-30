@@ -2,7 +2,8 @@
 
 Balance, maps and effects are commented JSON files in `data`. Which copy to edit:
 
-- **You downloaded the game:** the folder `data` next to the program. Nothing has to be built.
+- **You have the launcher:** `game/data` in `%LOCALAPPDATA%\Wizzwar` (Windows) or `~/.local/share/Wizzwar` (Linux). An update keeps the files that you added or changed. A new version may expect something that is missing in your changed file, and the release notes say so. **Repair** in the launcher puts the originals back and copies yours to `my changes`.
+- **You downloaded a package:** the folder `data` next to the program. Nothing has to be built.
 - **You built it yourself:** the folder `data` of the source code, and then build again. Nothing is compiled, but every build copies this folder next to the program (`build/<preset>/bin/data`) and overwrites what you changed there. The checks and scripts below read the folder of the source code too.
 
 ## Balance
