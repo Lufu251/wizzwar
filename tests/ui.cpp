@@ -488,10 +488,10 @@ static float lost(std::initializer_list<Element> e, u8 button, float distance, f
     Field f;
     const u8 caster = f.add({distance, 0}, 0);
     f.w.teams = true;
-    f.w.actors[0].health = healed ? 20 : 100;
+    f.w.actors[0].health = healed ? 50 : 100;
     f.cast(caster, e, button, {0, 0}, hold);
     f.run(wait);
-    if (healed) *healed = f.w.actors[0].health - 20;
+    if (healed) *healed = f.w.actors[0].health - 50;
     return 100 - f.w.actors[0].health;
 }
 TEST(mixture_numbers_match_the_real_spells) {

@@ -110,6 +110,9 @@ private:
     void attacks(const Scene& c, Plan& best);
     void magicks(const Scene& c, Plan& best);
     void help(const Scene& c, Plan& best);
+    float healing(const Scene& c, float health) const;        // what healing oneself is worth with this much health
+    bool beamHits(const Scene& c) const;                      // as seen, so as late as everything else
+    bool letGo(const Scene& c) const;                         // of a beam: something else matters more now
     float harm(const Scene& c, const ElementSet& s, const Sight::Wizard& t, bool clever, float scale) const;
     void act(const Scene& c, InputCmd& in);
     vec2 aimAt(const Scene& c);
@@ -136,9 +139,11 @@ private:
 
     vec2 m_dodge{0};
     float m_dodging = 0;
+    bool m_dodgeShot = false; // a rock or shard, not a beam
     std::array<u32, 8> m_judged{}; // the last things it decided about whether to dodge: several can come at once
     u32 m_nextJudged = 0;
-    float m_beamed = 0;
+    float m_beamed = 0; // hit by a beam
+    float m_missed = 0; // how long the own beam has been seen to hit nothing
 
     std::vector<vec2> m_way;
     vec2 m_goal{0};

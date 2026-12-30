@@ -144,7 +144,7 @@ void Bot::watchOut(const Scene& c) {
     m_beamed = std::max(0.f, m_beamed - kDt);
     const vec2 from = c.s.wizards[c.self].pos;
     const float late = float(c.w.tick - c.s.tick) * kDt;
-    auto step = [&](vec2 threat, vec2 source, u32 id) {
+    auto step = [&](vec2 threat, vec2 source, u32 id, bool shot) {
         if (m_dodging > 0 || std::find(m_judged.begin(), m_judged.end(), id) != m_judged.end()) return;
         m_judged[m_nextJudged++ % m_judged.size()] = id;
         if (!chance(c.skill.dodge)) return;
@@ -154,6 +154,7 @@ void Bot::watchOut(const Scene& c) {
             if (c.nav.straight(c.pos, c.pos + d * 2.2f, m_danger, m_walls)) {
                 m_dodge = d;
                 m_dodging = 0.38f;
+                m_dodgeShot = shot;
                 return;
             }
     };
@@ -163,7 +164,7 @@ void Bot::watchOut(const Scene& c) {
         if (speed < 1) continue;
         const vec2 d = p.vel / speed, at = p.pos + p.vel * late, to = c.pos - at;
         const float along = glm::dot(to, d);
-        if (along > 0 && along < speed * 0.7f && std::abs(cross2(d, to)) < p.radius + 1.0f) step(d, at, u32(p.id) + 1);
+        if (along > 0 && along < speed * 0.7f && std::abs(cross2(d, to)) < p.radius + 1.0f) step(d, at, u32(p.id) + 1, true);
     }
     for (u8 i = 0; i < kMaxActors; ++i) {
         const Sight::Wizard& o = c.s.wizards[i];
@@ -176,7 +177,7 @@ void Bot::watchOut(const Scene& c) {
             if (m_beamed <= 0 && hostile(c, i)) m_target = i, m_targetTime = 0.8f;
             m_beamed = 0.35f;
         }
-        step(dirFromAngle(o.facing), o.pos, u32(100000 + int(i)) + u32(std::max(0.f, float(c.s.tick) - o.castTime * kTickRate) / 30) * 16);
+        step(dirFromAngle(o.facing), o.pos, u32(100000 + int(i)) + u32(std::max(0.f, float(c.s.tick) - o.castTime * kTickRate) / 30) * 16, false);
     }
 }
 
@@ -235,7 +236,7 @@ bool Bot::wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const {
     switch (forwardForm(p.spell)) {
     case Form::Barrier: return false;
     case Form::Spray: return friendInWay(c, c.pos + glm::normalize(at - c.pos + vec2(1e-4f, 0)) * gd.sprayRange(p.spell), 1.8f);
-    case Form::Lightning: return friendInWay(c, at, 2.f) || near(at, gd.lightning.jumpRange * 0.7f);
+    case Form::Lightning: return friendInWay(c, at, 2.f) || near(at, gd.lightning.jumpRange);
     case Form::Projectile: return friendInWay(c, at, p.spell.has(Earth) ? 1.3f : 2.2f);
     default: return friendInWay(c, at, 1.1f);
     }
@@ -333,13 +334,18 @@ void Bot::attacks(const Scene& c, Plan& best) {
             time += p.hold;
             break;
         }
-        case Form::Beam:
+        case Form::Beam: {
             if (mirror && c.skill.choice > 0.3f) continue;
             if (far > gd.beam.range - 1) continue;
             p.hold = random(0.9f, 1.8f);
-            amount = harm(c, m.spell, t, clever, gd.beam.damageScale) * p.hold * (0.85f - 0.25f * moving);
-            time += p.hold;
+            // Longer as long as it hits, see act(). With a steady hand it is on somebody three quarters of the time, whether they run or not (measured).
+            // Close up it costs up to twice the health that it does from beyond the reach of lightning: a beam makes slow
+            const float rate = harm(c, m.spell, t, clever, gd.beam.damageScale) * 0.75f * glm::mix(0.8f, 1.f, glm::smoothstep(6.f, gd.lightning.range, far));
+            const float held = std::min(glm::mix(p.hold, gd.beam.maxDuration, 0.4f), std::max(0.3f, left / std::max(rate, 1.f)));
+            amount = rate * held;
+            time += held;
             break;
+        }
         case Form::Lightning:
             if (far > gd.lightning.range) continue;
             p.hold = 0.04f;
@@ -395,18 +401,25 @@ void Bot::magicks(const Scene& c, Plan& best) {
     }
 }
 
+float Bot::healing(const Scene& c, float health) const {
+    const GameData& gd = c.w.gd;
+    const float missing = gd.wizard.health - health;
+    if (missing <= 12) return 0;
+    const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(c.skill.elements) * gd.self.healScale * std::max(0.f, 1 - c.me.tired / gd.self.healReserve));
+    // More and more urgent from 70 down to 35, where a single rock can be the end. Without anybody around there is time for it anyway
+    return gain * std::max(m_target != kNoActor ? 0.f : 0.6f, 1.8f * glm::clamp((70 - health) / 35, 0.f, 1.f));
+}
+
 // Healing, for oneself and for friends, and shields
 void Bot::help(const Scene& c, Plan& best) {
     const GameData& gd = c.w.gd;
-    const float missing = gd.wizard.health - c.me.health;
     const bool danger = m_target != kNoActor;
-    if (missing > 12 && (!danger || c.me.health < 70)) {
+    if (const float worth = healing(c, c.me.health); worth > 0) {
         Plan p;
         p.n = c.skill.elements;
         for (int i = 0; i < p.n; ++i) p.keys[size_t(i)] = Life, p.spell.add(Life);
         p.button = BtnSelf;
-        const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(p.n) * gd.self.healScale * std::max(0.f, 1 - c.me.tired / gd.self.healReserve));
-        consider(c, p, gain * (c.me.health < 35 ? 1.8f : c.me.health < 60 ? 0.8f : danger ? 0.2f : 0.6f), gd.self.cooldown, best);
+        consider(c, p, worth, gd.self.cooldown, best);
     }
     const bool clever = chance(c.skill.combos);
     if (clever && danger && c.me.ward <= 0 && c.me.resistMask == 0 && c.me.regen <= 0) {
@@ -466,6 +479,23 @@ void Bot::drop(InputCmd& in, float pause) {
     m_pause = pause;
 }
 
+bool Bot::beamHits(const Scene& c) const {
+    const Sight::Wizard &me = c.s.wizards[c.self], &o = c.s.wizards[m_plan.target];
+    const vec2 to = o.pos - me.pos, dir = dirFromAngle(me.facing);
+    const float along = glm::dot(to, dir);
+    if (along < 0 || along > c.w.gd.beam.range || std::abs(cross2(dir, to)) > c.w.gd.beam.width + c.w.gd.wizard.radius || !clear(c, me.pos, o.pos)) return false;
+    return std::none_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.kind == StructureKind::Barrier && rayObb(me.pos, dir, along, t.box, 0.2f); });
+}
+
+bool Bot::letGo(const Scene& c) const {
+    const Sight::Wizard& t = m_known[m_plan.target].w;
+    const float rate = harm(c, m_plan.spell, t, c.skill.combos > 0.5f, c.w.gd.beam.damageScale);
+    if (m_missed <= 0 && t.health + t.ward < rate * 0.6f) return false; // nearly done
+    if (m_dodging > 0 && m_dodgeShot) return true;
+    // The same weighing as when it chooses a spell, so it does not begin what it would let go of at once. Who is tired of healing goes on
+    return healing(c, c.s.wizards[c.self].health) / (c.w.gd.self.cooldown + float(c.skill.elements) * c.skill.pressTime + 0.15f) > rate;
+}
+
 // Runs the plan. Whatever it leaves free of "in" belongs to walking
 void Bot::act(const Scene& c, InputCmd& in) {
     const PlayerCore& me = c.me.core;
@@ -501,7 +531,7 @@ void Bot::act(const Scene& c, InputCmd& in) {
         if (me.cooldown > 0.02f) return;
         in.aim = at;
         in.buttons = u8(in.buttons & ~BtnMove) | m_plan.button;
-        m_time = 0;
+        m_time = m_missed = 0;
         ++casts;
         if (m_plan.button == BtnCast) m_step = Step::Hold;
         else m_step = Step::Think, m_pause = random(0.3f, 1) * c.skill.pause;
@@ -510,6 +540,17 @@ void Bot::act(const Scene& c, InputCmd& in) {
     // Hold
     const bool sustained = me.cast == CastState::Beam || me.cast == CastState::Spray;
     bool stop = m_time >= m_plan.hold;
+    if (me.cast == CastState::Beam && !m_plan.friendly && !lost) {
+        m_error *= 1 - kDt / (2.5f * std::max(c.skill.reaction, 0.1f)); // the beam shows where it goes
+        if (c.s.wizards[c.self].cast == CastState::Beam) m_missed = beamHits(c) ? 0.f : m_missed + kDt;
+        const bool danger = std::any_of(m_danger.begin(), m_danger.end(), [&](const NavGrid::Avoid& z) { return glm::length(z.pos - c.pos) < z.radius; });
+        stop = stop && (m_missed > 0.3f || danger || m_idle > 3.8f); // goes on for as long as it is worth it, but does not take root
+        if (letGo(c)) { // free to step aside or to heal
+            m_step = Step::Think;
+            m_pause = 0;
+            return;
+        }
+    }
     if (sustained) {
         if (lost || wouldHitFriend(c, m_plan, guess(c, m_plan.target))) stop = true;
         else if (m_plan.friendly && m_known[m_plan.target].w.health > gd.wizard.health - 3) stop = true;

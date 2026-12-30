@@ -100,7 +100,7 @@ GameData parseGameData(const std::string& text) {
                         num(j, "damageScaleMin", 0, 50), num(j, "damageScaleMax", 0, 50), num(j, "radius", 0.05f, 1.5f),
                         num(j, "lifetime", 0.1f, 10), int(num(j, "count", 1, 10)), int(num(j, "countPerExtraIce", 0, 5)),
                         num(j, "spreadMaxDegrees", 0, 180) * kDeg, num(j, "spreadMinDegrees", 0, 180) * kDeg,
-                        num(j, "extraElementScale", 0, 10), num(j, "moveSpeedScale", 0, 2)};
+                        num(j, "extraElementScale", 0, 10), num(j, "moveSpeedScale", 0, 2), j.contains("structureScale") ? num(j, "structureScale", 0, 50) : 0.f}; // servers before 2.5.0 do not send it
         }
         {
             const json& j = sec(f, "forms", "beam");

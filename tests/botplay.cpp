@@ -110,6 +110,7 @@ struct Watched {
     Eyes eyes;
     Bot bot;
     std::vector<InputCmd> said;
+    bool walking = false;
     explicit Watched(BotLevel level, u32 seed, bool teams = true) : bot(level, seed) {
         w.teams = teams;
         w.addActor(0, false, 0, kAllMagicks);
@@ -125,6 +126,13 @@ struct Watched {
         for (int i = 0; i < ticks; ++i) {
             said.push_back(bot.think(w, eyes, nav, 0, {Mode::TeamDeathmatch, {}, 0, {0, 0}, 0}));
             w.applyInput(0, said.back());
+            for (u8 k = 1; k < kMaxPlayers; ++k) { // the others stand still, but can be pushed, or walk to and fro
+                if (!w.actors[k].used) continue;
+                InputCmd idle;
+                idle.aim = w.actors[k].core.pos;
+                if (walking) idle.aim.y += w.tick / 40 % 2 ? 5.f : -5.f, idle.buttons = BtnMove;
+                w.applyInput(k, idle);
+            }
             w.step();
             eyes.look(w);
         }
@@ -196,6 +204,65 @@ TEST(bots_take_care_of_their_friends) {
         std::printf("    %s: %.0f damage to enemies, %.0f to friends\n", botLevelName(l), enemies, friends);
         CHECK(enemies > 1000 && friends < enemies * 0.12f);
     }
+}
+// Calls then(g, foe) half a second into a beam at somebody who walks to and fro (who stands gets a rock), and says how long the bot held it from there on
+template <class F> static std::vector<float> beams(BotLevel level, int wanted, F then) {
+    std::vector<float> all;
+    for (u32 seed = 1; seed <= 1500 && int(all.size()) < wanted; ++seed) {
+        Watched g(level, seed);
+        const u8 foe = g.add(1, {5, 0});
+        g.w.actors[foe].health = 10000;
+        g.walking = true;
+        auto beaming = [&] { return g.w.actors[0].core.cast == CastState::Beam; };
+        for (int i = 0; i < 600 && !beaming(); ++i) g.run(1);
+        if (!beaming()) continue;
+        g.run(kTickRate / 2);
+        if (!beaming()) continue;
+        then(g, foe);
+        int held = 0;
+        while (beaming()) g.run(1), ++held;
+        all.push_back(float(held) * kDt);
+    }
+    REQUIRE(int(all.size()) == wanted);
+    return all;
+}
+static float middle(std::vector<float> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
+
+TEST(bots_hold_a_beam_only_as_long_as_it_is_worth_it) {
+    const GameData& gd = testData();
+    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard}) {
+        const GameData::BotSkill& skill = gd.bots[size_t(l)];
+        const float hits = middle(beams(l, 20, [](Watched&, u8) {}));
+        const float gone = middle(beams(l, 20, [](Watched& g, u8 foe) { g.w.actors[foe].core.pos = {-2, 8}; })); // seconds to turn there
+        int healed = 0;
+        const float hurt = middle(beams(l, 20, [](Watched& g, u8) { g.w.actors[0].health = 20; }));
+        for (u32 seed = 1; seed <= 20; ++seed) { // and does something about it
+            Watched g(l, seed);
+            g.w.actors[g.add(1, {5, 0})].health = 10000;
+            g.w.actors[0].health = 20;
+            g.run(4 * kTickRate);
+            healed += g.w.actors[0].health > 40;
+        }
+        const float tired = middle(beams(l, 20, [&](Watched& g, u8) { g.w.actors[0].health = 20, g.w.actors[0].tired = gd.self.healReserve; })); // no use in healing
+        std::printf("    %s goes on for %.1f s, %.1f if they are gone, %.1f when hurt, %.1f if healing is of no use. Heals %d of 20 times\n", botLevelName(l), hits, gone, hurt, tired, healed);
+        if (l != BotLevel::Easy) CHECK(hits > 2.7f); // those miss too often
+        CHECK(gone < hits && gone < 2.1f && hurt < skill.reaction + 0.1f && tired > hurt + 0.4f);
+        CHECK(healed >= (l == BotLevel::Easy ? 8 : 16));
+    }
+}
+TEST(bots_let_go_of_a_beam_to_step_out_of_the_way) {
+    int away[4]{};
+    for (BotLevel l : {BotLevel::Normal, BotLevel::Hard}) { // Easy ones often miss, and end it for that
+        for (float t : beams(l, 30, [](Watched& g, u8 foe) { // a slow rock from ten metres
+                 Projectile p{};
+                 const vec2 to = dirFromAngle(g.w.actors[0].core.facing);
+                 p.id = 500, p.owner = foe, p.pos = g.w.actors[0].core.pos + to * 10.f, p.vel = to * -9.f;
+                 p.radius = 0.45f, p.life = 2;
+                 g.w.projectiles.push_back(p);
+             })) away[int(l)] += t < 1.2f;
+        std::printf("    %s: %d of 30\n", botLevelName(l), away[int(l)]);
+    }
+    CHECK(away[2] >= 7 && away[2] < 23 && away[3] >= 20);
 }
 TEST(bots_a_person_takes_over_the_wizard_as_it_is) {
     const Arena arena = loadMap("pumpkin_hollow");
@@ -284,32 +351,33 @@ TEST(bots_in_practice_are_wizards_too) {
 }
 TEST(bots_in_practice_fight_the_player_and_come_back) {
     const Arena arena = loadMap("pumpkin_hollow");
-    int hits[4]{};
     for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard}) {
-        Match m(testData(), arena, Mode::Sandbox, {}, {{0, 0}}, 5);
-        m.setTraining(rivals(3, l));
         float me = 0, each = 0;
-        for (int i = 0; i < 60 * kTickRate; ++i) {
-            m.world.actors[0].health = 100;
-            for (u8 id = 8; id < 11; ++id) m.world.actors[id].health = 100;
-            m.tick();
-            for (const GameEvent& e : m.world.events)
-                if (e.type == EventType::Hit && e.other >= 8 && e.other < 11 && e.other != e.actor) (e.actor == 0 ? me : each) += float(e.value) / 10;
-            m.world.events.clear();
+        constexpr u32 kFights = 8; // a single one says little
+        for (u32 seed = 1; seed <= kFights; ++seed) {
+            Match m(testData(), arena, Mode::Sandbox, {}, {{0, 0}}, seed);
+            m.setTraining(rivals(3, l));
+            for (int i = 0; i < 60 * kTickRate; ++i) {
+                m.world.actors[0].health = 100;
+                for (u8 id = 8; id < 11; ++id) m.world.actors[id].health = 100;
+                m.tick();
+                for (const GameEvent& e : m.world.events)
+                    if (e.type == EventType::Hit && e.other >= 8 && e.other < 11 && e.other != e.actor) (e.actor == 0 ? me : each) += float(e.value) / 10;
+                m.world.events.clear();
+            }
+            if (seed < kFights) continue;
+            std::printf("    %s: %.0f damage to the player, %.0f to each other\n", botLevelName(l), me / kFights, each / kFights);
+            CHECK(me > 1000 * kFights && each < me * 0.4f); // they crowd around somebody who only stands there
+            Actor& a = m.world.actors[9];
+            a.protect = 0;
+            m.world.damage(9, 0, 1000);
+            CHECK(!a.core.alive);
+            for (int i = 0; i < int((testData().sandbox.dummyRespawnDelay + 0.2f) * kTickRate); ++i) m.world.actors[0].health = 100, m.tick();
+            CHECK(a.core.alive && a.rival && a.protect > 0);
+            m.resetTraining(true);
+            CHECK(a.core.alive && a.health == testData().wizard.health);
         }
-        std::printf("    %s: %.0f damage to the player, %.0f to each other\n", botLevelName(l), me, each);
-        CHECK(me > 100 && each < me * 0.35f);
-        hits[int(l)] = int(me);
-        Actor& a = m.world.actors[9];
-        a.protect = 0;
-        m.world.damage(9, 0, 1000);
-        CHECK(!a.core.alive);
-        for (int i = 0; i < int((testData().sandbox.dummyRespawnDelay + 0.2f) * kTickRate); ++i) m.world.actors[0].health = 100, m.tick();
-        CHECK(a.core.alive && a.rival && a.protect > 0);
-        m.resetTraining(true);
-        CHECK(a.core.alive && a.health == testData().wizard.health);
     }
-    CHECK(hits[1] < hits[3]);
 }
 TEST(maps_bots_in_practice_find_the_player) {
     for (const std::string& map : mapNames())

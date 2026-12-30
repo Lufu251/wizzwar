@@ -106,7 +106,7 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
             o.damage = each * gd.shards.damageScaleMin * float(count);
             o.damageMost = each * gd.shards.damageScaleMax * float(count);
             o.healing = healOf(s, gd, gd.shards.extraElementScale * gd.shards.damageScaleMax * float(count));
-            o.facts = {std::format("If all {} shards hit", count), "Hold to charge: less spread, further"};
+            o.facts = {std::format("If all {} shards hit", count), gd.shards.structureScale > 0 ? "Hold to charge: less spread, further" : "Hold to charge: less spread. Walls stop them"};
         }
         break;
     case Form::Beam:

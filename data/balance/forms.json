@@ -10,13 +10,15 @@
   },
   // Ice: a spread of shards. Charging tightens the spread.
   "shards": {
-    "chargeTime": 0.8, "speedMin": 18, "speedMax": 28, "damageScaleMin": 0.6, "damageScaleMax": 1.1,
+    "chargeTime": 0.8, "speedMin": 18, "speedMax": 28, "damageScaleMin": 0.45, "damageScaleMax": 1.1,
     "radius": 0.22, "lifetime": 0.75, "count": 5, "countPerExtraIce": 2,
-    "spreadMaxDegrees": 46, "spreadMinDegrees": 12, "extraElementScale": 0.35, "moveSpeedScale": 0.7
+    "spreadMaxDegrees": 46, "spreadMinDegrees": 12, "moveSpeedScale": 0.7,
+    "extraElementScale": 0.2,   // share of the other elements in EVERY shard: with five of them, 0.2 is their full damage once
+    "structureScale": 0         // damage to walls: none, only what flies past a wall hits whoever is behind it
   },
-  "beam":  { "range": 17, "width": 0.25, "maxDuration": 3.5, "damageScale": 0.78, "healScale": 1.3,   // healScale: for Life
+  "beam":  { "range": 17, "width": 0.25, "maxDuration": 3.5, "damageScale": 1.0, "healScale": 1.3,   // healScale: for Life
              "structureScale": 1.3,   // damage to walls
-             "turnRate": 1.9, "moveSpeedScale": 0.35,
+             "turnRate": 2.4, "moveSpeedScale": 0.5,
              "maxReflections": 3 },   // off pure Shield barriers; "range" is the length of the whole path
   "lightning": { "range": 10, "coneDegrees": 34, "jumpRange": 5.5, "maxTargets": 4, "jumpFalloff": 0.75, "damageScale": 1.0,
                  "cooldown": 1.2 },  // it always hits at once, so it needs a longer pause

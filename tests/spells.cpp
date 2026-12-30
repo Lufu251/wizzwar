@@ -80,6 +80,38 @@ TEST(ice_is_a_spread_that_hits_harder_up_close) {
     CHECK(loss[0] > loss[1]);
     CHECK(loss[1] > 0);
 }
+TEST(ice_with_other_elements_is_no_stronger_than_the_hardest_rock) { // each of the five shards carries the others: lightning and arcane once took 106
+    const GameData& gd = testData();
+    auto most = [&](std::initializer_list<Element> keys, float charge) { // right in front of the victim, so that all of them hit
+        Stage s;
+        const u8 t = s.add({1.7f, 0});
+        s.a(t).health = 1000;
+        s.queue(keys);
+        s.run(charge, BtnCast);
+        s.run(0.5f);
+        return 1000 - s.a(t).health;
+    };
+    const float rock = most({Earth, Earth, Earth}, gd.rock.chargeTime + 0.1f), full = gd.shards.chargeTime + 0.1f;
+    const float ice = most({Water, Cold, Lightning, Arcane}, full), plain = most({Water, Cold}, full), tap = most({Water, Cold, Lightning, Arcane}, 0.03f);
+    std::printf("    rock %.0f, ice with lightning and arcane %.0f (tapped %.0f), only ice %.0f\n", rock, ice, tap, plain);
+    CHECK(ice > plain * 1.3f && ice < rock * 1.15f && tap < ice * 0.5f);
+}
+TEST(ice_never_breaks_a_wall_and_nobody_behind_it_is_hurt) {
+    for (int volley = 0; volley < 2; ++volley) {
+        Stage s;
+        const u8 t = s.add({6, 0});
+        const float full = testData().solidWall.health;
+        s.w.structures.push_back({99, 1, StructureKind::SolidWall, {}, {{4, 0}, kPi / 2, {2.3f, 0.4f}}, full, 100});
+        for (int i = 0; i < 3; ++i) {
+            if (volley) s.queue({Water, Cold, Lightning, Arcane});
+            else s.queue({Water, Cold, Water, Cold, Water, Cold});
+            s.run(testData().shards.chargeTime + 0.1f, BtnCast);
+            s.run(1);
+        }
+        REQUIRE(s.w.structures.size() == 1);
+        CHECK(s.w.structures[0].health == full && s.a(t).health == hp());
+    }
+}
 TEST(beam_is_sustained_and_stopped_by_barriers) {
     Stage s;
     u8 t = s.add({8, 0}), behind = s.add({12, 0});
@@ -548,7 +580,7 @@ TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
     both.w.damage(0, kNoActor, 500);
     CHECK(!both.a(0).core.alive && both.a(0).regenTime == 0);
 }
-TEST(beams_need_about_three_seconds_and_heal_as_much_as_ever) {
+TEST(beams_need_about_two_and_a_half_seconds_and_heal_as_much_as_ever) {
     auto seconds = [](std::initializer_list<Element> keys, float wet) {
         Stage s;
         u8 t = s.add({8, 0});
@@ -563,8 +595,8 @@ TEST(beams_need_about_three_seconds_and_heal_as_much_as_ever) {
     };
     float three = seconds({Arcane, Arcane, Arcane}, 0), dry = seconds({Arcane, Arcane, Lightning}, 0), wet = seconds({Arcane, Arcane, Lightning}, 5);
     std::printf("    Arcane x3 %.1f s, Arcane x2 + Lightning %.1f s, on a wet wizard %.1f s\n", three, dry, wet);
-    CHECK(three > 2.8f && three < 3.4f);
-    CHECK(dry > 2.6f && wet < dry * 0.9f);
+    CHECK(three > 2.3f && three < 2.8f);
+    CHECK(dry > 2.1f && wet < dry * 0.9f);
     const auto& gd = testData();
     Stage s;
     u8 t = s.add({8, 0});

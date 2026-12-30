@@ -19,7 +19,7 @@ struct GameData {
         float chargeTime, speedMin, speedMax, damageScaleMin, damageScaleMax, radius, lifetime;
         int count, countPerExtraIce;
         float spreadMax, spreadMin; // radians
-        float extraElementScale, moveSpeedScale;
+        float extraElementScale, moveSpeedScale, structureScale; // structureScale: damage to walls
     } shards;
     struct { float range, width, maxDuration, damageScale, healScale, structureScale, turnRate, moveSpeedScale; int maxReflections; } beam; // structureScale: damage to walls
     struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale, cooldown; } lightning;

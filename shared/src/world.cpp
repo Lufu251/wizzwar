@@ -861,7 +861,7 @@ void World::stepProjectiles() {
                 if (Element(k) == Element::Ice) pay.mag[k] = 1; // more Ice means more shards, not stronger ones
                 else pay.mag[k] *= gd.shards.extraElementScale;
             if (victim != kNoActor) hit(victim, p.owner, pay, p.damageScale, dir, 0.3f);
-            if (wall >= 0) damageStructure(structures[wall], pay, p.damageScale);
+            if (wall >= 0) damageStructure(structures[wall], pay, p.damageScale * gd.shards.structureScale);
         }
         removeDeadStructures();
     }
