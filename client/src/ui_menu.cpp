@@ -797,7 +797,7 @@ void Ui::hostMenu() {
         }
         row("", 160);
         bool vote = s.play.voteBots;
-        if (ImGui::Checkbox("The players may vote on the number of bots", &vote)) s.play.voteBots = vote;
+        if (ImGui::Checkbox("The players may vote on the bots", &vote)) s.play.voteBots = vote;
         if (!open) { // almost nobody needs these. A port that is in use does
             if (!m_training.error.empty()) m_hostMore = true;
             if (m_hostMore) {
@@ -1118,7 +1118,7 @@ void Ui::voting() {
     const bool myRematch = !myMap.empty() && r.candidates[me->mapVote].rematch;
     u8 myMode = me ? me->modeVote : kNoVote;
     ImDrawList* d = ImGui::GetWindowDrawList();
-    auto dots = [&](ImDrawList* d, glm::vec2 at, auto&& votedForThis) { // from the right to the left
+    auto dots = [&](ImDrawList* d, glm::vec2 at, auto&& votedForThis) { // from the right to the left. On the upper edge of a segment, so that they do not cover its name
         for (const RosterEntry& p : r.players) {
             if (!votedForThis(p)) continue;
             d->AddCircleFilled(im(at), px(7), toU32(glm::mix(playerColor(p.slot, p.team, r.mode), glm::vec3(1), 0.28f)), 16);
@@ -1148,17 +1148,29 @@ void Ui::voting() {
         const u8 mine = me ? me->botVote : kNoVote;
         if (most > 0) {
             row("Bots", 84);
-            const float w = ImGui::GetContentRegionAvail().x / float(count), h = px(46);
-            track({w * float(count), h});
+            const BotLevel myLevel = me ? me->levelVote : BotLevel::None;
+            const float all = ImGui::GetContentRegionAvail().x, gap = px(18), h = px(46), w = (all - gap) * 0.58f / float(count), third = (all - gap) * 0.42f / 3;
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
             ImGui::BeginGroup();
+            track({w * float(count), h});
             for (int i = 0; i < count; ++i) {
                 if (i) ImGui::SameLine();
                 const ImVec2 corner = ImGui::GetCursorScreenPos();
-                if (segment(i ? std::to_string(i).c_str() : "No bots", {w, h}, i == bots, mine == i)) m_session.voteBots(mine == i ? kNoVote : u8(i));
-                dots(d, {corner.x + w - px(14), corner.y + px(12)}, [&](const RosterEntry& p) { return p.botVote == i || (p.botVote != kNoVote && i == most && p.botVote > most); });
+                if (segment(i ? std::to_string(i).c_str() : "None", {w, h}, i == bots, mine == i)) m_session.voteBots(mine == i ? kNoVote : u8(i), myLevel);
+                dots(d, {corner.x + w - px(14), corner.y + px(3)}, [&](const RosterEntry& p) { return p.botVote == i || (p.botVote != kNoVote && i == most && p.botVote > most); });
             }
-            ImGui::PopStyleVar();
+            ImGui::SameLine(0, gap);
+            ImGui::BeginDisabled(bots == 0); // stays where it is, so that nothing jumps under the mouse
+            track({third * 3, h});
+            for (int i = 0; i < 3; ++i) {
+                if (i) ImGui::SameLine();
+                const ImVec2 corner = ImGui::GetCursorScreenPos();
+                const BotLevel level = BotLevel(i + 1);
+                if (segment(kLevels[i], {third, h}, r.botLevel == level, myLevel == level)) m_session.voteBots(mine, myLevel == level ? BotLevel::None : level);
+                dots(d, {corner.x + third - px(14), corner.y + px(3)}, [&](const RosterEntry& p) { return p.levelVote == level; });
+            }
+            ImGui::EndDisabled();
+            ImGui::PopStyleVar(); // what follows keeps its distance
             ImGui::EndGroup();
         }
     }
@@ -1179,7 +1191,7 @@ void Ui::voting() {
         if (i > 1) ImGui::SameLine();
         const ImVec2 corner = ImGui::GetCursorScreenPos();
         if (segment(modeTitle(Mode(i)), {w, h}, r.mode == Mode(i), myMode == i)) m_session.vote(myMap, myMode == i ? kNoVote : u8(i), myRematch);
-        dots(d, {corner.x + w - px(16), corner.y + px(13)}, [&](const RosterEntry& p) { return p.modeVote == i; });
+        dots(d, {corner.x + w - px(16), corner.y + px(3)}, [&](const RosterEntry& p) { return p.modeVote == i; });
     }
     ImGui::PopStyleVar();
     ImGui::EndGroup();

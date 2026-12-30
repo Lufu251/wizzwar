@@ -531,6 +531,20 @@ std::vector<LightningBolt> planLightning(const CastEvent& c, const GameData& gd,
     return path;
 }
 
+Flight flyOn(vec2 pos, vec2 vel, float radius, const GameData& gd, const Arena& arena, std::span<const Obb> walls, std::span<const LightningTarget> targets) {
+    const float speed = glm::length(vel);
+    const vec2 dir = vel / speed;
+    Flight f{speed * kDt};
+    f.stop = arena.hitsTall(pos, radius * 0.5f);
+    if (f.stop) f.dist = 0;
+    if (const float d = arena.raycast(pos, dir, f.dist, radius * 0.5f); d < f.dist) f.dist = d, f.stop = true;
+    for (size_t i = 0; i < walls.size(); ++i)
+        if (auto t = rayObb(pos, dir, f.dist, walls[i], radius)) f.dist = *t, f.wall = int(i), f.stop = true;
+    for (const LightningTarget& a : targets)
+        if (auto t = rayCircle(pos, dir, f.dist, a.pos, radius + gd.wizard.radius * a.size)) f.dist = *t, f.victim = a.id, f.wall = -1, f.stop = true;
+    return f;
+}
+
 std::vector<Shot> projectileShots(const CastEvent& c, const GameData& gd) {
     std::vector<Shot> v;
     if (c.spell.has(Element::Earth)) {

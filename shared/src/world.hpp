@@ -10,7 +10,7 @@ namespace wz {
 enum class EventType : u8 {
     Cast,        // actor cast something: value = CastKind, elems = spell, a = facing, pos2.x = charge 0..1
     Bolt,        // one lightning segment from pos to pos2
-    Impact,      // a projectile ended: castSeq + index identify it, other = victim, pos2 = direction, a = 0 for shards, 1 + charge for rocks
+    Impact,      // a projectile ended: castSeq + index identify it, other = victim, pos2 = direction, a = 0 for shards, 1 + charge for rocks. flags: ImpactProtected
     Area,        // burst around pos, a = radius
     Self,
     MagickCast,  // value = Magick, pos -> pos2. flags: MagickRunning, then a = seconds left
@@ -48,6 +48,7 @@ enum DeathFlags : u8 {
     DeathBomb = 32,     // what came out of a fallen champion
 };
 
+constexpr u8 ImpactProtected = 1; // of Impact: whoever it hit cannot be hurt yet
 constexpr u8 MagickRunning = 1; // cast before the receiver came: only what is left of it
 
 struct GameEvent {
@@ -206,6 +207,7 @@ private:
     void sustain(u8 id);
     u8 beamCredit(u8 caster, u8 mirrorOwner, u8 victim) const;
     void stepProjectiles();
+    bool fly(Projectile& p, u32 seen); // one tick, past the others where they were at the tick "seen". False if it ended
     void stepStructures();
     void carryBarriers();
     float girth(u8 id) const { return gd.wizard.radius * actors[id].size; }

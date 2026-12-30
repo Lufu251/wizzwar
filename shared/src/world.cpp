@@ -469,10 +469,17 @@ void World::onCast(u8 id, const CastEvent& c, u32 viewTick) {
     switch (c.kind) {
     case CastKind::SustainStart: a.holding = m_cause; break;
     case CastKind::Projectile: {
+        // It left the hand when the thrower let go of the button, and flies past the others where the thrower saw them. So it catches up
+        // on the way that it has already made on that screen. From then on everybody is where they are.
+        const u32 late = std::min(tick - std::min(viewTick, tick), u32(kMaxRewindTicks));
+        const Cause cause = m_cause;
         auto shots = projectileShots(c, gd);
         for (size_t i = 0; i < shots.size(); ++i) {
             const Shot& s = shots[i];
-            projectiles.push_back({m_nextId++, id, s.kind, c.spell, s.pos, s.vel, s.radius, s.life, s.damageScale, c.charge, c.seq, u8(i), m_cause});
+            Projectile p{m_nextId++, id, s.kind, c.spell, s.pos, s.vel, s.radius, s.life, s.damageScale, c.charge, c.seq, u8(i), cause};
+            bool flies = true;
+            for (u32 seen = tick - late; late > 0 && seen <= tick && flies; ++seen) flies = fly(p, seen); // the step of this tick has yet to come
+            if (flies) projectiles.push_back(p);
         }
         break;
     }
@@ -810,62 +817,58 @@ void World::stepProjectiles() {
     // Nothing in here creates projectiles, so work through a copy of the list and keep the survivors.
     std::vector<Projectile> flying;
     flying.swap(projectiles);
-    for (Projectile& p : flying) {
-        float speed = glm::length(p.vel), stepLen = speed * kDt;
-        vec2 dir = p.vel / speed;
-        u8 victim = kNoActor;
-        int wall = -1;
-        float best = stepLen;
-
-        bool stop = arena.hitsTall(p.pos, p.radius * 0.5f);
-        if (stop) best = 0;
-        if (float d = arena.raycast(p.pos, dir, best, p.radius * 0.5f); d < best) { best = d; stop = true; }
-        for (int s = 0; s < int(structures.size()); ++s) {
-            if (!structures[s].solid()) continue;
-            if (auto t = rayObb(p.pos, dir, best, structures[s].box, p.radius)) { best = *t; wall = s; stop = true; }
-        }
-        for (u8 a = 0; a < kMaxActors; ++a) {
-            if (a == p.owner || !actors[a].used || !actors[a].core.alive) continue;
-            if (auto t = rayCircle(p.pos, dir, best, actors[a].core.pos, p.radius + girth(a))) { best = *t; victim = a; wall = -1; stop = true; }
-        }
-        p.life -= kDt;
-        if (!stop && p.life > 0) {
-            p.pos += p.vel * kDt;
-            projectiles.push_back(p);
-            continue;
-        }
-
-        p.pos += dir * best;
-        GameEvent& e = emit(EventType::Impact, p.owner, p.pos);
-        e.elems = p.spell;
-        e.castSeq = p.castSeq;
-        e.value = p.index;
-        e.other = victim;
-        e.a = p.kind == ProjectileKind::Rock ? 1.f + p.charge : 0.f;
-        e.pos2 = dir;
-
-        m_cause = p.cause;
-        Payload pay = payload(p.spell);
-        if (p.kind == ProjectileKind::Rock) {
-            Payload body, extra = pay;
-            body.mag[int(Element::Earth)] = pay.mag[int(Element::Earth)];
-            extra.mag[int(Element::Earth)] = 0;
-            float knock = p.charge >= gd.rock.heavyCharge ? p.charge : 0.f;
-            if (victim != kNoActor) hit(victim, p.owner, body, p.damageScale, dir, knock);
-            if (wall >= 0) damageStructure(structures[wall], body, p.damageScale);
-            bool any = false;
-            for (float m : extra.mag) any = any || m > 0;
-            if (any) blast(p.pos, gd.rock.splashRadius, p.owner, extra, p.damageScale, 0.7f, true);
-        } else {
-            for (int k = 0; k < kElementCount; ++k)
-                if (Element(k) == Element::Ice) pay.mag[k] = 1; // more Ice means more shards, not stronger ones
-                else pay.mag[k] *= gd.shards.extraElementScale;
-            if (victim != kNoActor) hit(victim, p.owner, pay, p.damageScale, dir, 0.3f);
-            if (wall >= 0) damageStructure(structures[wall], pay, p.damageScale * gd.shards.structureScale);
-        }
-        removeDeadStructures();
-    }
+    for (Projectile& p : flying)
+        if (fly(p, tick)) projectiles.push_back(p);
     m_cause = {};
+}
+
+bool World::fly(Projectile& p, u32 seen) {
+    std::vector<Obb> walls;
+    std::vector<size_t> index; // structures behind the walls
+    for (size_t i = 0; i < structures.size(); ++i)
+        if (structures[i].solid()) walls.push_back(structures[i].box), index.push_back(i);
+    std::vector<LightningTarget> others;
+    for (u8 a = 0; a < kMaxActors; ++a)
+        if (a != p.owner && actors[a].used && actors[a].core.alive) others.push_back({a, seenPos(a, seen), actors[a].size});
+    const Flight f = flyOn(p.pos, p.vel, p.radius, gd, arena, walls, others);
+    const vec2 dir = glm::normalize(p.vel);
+    p.life -= kDt;
+    if (!f.stop && p.life > 0) {
+        p.pos += p.vel * kDt;
+        return true;
+    }
+
+    p.pos += dir * f.dist;
+    GameEvent& e = emit(EventType::Impact, p.owner, p.pos);
+    e.elems = p.spell;
+    e.castSeq = p.castSeq;
+    e.value = p.index;
+    e.other = f.victim;
+    if (f.victim != kNoActor && (actors[f.victim].protect > 0 || friendlyPhase)) e.flags = ImpactProtected;
+    e.a = p.kind == ProjectileKind::Rock ? 1.f + p.charge : 0.f;
+    e.pos2 = dir;
+
+    m_cause = p.cause;
+    Payload pay = payload(p.spell);
+    if (p.kind == ProjectileKind::Rock) {
+        Payload body, extra = pay;
+        body.mag[int(Element::Earth)] = pay.mag[int(Element::Earth)];
+        extra.mag[int(Element::Earth)] = 0;
+        float knock = p.charge >= gd.rock.heavyCharge ? p.charge : 0.f;
+        if (f.victim != kNoActor) hit(f.victim, p.owner, body, p.damageScale, dir, knock);
+        if (f.wall >= 0) damageStructure(structures[index[size_t(f.wall)]], body, p.damageScale);
+        bool any = false;
+        for (float m : extra.mag) any = any || m > 0;
+        if (any) blast(p.pos, gd.rock.splashRadius, p.owner, extra, p.damageScale, 0.7f, true);
+    } else {
+        for (int k = 0; k < kElementCount; ++k)
+            if (Element(k) == Element::Ice) pay.mag[k] = 1; // more Ice means more shards, not stronger ones
+            else pay.mag[k] *= gd.shards.extraElementScale;
+        if (f.victim != kNoActor) hit(f.victim, p.owner, pay, p.damageScale, dir, 0.3f);
+        if (f.wall >= 0) damageStructure(structures[index[size_t(f.wall)]], pay, p.damageScale * gd.shards.structureScale);
+    }
+    removeDeadStructures();
+    return false;
 }
 
 // Always a step ahead of the Bulwark, towards where they look

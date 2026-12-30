@@ -296,6 +296,8 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         bool rock = e.a > 0.5f;
         m_lastImpact = e.pos;
         m_lastImpactAt = time;
+        if (own && e.other != kNoActor && (e.flags & ImpactProtected) && std::none_of(texts.begin(), texts.end(), [&](const FloatText& t) { return t.guarded && t.actor == e.other && t.age < 0.5f; }))
+            texts.push_back({at(e.pos, 2.6f), 0, 0, 0, false, false, e.other, true});
         if (rock) {
             earthImpact(e.pos, e.pos2, e.elems, e.a - 1);
             break;
@@ -342,7 +344,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         t.heal = e.type == EventType::Heal;
         t.mine = own;
         // Beams and burning hit many times a second: add those up in one number
-        auto same = std::find_if(texts.begin(), texts.end(), [&](const FloatText& o) { return o.actor == t.actor && o.heal == t.heal && o.age < 0.45f && o.total < 1.6f; });
+        auto same = std::find_if(texts.begin(), texts.end(), [&](const FloatText& o) { return !o.guarded && o.actor == t.actor && o.heal == t.heal && o.age < 0.45f && o.total < 1.6f; });
         if (same != texts.end()) {
             same->value += t.value;
             same->total += same->age;

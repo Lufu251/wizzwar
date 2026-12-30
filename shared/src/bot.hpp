@@ -110,6 +110,10 @@ private:
     void attacks(const Scene& c, Plan& best);
     void magicks(const Scene& c, Plan& best);
     void help(const Scene& c, Plan& best);
+    void protect(const Scene& c, Plan& best);                 // against what is happening to them: wards, water, walls
+    void notice(const Scene& c);                              // what is being cast at them, and what it does
+    float cover(const Scene& c) const;                        // how much they want to be out of sight, 0..1
+    float shelter(const Scene& c, const ElementSet& wall, u8 from) const; // share of the free lines to them that a wall here would close
     float healing(const Scene& c, float health) const;        // what healing oneself is worth with this much health
     bool beamHits(const Scene& c) const;                      // as seen, so as late as everything else
     bool letGo(const Scene& c) const;                         // of a beam: something else matters more now
@@ -143,6 +147,9 @@ private:
     std::array<u32, 8> m_judged{}; // the last things it decided about whether to dodge: several can come at once
     u32 m_nextJudged = 0;
     float m_beamed = 0; // hit by a beam
+    std::array<float, kElementCount> m_cast{}; // what enemies in sight have cast lately, by element. Fades
+    float m_lost = 0, m_health = 0;            // health lost lately, which fades too, and the health a tick ago
+    float m_walled = 0;                        // seconds until they think of another wall
     float m_missed = 0; // how long the own beam has been seen to hit nothing
 
     std::vector<vec2> m_way;

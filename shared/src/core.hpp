@@ -117,6 +117,11 @@ std::vector<BeamLeg> traceBeam(vec2 from, vec2 dir, u8 caster, const GameData& g
 
 // The path of a lightning cast through the wizards it can reach.
 struct LightningTarget { u8 id; vec2 pos; float size = 1; };
+
+// One tick of the flight of a rock or shard, the same for the server and for the picture of the thrower
+struct Flight { float dist; bool stop = false; int wall = -1; u8 victim = kNoActor; }; // dist: how far it gets
+Flight flyOn(vec2 pos, vec2 vel, float radius, const GameData& gd, const Arena& arena, std::span<const Obb> walls, std::span<const LightningTarget> targets);
+
 struct LightningBolt { vec2 from, to; u8 target; int wall; float scale; }; // target kNoActor: fizzled, into walls[wall] if that is >= 0
 std::vector<LightningBolt> planLightning(const CastEvent& c, const GameData& gd, const Arena& arena, std::span<const Obb> walls, std::span<const LightningTarget> targets);
 

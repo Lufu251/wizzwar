@@ -236,8 +236,12 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
     for (const FloatText& t : m_scene.fx.texts) {
         bool visible;
         const glm::vec2 p = m_scene.project(t.pos, m_size, &visible);
-        if (!visible || t.value < 1) continue;
+        if (!visible || (t.value < 1 && !t.guarded)) continue;
         const float alpha = glm::clamp((1 - t.age) * 2.5f, 0.f, 1.f);
+        if (t.guarded) {
+            text(d, m_title, px(strong), p, faded(soft, alpha), "Protected", 0.5f);
+            continue;
+        }
         text(d, m_title, px(strong + std::min(t.value, 50.f) * 0.35f), p, faded(t.heal ? good : t.mine ? bad : goldLit, alpha), std::format("{}{:.0f}", t.heal ? "+" : "", t.value), 0.5f);
     }
 }

@@ -16,6 +16,9 @@ static ServerConfig withBots(int places, const char* mode = "tdm", int maxPlayer
 static int bots(const Session& s, int team = -1) {
     return int(std::count_if(s.roster.players.begin(), s.roster.players.end(), [&](const RosterEntry& p) { return p.bot != BotLevel::None && (team < 0 || p.team == team); }));
 }
+static bool strong(const Session& s, BotLevel level) { // all bots in the list, and what the list says about them
+    return bots(s) > 0 && s.roster.botLevel == level && std::all_of(s.roster.players.begin(), s.roster.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None || p.bot == level; });
+}
 static bool fights(Lobby& l, float seconds = 8) {
     for (Session* s : l.all) s->setReady(true);
     return l.until(seconds, [&] { return l.server.match() && l.server.match()->phase == Phase::Playing && std::all_of(l.all.begin(), l.all.end(), [](Session* s) { return s->state == S::Match; }); });
@@ -180,6 +183,13 @@ TEST(net_only_the_host_decides_what_is_played) {
     host.setup(m);
     REQUIRE(pump(2, [&] { return bots(guest) == 4; }));
     CHECK(guest.roster.mapId == "frostmere" && guest.roster.mode == Mode::Capture && guest.roster.botLevel == BotLevel::Hard && guest.roster.candidates.empty());
+    guest.voteBots(3, BotLevel::Easy);
+    CHECK(pump(2, [&] { return bots(guest) == 3 && strong(guest, BotLevel::Easy); }));
+    m.bots = BotLevel::Normal;
+    host.setup(m); // decides anew how strong they are, and leaves the number to the votes
+    CHECK(pump(2, [&] { return bots(guest) == 3 && strong(guest, BotLevel::Normal) && guest.player(guest.slot)->levelVote == BotLevel::None; }));
+    guest.voteBots(kNoVote);
+    REQUIRE(pump(2, [&] { return bots(guest) == 4; }));
     m.map = "no_such_map", m.places = 0;
     host.setup(m); // is ignored
     CHECK(!pump(0.4f, [&] { return bots(guest) != 4; }));
@@ -288,6 +298,61 @@ TEST(net_bots_the_votes_decide_how_many) {
     for (Session* s : l.all) s->voteBots(kNoVote);
     CHECK(l.until(2, [&] { return bots(*l.all[0]) == 2 && l.first().votedBots == kNoVote; })); // filled up to six again
 }
+TEST(net_bots_the_votes_decide_how_strong) {
+    ServerConfig c = withBots(6);
+    c.bots = BotLevel::Normal;
+    Lobby l(c, 3);
+    auto show = [&](BotLevel level) { return l.until(2, [&] { return strong(*l.all[0], level); }); };
+    REQUIRE(show(BotLevel::Normal));
+    l.all[0]->voteBots(kNoVote, BotLevel::Hard);
+    CHECK(show(BotLevel::Hard)); // one vote is enough against none
+    CHECK(l.first().votedBots == kNoVote && bots(*l.all[0]) == 3); // and says nothing about how many
+    l.all[1]->voteBots(kNoVote, BotLevel::Easy);
+    CHECK(show(BotLevel::Easy)); // a tie: the easier ones
+    l.all[2]->voteBots(4, BotLevel::Hard);
+    CHECK(show(BotLevel::Hard) && bots(*l.all[0]) == 4);
+    l.all[2]->voteBots(2, BotLevel::Hard); // the number alone
+    CHECK(l.until(2, [&] { return bots(*l.all[0]) == 2; }) && show(BotLevel::Hard));
+    CHECK(l.first().players[2].levelVote == BotLevel::Hard && l.first().players[2].botVote == 2 && l.first().players[1].levelVote == BotLevel::Easy);
+    REQUIRE(fights(l));
+    int found = 0;
+    for (u8 i = 0; i < kMaxPlayers; ++i)
+        found += match(l).botLevel(i) == BotLevel::Hard;
+    CHECK(found == 2);
+    match(l).finish();
+    REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Lobby && l.all[1]->state == S::Lobby && l.all[2]->state == S::Lobby; }));
+    CHECK(show(BotLevel::Hard)); // also for the next match
+    l.all[2]->disconnect(); // and their vote has gone with them
+    REQUIRE(l.until(3, [&] { return l.server.playerCount() == 2; }));
+    CHECK(show(BotLevel::Easy));
+    for (int i = 0; i < 2; ++i) l.all[size_t(i)]->voteBots(kNoVote);
+    CHECK(show(BotLevel::Normal));
+}
+TEST(net_bots_who_step_in_are_as_strong_as_the_others) {
+    ServerConfig c = withBots(5);
+    c.bots = BotLevel::Normal;
+    Lobby l(c, 3);
+    for (Session* s : l.all) s->voteBots(2, BotLevel::Hard);
+    REQUIRE(l.until(2, [&] { return strong(*l.all[0], BotLevel::Hard) && bots(*l.all[0]) == 2; }));
+    REQUIRE(fights(l));
+    for (Session* s : l.all) s->voteBots(2, BotLevel::Easy); // counts for the next match
+    l.until(0.3f, [] { return false; });
+    const u8 left = l.all[2]->slot;
+    l.all[2]->disconnect();
+    REQUIRE(l.until(3, [&] { return match(l).botLevel(left) != BotLevel::None; }));
+    CHECK(match(l).botLevel(left) == BotLevel::Hard && strong(*l.all[0], BotLevel::Hard));
+    match(l).finish();
+    CHECK(l.until(4, [&] { return l.all[0]->state == S::Lobby && strong(*l.all[0], BotLevel::Easy); }));
+}
+TEST(bots_a_vote_for_unknown_ones_is_refused) {
+    BotVoteMsg m;
+    m.bots = 3;
+    for (int level = 0; level < 6; ++level) {
+        m.level = BotLevel(level);
+        const auto d = encode(m);
+        CHECK(bool(decode<BotVoteMsg>(d.data(), d.size())) == (level < int(BotLevel::Count)));
+    }
+}
 TEST(net_bots_voted_away_stay_away) {
     Lobby l(withBots(6), 2);
     l.all[0]->voteBots(0);
@@ -318,8 +383,8 @@ TEST(net_bots_no_vote_where_it_is_off) {
         c.voteBots = !voting;
         Lobby l(c, 1);
         REQUIRE(l.until(2, [&] { return bots(*l.all[0]) == 3; }));
-        l.all[0]->voteBots(0);
+        l.all[0]->voteBots(0, BotLevel::Hard);
         l.until(0.4f, [] { return false; });
-        CHECK(bots(*l.all[0]) == 3 && !l.first().voteBots && l.all[0]->state == S::Lobby);
+        CHECK(strong(*l.all[0], c.bots) && bots(*l.all[0]) == 3 && !l.first().voteBots && l.all[0]->state == S::Lobby);
     }
 }

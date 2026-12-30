@@ -12,6 +12,8 @@
 
 namespace wz {
 
+inline constexpr double kInterpTicks = 6; // other wizards are drawn 100 ms in the past
+
 struct Ghost { // a projectile of ours, shown before the server confirms it
     u32 castSeq;
     u8 index;
@@ -22,6 +24,8 @@ struct Ghost { // a projectile of ours, shown before the server confirms it
     bool hidden = false;      // has hit something and waits for the server's verdict
     float hiddenFor = 0;
     bool atWizard = false;    // it hit a wizard: stays visible against them for a moment
+    u8 victim = kNoActor;     // which one
+    u8 missed = kNoActor;     // the server says that it did not hit this one
 };
 
 struct GhostWall { // a wall or mine of ours, shown at once and kept in step with our own clock
@@ -78,7 +82,7 @@ public:
     void setup(const SetupMsg& m);   // what is played next. Only for whoever started the server
     void joinMatch(); // from the lobby into the running match
     void shuffleTeams();
-    void voteBots(u8 bots); // kNoVote = no opinion
+    void voteBots(u8 bots, BotLevel level = BotLevel::None); // both together. kNoVote and None = no opinion
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
     void setLook(u16 code) { m_look = code; } // see looks.hpp. The others see it at once
     void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in the sandbox at once. The server hears of it in update()
@@ -137,6 +141,38 @@ private:
     void fail(const std::string& why);
     void close();
     void stepGhosts();
+    void flyGhost(Ghost& g, const std::vector<Obb>& walls, const std::vector<LightningTarget>& others);
+    void resumeGhosts(const SnapshotMsg& snap); // those that the server lets fly on
+    void watchIncoming();
+    // Rocks and shards of others. The server lets them start a little ahead, and tells how they ended as soon as it knows. On the
+    // screen each one leaves the hand and flies all the way, and its burst waits for it
+    struct Flying {
+        ProjectileState look;
+        u32 tick;             // of the first snapshot that had it
+        vec2 hand, dir;       // where it came from
+        float flown;          // metres from there at that tick
+        double start = 0;     // when it is first drawn, in server ticks
+        float ahead = 0;      // how far it had flown by then: it catches up on that
+        float end = -1;       // how far it got, once that is known
+        bool onUs = false;    // it hit us
+        float atUs = 0;       // nearUs(), as long as we stand
+        double gone = 1e18;   // the server no longer has it, whatever became of it
+        bool burst = false;   // that has been shown
+        double touched = -1;  // when it reached us on this screen: waits there for the server
+        float at = 0;
+    };
+    std::vector<Flying> m_flying;
+    Flying* flying(u8 owner, u32 castSeq, int index);
+    void takeOff(ProjectileState look, u32 tick, const SnapshotMsg& snap);
+    float endOf(const Flying& f) const;
+    float drawnAt(const Flying& f, double tick) const; // metres from the hand
+    struct Ended { u8 owner, index; u32 castSeq, tick; };
+    std::vector<Ended> m_ended; // ours: burst already, but the snapshots on the screen still have them
+    float m_lead = 0;           // ticks from the newest state of the server to the one that our next input meets
+    float nearUs(vec2 hand, vec2 dir) const; // 0..1: whether something on this line comes at us
+    double drawnTick(float atUs) const { return renderTick() + double(atUs) * (kInterpTicks + double(m_lead)); }
+    void drawFlying(WorldView& v, const SnapshotMsg& a) const;
+    void onImpact(const GameEvent& e);
     void predictStructure(const CastEvent& c, u32 inputSeq);
     void predictLightning(const CastEvent& c);
     std::vector<vec2> otherWizards() const; // as the server has last seen them

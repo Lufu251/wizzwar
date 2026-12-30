@@ -8,8 +8,6 @@ namespace wz {
 
 static constexpr const char* kNoAnswer = "The server did not answer. Check the address and the port, and whether the server is running.";
 
-static constexpr double kInterpTicks = 6; // other wizards are drawn 100 ms in the past
-
 Session::Session() = default;
 Session::~Session() {
     disconnect();
@@ -134,6 +132,8 @@ void Session::close() {
     m_predicted.clear();
     m_rejected.clear();
     m_shownImpacts.clear();
+    m_flying.clear();
+    m_ended.clear();
     m_shownBolts.clear();
     m_wallBorn.clear();
     ghosts.clear();
@@ -306,8 +306,10 @@ void Session::onPacket(const u8* data, size_t n) {
     case Msg::Events:
         if (auto m = decode<EventsMsg>(data, n); m && state == State::Match && m->matchId == matchInfo.matchId) {
             m_events.insert(m_events.end(), m->events.begin(), m->events.end());
-            for (const GameEvent& e : m->events)
+            for (const GameEvent& e : m->events) {
                 if (e.type == EventType::Death) lastDeath = e;
+                if (e.type == EventType::Impact) onImpact(e);
+            }
         }
         break;
     case Msg::Awards:
@@ -346,6 +348,8 @@ void Session::onMatchStart(MatchStartMsg&& m) {
     m_predicted.clear();
     m_rejected.clear();
     m_shownImpacts.clear();
+    m_flying.clear();
+    m_ended.clear();
     m_shownBolts.clear();
     m_wallBorn.clear();
     ghosts.clear();
@@ -409,6 +413,12 @@ void Session::onSnapshot(SnapshotMsg&& s) {
         return true;
     });
     std::erase_if(ghostWalls, [&](const GhostWall& g) { return g.inputSeq <= snap.ackSeq; }); // the snapshot shows the real ones, if there are any
+    m_lead += (float(m_pending.size()) - m_lead) * (m_snaps.size() < 3 ? 1.f : 0.1f);
+    for (const ProjectileState& p : snap.projectiles)
+        if (p.owner != slot && !flying(p.owner, p.castSeq, p.index)) takeOff(p, snap.tick, snap);
+    for (Flying& f : m_flying)
+        if (f.gone > 1e17 && std::none_of(snap.projectiles.begin(), snap.projectiles.end(), [&](const ProjectileState& p) { return p.owner == f.look.owner && p.castSeq == f.look.castSeq && p.index == f.look.index; })) f.gone = snap.tick;
+    std::erase_if(m_flying, [&](const Flying& f) { return f.gone + 2 * kTickRate < double(snap.tick); });
     vec2 before = self.pos;
     bool wasAlive = self.alive;
     PlayerCore prev = snap.self;
@@ -428,6 +438,7 @@ void Session::onSnapshot(SnapshotMsg&& s) {
     }
     vec2 error = before - self.pos;
     m_lastCorrection = glm::length(error);
+    resumeGhosts(snap);
     m_prevSelf = prev;
     m_prevSelf.pos = m_pending.empty() ? self.pos : prev.pos;
     if (!wasAlive || m_lastCorrection > 3) m_smooth = {}; // respawn or teleport: jump
@@ -438,7 +449,7 @@ std::vector<CastEvent> Session::step(InputCmd in) {
     std::vector<CastEvent> casts;
     if (state != State::Match || m_snaps.empty()) return casts;
     in.seq = ++m_seq;
-    in.viewTick = u32(std::max(0.0, renderTick()));
+    in.viewTick = u32(std::max(0.0, renderTick() + 0.5));
     // Predict with exactly the precision the server will receive
     in.aim = glm::round(glm::clamp(in.aim, vec2(-127), vec2(127)) * 256.f) / 256.f;
     m_pending.push_back(in);
@@ -469,6 +480,7 @@ std::vector<CastEvent> Session::step(InputCmd in) {
             ghosts.push_back({c.seq, u8(i), shots[i].kind, c.spell, shots[i].pos, shots[i].vel, shots[i].radius, shots[i].life});
     }
     stepGhosts();
+    watchIncoming();
     return casts;
 }
 
@@ -508,39 +520,161 @@ void Session::predictLightning(const CastEvent& c) {
     if (m_shownBolts.size() > 32) m_shownBolts.erase(m_shownBolts.begin());
 }
 
+static std::vector<LightningTarget> targetsFor(const WorldView& v, u8 slot, const GameData& gd) {
+    std::vector<LightningTarget> all;
+    for (const ActorState& a : v.actors)
+        if (a.id != slot && (a.status & StAlive)) all.push_back({a.id, a.pos, gd.foeSize(a.foe, a.aspect)});
+    return all;
+}
+
 void Session::stepGhosts() {
-    auto w = walls();
-    WorldView v = view(1);
+    if (ghosts.empty()) return;
+    const std::vector<Obb> w = walls();
+    const std::vector<LightningTarget> others = targetsFor(view(1), slot, *gd);
     for (Ghost& g : ghosts) {
-        if (g.hidden) {
-            g.hiddenFor += kDt;
-            continue;
-        }
-        g.life -= kDt;
-        g.pos += g.vel * kDt;
-        // Stop at whatever it seems to hit and wait for the server's verdict.
-        bool hit = g.life <= 0 || arena->hitsTall(g.pos, g.radius * 0.5f) || arena->raycast(g.pos, glm::normalize(g.vel), 0.05f) <= 0;
-        for (const Obb& b : w) hit = hit || distanceTo(b, g.pos) < g.radius;
-        for (const ActorState& a : v.actors)
-            if (!hit && a.id != slot && (a.status & StAlive) && glm::length(a.pos - g.pos) < g.radius + gd->wizard.radius * gd->foeSize(a.foe, a.aspect)) hit = g.atWizard = true;
-        g.hidden = hit;
-        if (hit && !g.atWizard) { // walls do not move, so there is no need to wait: burst right away
-            GameEvent e;
-            e.type = EventType::Impact;
-            e.actor = slot;
-            e.pos = g.pos;
-            float speed = glm::length(g.vel);
-            e.pos2 = g.vel / std::max(speed, 0.01f);
-            e.a = g.kind == ProjectileKind::Rock ? 1 + glm::clamp((speed - gd->rock.speedMin) / std::max(0.1f, gd->rock.speedMax - gd->rock.speedMin), 0.f, 1.f) : 0.f;
-            e.elems = g.spell;
-            e.castSeq = g.castSeq;
-            e.value = g.index;
-            m_events.push_back(e);
-            m_shownImpacts.push_back({g.castSeq, g.index});
-            if (m_shownImpacts.size() > 64) m_shownImpacts.erase(m_shownImpacts.begin());
-        }
+        if (g.hidden) g.hiddenFor += kDt;
+        else flyGhost(g, w, others);
     }
     std::erase_if(ghosts, [](const Ghost& g) { return g.hiddenFor > 1.5f; });
+}
+
+// Stops at whatever it hits on this screen and waits for the server's verdict
+void Session::flyGhost(Ghost& g, const std::vector<Obb>& w, const std::vector<LightningTarget>& others) {
+    std::vector<LightningTarget> targets = others;
+    std::erase_if(targets, [&](const LightningTarget& t) { return t.id == g.missed; });
+    const Flight f = flyOn(g.pos, g.vel, g.radius, *gd, *arena, w, targets);
+    g.life -= kDt;
+    if (!f.stop && g.life > 0) {
+        g.pos += g.vel * kDt;
+        return;
+    }
+    const float speed = glm::length(g.vel);
+    g.pos += g.vel / speed * f.dist;
+    g.hidden = true;
+    g.hiddenFor = 0;
+    g.victim = f.victim;
+    g.atWizard = f.victim != kNoActor;
+    if (g.atWizard) return;
+    // Walls do not move, so there is no need to wait: burst right away
+    GameEvent e;
+    e.type = EventType::Impact;
+    e.actor = slot;
+    e.pos = g.pos;
+    e.pos2 = g.vel / speed;
+    e.a = g.kind == ProjectileKind::Rock ? 1 + glm::clamp((speed - gd->rock.speedMin) / std::max(0.1f, gd->rock.speedMax - gd->rock.speedMin), 0.f, 1.f) : 0.f;
+    e.elems = g.spell;
+    e.castSeq = g.castSeq;
+    e.value = g.index;
+    m_events.push_back(e);
+    m_shownImpacts.push_back({g.castSeq, g.index});
+    if (m_shownImpacts.size() > 64) m_shownImpacts.erase(m_shownImpacts.begin());
+}
+
+void Session::resumeGhosts(const SnapshotMsg& snap) {
+    std::vector<Obb> w;
+    std::vector<LightningTarget> others;
+    for (Ghost& g : ghosts) {
+        if (!g.hidden) continue;
+        const float speed = glm::length(g.vel);
+        const vec2 dir = g.vel / speed;
+        for (const ProjectileState& p : snap.projectiles) {
+            if (p.owner != slot || p.castSeq != g.castSeq || p.index != g.index || glm::dot(p.pos - g.pos, dir) < 0.6f) continue;
+            if (w.empty() && others.empty()) w = walls(), others = targetsFor(view(1), slot, *gd);
+            const int ticks = std::max(0, int(std::lround((glm::dot(g.pos - p.pos, dir) / speed + g.hiddenFor) / kDt))); // from there to where it would be by now
+            std::erase(m_shownImpacts, std::pair{g.castSeq, g.index});
+            g.life -= std::max(0.f, g.hiddenFor - float(ticks) * kDt);
+            g.missed = g.victim;
+            g.pos = p.pos;
+            g.hidden = g.atWizard = false;
+            g.hiddenFor = 0;
+            for (int i = 0; i < ticks && !g.hidden; ++i) flyGhost(g, w, others);
+            break;
+        }
+    }
+}
+
+// Our own wizard is ahead of the server and the others are behind it. Whatever comes at us is drawn where it will be when our steps
+// arrive there, so that a step aside on this screen is one on the server too. All the rest flies together with the other wizards.
+float Session::nearUs(vec2 hand, vec2 dir) const {
+    if (!self.alive) return 0;
+    const vec2 to = self.pos - hand;
+    return (1 - glm::smoothstep(2.5f, 4.5f, std::abs(cross2(dir, to)))) * glm::smoothstep(-0.5f, 1.f, glm::dot(to, dir));
+}
+
+Session::Flying* Session::flying(u8 owner, u32 castSeq, int index) {
+    auto it = std::find_if(m_flying.begin(), m_flying.end(), [&](const Flying& f) { return f.look.owner == owner && f.look.castSeq == castSeq && f.look.index == index; });
+    return it == m_flying.end() ? nullptr : &*it;
+}
+
+void Session::takeOff(ProjectileState look, u32 tick, const SnapshotMsg& snap) {
+    const float speed = glm::length(look.vel);
+    if (speed < 0.01f) return;
+    Flying f{look, tick, look.pos, look.vel / speed, 0};
+    for (const ActorState& a : snap.actors)
+        if (a.id == look.owner) f.flown = glm::clamp(glm::dot(look.pos - a.pos, f.dir) - 0.9f, 0.f, 12.f);
+    f.hand -= f.dir * f.flown;
+    f.atUs = nearUs(f.hand, f.dir);
+    f.start = std::max(double(tick), drawnTick(f.atUs));
+    f.ahead = f.flown + float((f.start - tick) * double(kDt)) * speed;
+    m_flying.push_back(f);
+}
+
+// The push of a hit is felt before the rock is there on the screen: it follows us
+float Session::endOf(const Flying& f) const {
+    if (!f.onUs || !self.alive) return f.end;
+    const vec2 to = self.pos - f.hand;
+    const float reach = gd->wizard.radius + (f.look.kind == ProjectileKind::Rock ? gd->rock.radius : gd->shards.radius), side = cross2(f.dir, to);
+    return glm::clamp(glm::dot(to, f.dir) - std::sqrt(std::max(0.f, reach * reach - side * side)), f.end, f.end + 4); // a teleport is too far
+}
+
+float Session::drawnAt(const Flying& f, double tick) const {
+    constexpr double kCatchUp = 7; // ticks
+    const float flown = f.flown + float((tick - f.tick) * double(kDt)) * glm::length(f.look.vel) - f.ahead * float(glm::clamp(1 - (tick - f.start) / kCatchUp, 0.0, 1.0));
+    return f.end >= 0 ? std::min(flown, endOf(f)) : flown;
+}
+
+void Session::onImpact(const GameEvent& e) {
+    if (e.actor == slot || m_snaps.empty()) return;
+    Flying* f = flying(e.actor, e.castSeq, e.value);
+    if (!f) { // so short that no snapshot had it
+        ProjectileState p;
+        p.id = u16(30000 + (e.castSeq * 16 + e.value + e.actor * 1000) % 10000);
+        p.owner = e.actor;
+        p.kind = e.a > 0.5f ? ProjectileKind::Rock : ProjectileKind::Shard;
+        p.spell = e.elems;
+        p.pos = e.pos;
+        p.vel = e.pos2 * (e.a > 0.5f ? glm::mix(gd->rock.speedMin, gd->rock.speedMax, glm::clamp(e.a - 1, 0.f, 1.f)) : gd->shards.speedMax);
+        p.castSeq = e.castSeq;
+        p.index = u8(e.value);
+        takeOff(p, e.tick, m_snaps.back());
+        f = flying(e.actor, e.castSeq, e.value);
+    }
+    if (f) f->end = std::max(0.f, glm::dot(e.pos - f->hand, f->dir)), f->onUs = e.other == slot;
+}
+
+void Session::watchIncoming() {
+    if (!self.alive) return;
+    for (Flying& f : m_flying) {
+        f.atUs = nearUs(f.hand, f.dir);
+        const double tick = drawnTick(f.atUs);
+        if (f.burst || f.touched >= 0 || tick < f.start) continue;
+        const float radius = f.look.kind == ProjectileKind::Rock ? gd->rock.radius : gd->shards.radius, at = drawnAt(f, tick);
+        if (glm::length(f.hand + f.dir * at - self.pos) < radius + gd->wizard.radius) f.touched = tick, f.at = at;
+    }
+}
+
+void Session::drawFlying(WorldView& v, const SnapshotMsg& a) const {
+    for (const Flying& f : m_flying) {
+        const double tick = drawnTick(f.atUs);
+        if (f.burst || tick < double(f.tick) || (f.end < 0 && tick > f.gone)) continue;
+        const bool waits = f.touched >= 0 && tick < f.touched + double(m_lead) + 5;
+        ProjectileState p = f.look;
+        p.pos = f.hand + f.dir * (waits ? f.at : drawnAt(f, tick));
+        v.projectiles.push_back(p);
+        if (f.tick > a.tick) // it has left the hand of someone who is still shown with it
+            for (ActorState& x : v.actors)
+                if (x.id == p.owner && x.cast == CastState::Charging) x.cast = CastState::None;
+    }
 }
 
 double Session::renderTick() const { return m_now * kTickRate + m_clockOffset - kInterpTicks - presentationLag * kTickRate; }
@@ -600,11 +734,13 @@ WorldView Session::view(float alpha) const {
             v.actors.push_back(me);
         }
 
-    for (ProjectileState p : a->projectiles) {
-        if (p.owner == slot && std::any_of(ghosts.begin(), ghosts.end(), [&](const Ghost& g) { return g.castSeq == p.castSeq && g.index == p.index; })) continue;
+    for (ProjectileState p : a->projectiles) { // ours without a ghost: the connection was gone for a moment
+        if (p.owner != slot || std::any_of(ghosts.begin(), ghosts.end(), [&](const Ghost& g) { return g.castSeq == p.castSeq && g.index == p.index; })) continue;
+        if (std::any_of(m_ended.begin(), m_ended.end(), [&](const Ended& e) { return e.owner == slot && e.castSeq == p.castSeq && e.index == p.index && e.tick > a->tick; })) continue;
         p.pos += p.vel * since;
         v.projectiles.push_back(p);
     }
+    drawFlying(v, *a);
     for (const Ghost& g : ghosts)
         if (!g.hidden || (g.atWizard && g.hiddenFor < 0.25f)) {
             ProjectileState p;
@@ -642,9 +778,32 @@ WorldView Session::view(float alpha) const {
 std::vector<GameEvent> Session::takeEvents() {
     std::vector<GameEvent> due;
     double rt = renderTick();
-    std::erase_if(m_events, [&](const GameEvent& e) {
+    // The server knows how a rock ends before it gets there on this screen. What it did waits until then
+    auto flies = [&](const GameEvent& e) {
+        if (e.type != EventType::Impact || e.tick == 0) return false; // tick 0 = our own prediction
+        if (e.actor == slot) return double(e.tick) > rt && std::any_of(ghosts.begin(), ghosts.end(), [&](const Ghost& g) { return !g.hidden && g.castSeq == e.castSeq && g.index == e.value; });
+        const Flying* f = flying(e.actor, e.castSeq, e.value);
+        if (!f || f->touched >= 0) return false;
+        const double tick = drawnTick(f->atUs);
+        return tick < f->start || drawnAt(*f, tick) < endOf(*f) - 0.05f;
+    };
+    struct Later { u32 tick; u8 owner, victim; };
+    std::vector<Later> later;
+    for (const GameEvent& e : m_events)
+        if (flies(e)) later.push_back({e.tick, e.actor, e.other});
+    std::erase_if(m_events, [&](GameEvent& e) {
+        if (flies(e) || (e.type != EventType::Cast && e.type != EventType::Impact && std::any_of(later.begin(), later.end(), [&](const Later& l) { return l.tick == e.tick && (l.owner == e.other || l.victim == e.actor); }))) return false;
         // Anything involving us is shown at once; other wizards' events wait for their moment on screen.
-        if (e.actor != slot && e.other != slot && double(e.tick) > rt) return false;
+        const bool thrown = e.type == EventType::Cast && e.value == u16(CastKind::Projectile);
+        if (e.actor != slot && e.other != slot && e.type != EventType::Impact && double(e.tick) > (thrown ? drawnTick(nearUs(e.pos, dirFromAngle(e.a))) : rt)) return false;
+        if (e.type == EventType::Impact && e.tick > 0) {
+            if (Flying* f = e.actor == slot ? nullptr : flying(e.actor, e.castSeq, e.value)) {
+                f->burst = true;
+                if (f->onUs) e.pos = f->hand + f->dir * std::max(f->at, endOf(*f));
+            }
+            if (e.actor == slot) m_ended.push_back({slot, u8(e.value), e.castSeq, e.tick});
+            if (m_ended.size() > 64) m_ended.erase(m_ended.begin());
+        }
         if (e.type == EventType::Bolt && e.actor == slot && e.tick > 0 && std::find(m_shownBolts.begin(), m_shownBolts.end(), e.castSeq) != m_shownBolts.end()) return true; // already drawn
         if (e.type == EventType::Impact && e.actor == slot && e.tick > 0) { // tick 0 = our own prediction
             std::erase_if(ghosts, [&](const Ghost& g) { return g.castSeq == e.castSeq && g.index == e.value; });
@@ -663,9 +822,10 @@ void Session::setTeam(int team) {
     m.team = u8(team);
     send(m, kChControl, true);
 }
-void Session::voteBots(u8 bots) {
+void Session::voteBots(u8 bots, BotLevel level) {
     BotVoteMsg m;
     m.bots = bots;
+    m.level = level;
     send(m, kChControl, true);
 }
 void Session::vote(const std::string& map, u8 mode, bool rematch) {

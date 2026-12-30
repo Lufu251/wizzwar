@@ -140,12 +140,12 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 
 ### Alone
 
-- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim and how cleverly they combine, never in health or damage. They only know what you could see in their place.
+- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: *Normal* and *Hard* ones ward themselves against what you keep casting, put out their fire with water, and raise a wall when they are hurt and you have a free line to them. *Easy* ones do that only now and then, and often too late.
 - **Practice** has a **duel** against one bot, as in a real match: first to five, then a rematch or a stronger bot. Or try things out where nothing counts: against up to 8 bots, the enemies of The Long Night, or dummies that stand, walk, raise barriers or cast a spell of your choice at you.
 
 ## Made for game nights
 
-- **Too few friends tonight?** Bots fill the empty places, and you all vote on how many, or none. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
+- **Too few friends tonight?** Bots fill the empty places, and you all vote on how many and how strong, or none. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
 - **Fallen?** Watch the others until you are back.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.

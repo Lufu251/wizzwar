@@ -26,7 +26,7 @@ struct ServerConfig {
     float reconnectSeconds = 60; // how long the place of a player with a lost connection is reserved, 0 = not at all
     float lobbyCountdown = 30;   // seconds, once more than half of the players are ready. 0 = the match waits for everyone
     int botPlaces = 0;           // bots fill up to this many places, 0 = no bots
-    bool voteBots = true;        // the players choose how many bots there are. Only together with "voting"
+    bool voteBots = true;        // the players choose how many bots there are and how strong. Only together with "voting"
     BotLevel bots = BotLevel::Normal;
     std::filesystem::path matchLog; // folder for one file per match, empty = none
     std::filesystem::path nightRecords; // file with the best nights and the names of the players, empty = none
@@ -83,6 +83,7 @@ private:
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
         u8 botVote = kNoVote;   // stays for all matches
+        BotLevel levelVote = BotLevel::None; // same
         bool rematch = false;   // mapVote means the card for the rematch
         bool late = false;      // came while the countdown was running: cannot stop it
         std::deque<InputCmd> inputs;
@@ -125,6 +126,7 @@ private:
     void joinMatch(Client& c);
     void takeOver(Client& c); // the wizard of a bot, on the same place
     int votedBots() const;    // -1 = nobody has voted
+    BotLevel wantedLevel() const; // by votes or the settings
     int botsWanted() const;   // in the lobby, with the people who are there
     int people() const;       // places that are theirs, connected or not
     int filled() const;       // with bots
@@ -186,6 +188,7 @@ private:
     double m_startsAt = 0;                // end of the countdown in the lobby, 0 = none is running
     u8 m_waitFor = kNoTeam;
     double m_shuffledAt = -1000;
+    BotLevel m_botLevel = BotLevel::Normal; // of the bots who are here. During a match it stays as it is
     int m_fill = 0; // the running match: bots go on for those who leave until there are fewer wizards than this, 0 = without bots
     std::vector<Award> m_awards;
     std::vector<MatchLine> m_lines;

@@ -215,7 +215,7 @@ void Server::onDisconnect(Client& c, bool onPurpose) {
         s.until = m_now + double(m_cfg.reconnectSeconds);
         if (m_match && m_fill > 0 && playerCount() > 0) {
             s.standIn = true;
-            m_match->takeOver(u8(slot), m_cfg.bots, m_match->world.actors[size_t(slot)].magicks);
+            m_match->takeOver(u8(slot), m_botLevel, m_match->world.actors[size_t(slot)].magicks);
         } else if (m_match) m_match->leaveField(u8(slot));
         m_notice = s.name + (s.standIn ? " lost the connection, a bot takes over" : " lost the connection");
     } else {
@@ -235,7 +235,7 @@ void Server::freeSeat(int slot) {
         const bool already = s.standIn;
         seatBot(slot, team);
         m_seats[size_t(slot)].playing = true;
-        if (!already) m_match->takeOver(u8(slot), m_cfg.bots, m_gd.allowedMagicks(m_seats[size_t(slot)].magicks));
+        if (!already) m_match->takeOver(u8(slot), m_botLevel, m_gd.allowedMagicks(m_seats[size_t(slot)].magicks));
         m_rosterDirty = true;
         return;
     }
@@ -320,6 +320,7 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
         if (auto m = decode<BotVoteMsg>(data, n)) {
             if (!m_cfg.voting || !m_cfg.voteBots || m_cfg.training) return;
             c.botVote = m->bots; // during a match for the next one
+            c.levelVote = m->level;
             dealBots();
             m_rosterDirty = true;
             return;
@@ -463,6 +464,14 @@ int Server::votedBots() const {
     const auto most = std::max_element(votes.begin(), votes.end()); // the first one of several
     return *most ? int(most - votes.begin()) : -1;
 }
+BotLevel Server::wantedLevel() const { // a tie goes to the easier ones
+    std::array<int, size_t(BotLevel::Count)> votes{};
+    if (m_cfg.voting && m_cfg.voteBots && !m_cfg.training)
+        for (const Client& c : m_clients)
+            if (c.slot >= 0 && c.levelVote != BotLevel::None) ++votes[size_t(c.levelVote)];
+    const auto most = std::max_element(votes.begin(), votes.end());
+    return *most ? BotLevel(most - votes.begin()) : m_cfg.bots;
+}
 int Server::botsWanted() const {
     if (playerCount() == 0 || m_cfg.training) return 0;
     const int voted = votedBots(), room = m_cfg.maxPlayers - people();
@@ -472,7 +481,7 @@ int Server::botsWanted() const {
 void Server::seatBot(int slot, u8 team) {
     Seat s;
     s.used = true;
-    s.bot = m_cfg.bots;
+    s.bot = m_botLevel;
     s.team = team;
     s.magicks = botMagicks(m_seed++, m_gd.magickSlots);
     auto taken = [&](const std::string& name) { return std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); };
@@ -483,6 +492,7 @@ void Server::seatBot(int slot, u8 team) {
 
 void Server::dealBots() {
     if (m_match) return;
+    m_botLevel = wantedLevel();
     const int want = botsWanted();
     int have = filled() - people();
     for (int i = 0; i < kMaxPlayers && have > want; ++i)
@@ -495,9 +505,9 @@ void Server::dealBots() {
     for (Seat& s : m_seats)
         if (s.bot != BotLevel::None) {
             const u8 team = n[1] < n[0] ? 1 : 0;
-            if (team != s.team || s.bot != m_cfg.bots) m_rosterDirty = true;
+            if (team != s.team || s.bot != m_botLevel) m_rosterDirty = true;
             s.team = team;
-            s.bot = m_cfg.bots;
+            s.bot = m_botLevel;
             ++n[team];
         }
 }
@@ -506,11 +516,14 @@ void Server::setup(const SetupMsg& m) {
     if (m.mode != kNoVote && (m.mode >= kModeCount || Mode(m.mode) == Mode::Sandbox)) return;
     if (!m.map.empty() && std::none_of(m_maps.begin(), m_maps.end(), [&](const Map& o) { return o.arena.id == m.map; })) return;
     if (m.mode == u8(Mode::LongNight) && !hasNight()) return;
-    if (m.places != m_cfg.botPlaces || !m.voteBots) // the host has decided anew. The others can vote again
-        for (Client& c : m_clients) c.botVote = kNoVote;
+    const BotLevel level = m.bots == BotLevel::None ? BotLevel::Normal : m.bots;
+    for (Client& c : m_clients) { // what the host has decided anew. The others can vote again
+        if (m.places != m_cfg.botPlaces || !m.voteBots) c.botVote = kNoVote;
+        if (level != m_cfg.bots || !m.voteBots) c.levelVote = BotLevel::None;
+    }
     m_cfg.botPlaces = m.places;
     m_cfg.voteBots = m.voteBots;
-    m_cfg.bots = m.bots == BotLevel::None ? BotLevel::Normal : m.bots;
+    m_cfg.bots = level;
     m_cfg.mode = modeKey(m.mode);
     m_cfg.map = m.map;
     m_candidatesFor = -1;
@@ -587,6 +600,7 @@ void Server::onReturn(Client& c, int slot, const Token& token) {
         c.mapVote = old->mapVote;
         c.modeVote = old->modeVote;
         c.botVote = old->botVote;
+        c.levelVote = old->levelVote;
         c.rematch = old->rematch;
         c.late = old->late;
         c.next = old->next;
@@ -636,7 +650,7 @@ void Server::sendRoster() {
     r.botPlaces = u8(m_cfg.training ? 0 : m_cfg.botPlaces);
     r.voteBots = m_cfg.voting && m_cfg.voteBots && !m_cfg.training;
     r.votedBots = votedBots() < 0 ? kNoVote : u8(votedBots());
-    r.botLevel = m_cfg.bots;
+    r.botLevel = m_botLevel;
     for (const Client& c : m_clients)
         if (c.slot >= 0 && c.host) r.host = u8(c.slot);
     if (!m_match && m_cfg.voting) {
@@ -685,6 +699,7 @@ void Server::sendRoster() {
                 if (c && r.candidates[i].id == c->mapVote && bool(r.candidates[i].rematch) == c->rematch) e.mapVote = u8(i);
             e.modeVote = c && r.modeVote ? c->modeVote : kNoVote;
             e.botVote = c && r.voteBots ? c->botVote : kNoVote;
+            e.levelVote = c && r.voteBots ? c->levelVote : BotLevel::None;
             if (c) e.ping = u16(std::min<u32>(c->peer->roundTripTime, 9999));
             e.playing = m_match && seat.playing;
             if (e.playing) {

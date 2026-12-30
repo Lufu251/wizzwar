@@ -599,3 +599,66 @@ TEST(net_who_joins_sees_the_storms_that_are_running) {
     CHECK(seen[0].a > 1 && seen[0].a < 5);
     for (const GameEvent& e : l.a.takeEvents()) CHECK(e.type != EventType::MagickCast); // the others have seen it already
 }
+
+// Throws at somebody who runs past, aimed at different parts of them, and compares what both see with what the server does
+static void rockTest(int lagMs) {
+    ServerConfig cfg = config("tdm");
+    cfg.rotation = {"pumpkin_hollow"};
+    Net n(cfg);
+    Session &a = n.add("A", "", lagMs), &b = n.add("B", "", lagMs);
+    REQUIRE(n.until(8, [&] { return a.state == S::Lobby && b.state == S::Lobby; }));
+    a.setReady(true);
+    b.setReady(true);
+    REQUIRE(n.until(12, [&] { return a.state == S::Match && b.state == S::Match && a.view(1).phase == Phase::Playing; }));
+    World& w = n.server.match()->world;
+    const float speed = w.gd.wizard.moveSpeed;
+    int onScreen = 0, hits = 0, same = 0, twice = 0, early = 0, seen = 0, remote = 0;
+    constexpr int kThrows = 8;
+    for (int k = 0; k < kThrows; ++k) {
+        const float side = k % 2 ? 1.f : -1.f, off = float(k % 4) * 0.4f - 0.6f;
+        w.actors[a.slot].core.pos = {-4, 0}, w.actors[b.slot].core.pos = {3, -side * 5.5f};
+        for (u8 s : {a.slot, b.slot}) w.actors[s].core.vel = w.actors[s].core.push = {0, 0}, w.actors[s].health = w.gd.wizard.health, w.actors[s].protect = 0;
+        u32 cast = 0;
+        bool touched = false, hit = false, hurt = false, over = false;
+        float nearest = 99;
+        int frames = 0;
+        for (int t = 0; t < 150; ++t)
+            n.run(1.01f / kTickRate, [&] {
+                InputCmd in, run;
+                vec2 at{3, 0};
+                for (const ActorState& x : a.view(1).actors)
+                    if (x.id == b.slot) at = x.pos;
+                in.aim = at + vec2(0, side * (speed * 5.05f / w.gd.rock.speedMax + off));
+                if (t == 25) in.presses[in.pressCount++] = Element::Earth;
+                if (t >= 30 && t < 98) in.buttons |= BtnCast;
+                for (const CastEvent& c : a.step(in)) cast = c.seq;
+                run.aim = b.self.pos + vec2(0, side * 5);
+                if (t > 24 && t < 125) run.buttons = BtnMove;
+                b.step(run);
+                vec2 ghost{99, 99};
+                for (const Ghost& g : a.ghosts)
+                    if (g.castSeq == cast) touched = touched || g.atWizard, ghost = g.pos;
+                if (over)
+                    for (const ProjectileState& p : a.view(1).projectiles) twice += p.owner == a.slot;
+                for (const GameEvent& e : a.takeEvents())
+                    if (e.type == EventType::Impact && e.actor == a.slot && e.tick > 0) {
+                        over = true, hit = e.other == b.slot;
+                        early += hit && ghost.x < 90 && glm::length(ghost - e.pos) > 1.2f; // the burst comes before the stone
+                    }
+                float d = 99;
+                for (const ProjectileState& p : b.view(1).projectiles)
+                    if (p.owner == a.slot) d = glm::length(p.pos - b.self.pos);
+                if (!hurt && d < 90) nearest = std::min(nearest, d), ++frames;
+                for (const GameEvent& e : b.takeEvents()) hurt = hurt || (e.type == EventType::Hit && e.actor == b.slot);
+                return false;
+            });
+        onScreen += touched, hits += hit, same += touched == hit;
+        if (hit) seen += frames >= 3, remote += nearest > 1.4f;
+    }
+    std::printf("    %d ms: %d of %d hit on the screen, %d on the server. Drawn again %d, too early %d. The other one saw %d coming, %d of them burst too far away\n", lagMs, onScreen, kThrows, hits, twice, early, seen, remote);
+    CHECK(onScreen >= kThrows - 1 && same == kThrows);
+    CHECK(twice == 0 && early == 0 && seen == hits);
+    if (lagMs <= 0) CHECK(remote <= 1);
+}
+TEST(net_rocks_hit_who_they_hit_on_the_screen) { rockTest(-1); }
+TEST(net_rocks_hit_who_they_hit_on_the_screen_at_100ms) { rockTest(100); }

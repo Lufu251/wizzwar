@@ -971,6 +971,62 @@ TEST(fast_projectiles_do_not_tunnel_through_thin_walls) {
     s.run(1);
     CHECK(s.a(t).health == hp());
 }
+// Player 1 runs along x = 8 at full speed, and player 0 throws a stone straight at x = 8, y = 0 with a picture that is "late" ticks old.
+// Returns how much it takes. off: where the runner is on that picture when it gets there
+static float lateThrow(int late, float off, std::initializer_list<Element> keys = {Earth}, u32 view = ~0u) {
+    Stage s;
+    const u8 t = s.add({8, -30});
+    const float speed = testData().wizard.moveSpeed;
+    s.queue(keys);
+    s.run(testData().rock.chargeTime + 0.1f, BtnCast);
+    const float flight = (8 - 0.9f - 1.05f) / testData().rock.speedMax;
+    auto at = [&](u32 tick) { return vec2(8, off - speed * flight + speed * kDt * (float(tick) - float(s.w.tick))); };
+    const u32 now = s.w.tick, seen = now - u32(late);
+    const vec2 base = at(now); // where they are on the picture, moved on to now
+    auto place = [&](u32 tick) { return base + vec2(0, speed * kDt * (float(tick) - float(seen))); };
+    Actor& a = s.a(t);
+    for (u32 k = now >= 31 ? now - 31 : 0; k <= now; ++k) a.history[k % a.history.size()] = place(k);
+    a.core.pos = place(now);
+    InputCmd in;
+    in.seq = 5000;
+    in.viewTick = view == ~0u ? seen : view;
+    in.aim = {20, 0};
+    s.w.applyInput(0, in); // lets go
+    for (int i = 0; i < 60; ++i) {
+        s.w.step();
+        a.core.pos = place(s.w.tick);
+    }
+    return hp() - a.health;
+}
+TEST(rocks_hit_where_the_thrower_saw_the_target) {
+    const float full = lateThrow(0, 0);
+    CHECK(full > 20);
+    for (int late : {0, 3, 7, 11, 15})
+        for (float off : {-1.6f, -0.7f, 0.f, 0.7f, 1.6f}) {
+            const bool hit = lateThrow(late, off) > 0;
+            if (hit != (std::abs(off) < 1)) std::printf("    %d ticks late, %.1f m off: %s\n", late, double(off), hit ? "hit" : "missed");
+            CHECK(hit == (std::abs(off) < 1));
+        }
+    CHECK(lateThrow(25, 0) == 0 && lateThrow(15, 0, {Earth}, 0) == full); // not for any price: a quarter of a second at most
+}
+TEST(rocks_tell_whether_the_target_is_protected) {
+    for (int safe = 0; safe < 2; ++safe) {
+        Stage s;
+        const u8 t = s.add({6, 0});
+        s.queue({Earth});
+        s.run(0.1f, BtnCast);
+        s.a(t).protect = safe ? 5.f : 0.f;
+        s.w.events.clear();
+        s.run(1);
+        int impacts = 0;
+        for (const GameEvent& e : s.w.events)
+            if (e.type == EventType::Impact) {
+                ++impacts;
+                CHECK(e.other == t && (e.flags & ImpactProtected) == safe);
+            }
+        CHECK(impacts == 1 && (s.a(t).health == hp()) == bool(safe));
+    }
+}
 TEST(projectiles_fly_through_barriers) {
     for (auto spell : {std::initializer_list<Element>{Earth}, {Water, Cold}}) {
         Stage s;

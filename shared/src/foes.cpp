@@ -482,8 +482,11 @@ void FoeMind::walk(const Scene& c, InputCmd& in) {
         if (glm::length(m_goal - c.pos) < 9 && c.nav.straight(c.pos, m_goal, m_danger, m_walls)) m_way = {m_goal};
         else m_way = c.nav.path(c.pos, m_goal, m_danger, m_walls);
     }
-    if (c.me.foe == Foe::Bulwark && glm::length(c.w.actors[m_target].core.pos - c.pos) < 2.2f) return;
-    if (c.me.foe == Foe::Rusher && ((m_act.burst && m_stage == Stage::Show) || glm::length(c.w.actors[m_target].core.pos - c.pos) < 1.7f)) return;
+    // Close enough, but not with a corner in between: there they would stand for ever, with nobody able to hit anybody
+    const vec2 them = c.w.actors[m_target].core.pos;
+    auto there = [&](float close) { return glm::length(them - c.pos) < close && clear(c, c.pos, them); };
+    if (c.me.foe == Foe::Bulwark && there(2.2f)) return;
+    if (c.me.foe == Foe::Rusher && ((m_act.burst && m_stage == Stage::Show) || there(1.7f))) return;
     if (c.me.foe == Foe::Lich && m_act.burst && m_stage == Stage::Show) return; // stands still, so that everyone can see how far it reaches
     while (!m_way.empty() && glm::length(m_way.front() - c.pos) < 0.45f) m_way.erase(m_way.begin());
     if (m_way.empty()) return;

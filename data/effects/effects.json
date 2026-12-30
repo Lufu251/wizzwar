@@ -30,7 +30,7 @@
     "release":     { "dust": 14, "chips": 8, "power": 12 },
     "fly":         { "power": 9, "radius": 5, "dust": 46, "chips": 13, "spin": 9 },
     "impact":      { "chips": 26, "speed": 9, "dust": 20, "power": 24, "radius": 9, "cracks": 2.6, "crackLife": 8 },
-    "boulder":     { "size": 0.36, "perEarth": 0.12, "charged": 0.12 }
+    "boulder":     { "size": 0.32, "perEarth": 0.06, "charged": 0.08 }   // it hits with 0.45, "radius" of the rock in balance/forms.json
   },
 
   "water": { "drops": 120, "puddle": 6 },            // drops per second in a spray, seconds a puddle stays

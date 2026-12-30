@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 18; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 19; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -91,10 +91,11 @@ inline u8 modeFromKey(const std::string& key) { // kNoVote: the one of the map
         if (key == modeKey(u8(m))) return u8(m);
     return kNoVote;
 }
-struct BotVoteMsg { // how many bots the next matches should have. Stays until this player says something else or leaves
+struct BotVoteMsg { // how many bots the next matches should have, and how strong. Stays until this player says something else or leaves
     static constexpr Msg kId = Msg::BotVote;
     u8 bots = kNoVote;
-    template <class A> void serialize(A& a) { a.raw(bots); if constexpr (A::reading) if (bots != kNoVote && bots >= kMaxPlayers) a.fail(); }
+    BotLevel level = BotLevel::None; // no opinion
+    template <class A> void serialize(A& a) { a.raw(bots); a.en(level, int(BotLevel::Count)); if constexpr (A::reading) if (bots != kNoVote && bots >= kMaxPlayers) a.fail(); }
 };
 constexpr int kDuelKills = 5;
 constexpr float kDuelTime = 300, kDuelPause = 2; // seconds: the longest duel, and until somebody returns
@@ -112,7 +113,7 @@ struct SetupMsg { // only from the player whose game runs this server: what is p
     BotLevel bots = BotLevel::Normal;
     u8 mode = kNoVote;          // Mode, kNoVote = by vote
     std::string map;            // empty = by vote
-    u8 voteBots = 1;            // the players may vote on the number of bots
+    u8 voteBots = 1;            // the players may vote on the bots: how many, and how strong
     template <class A> void serialize(A& a) { a.en(places, kMaxPlayers + 1); a.en(bots, int(BotLevel::Count)); a.raw(mode); a.str(map, 64); a.en(voteBots, 2); }
 };
 struct KickMsg { // only from the same player: somebody has to go
@@ -229,6 +230,7 @@ struct RosterEntry {
     BotLevel bot = BotLevel::None;
     u16 look = 0; // see looks.hpp
     u8 botVote = kNoVote; // how many bots they want
+    BotLevel levelVote = BotLevel::None; // and how strong
 };
 struct MapChoice { // a map that can be voted for
     std::string id, title;
@@ -258,9 +260,9 @@ struct RosterMsg { // lobby and scoreboard
     u16 timeLeft = 0;                  // same, in seconds
     u8 round = 0;                      // same
     u8 botPlaces = 0;                  // bots fill up to this many places, 0 = no bots
-    u8 voteBots = 0;                   // the number of bots can be voted on
+    u8 voteBots = 0;                   // the bots can be voted on: how many, and how strong
     u8 votedBots = kNoVote;            // the result: exactly so many, instead of filling up. kNoVote = nobody has voted
-    BotLevel botLevel = BotLevel::Normal;
+    BotLevel botLevel = BotLevel::Normal; // how strong they are, by vote or as the host wants
     u8 host = kNoActor;                // slot of the player whose game runs this server
     std::vector<RosterEntry> players;
     template <class A> void serialize(A& a) {
@@ -311,6 +313,7 @@ struct RosterMsg { // lobby and scoreboard
             a.en(p.bot, int(BotLevel::Count));
             serializeLook(a, p.look);
             a.raw(p.botVote);
+            a.en(p.levelVote, int(BotLevel::Count));
         }
     }
 };

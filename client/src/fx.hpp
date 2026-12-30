@@ -44,7 +44,7 @@ struct Chunk {
     u32 tag = 0;
 };
 
-struct FloatText { glm::vec3 pos; float age = 0, total = 0; float value; bool heal, mine; u8 actor; };
+struct FloatText { glm::vec3 pos; float age = 0, total = 0; float value; bool heal, mine; u8 actor; bool guarded = false; }; // guarded: a word instead of the number, they cannot be hurt yet
 
 // How strongly a hit is shown; the numbers come from data/effects.
 enum class HitLevel { Light, Medium, Heavy, Lethal };
