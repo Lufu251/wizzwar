@@ -8,7 +8,7 @@ namespace wz {
 
 enum class Action {
     Water, Life, Shield, Cold, Lightning, Arcane, Earth, Fire, // same order as Element
-    Move, Cast, AreaModifier, SelfCast, Magick, Clear, Scoreboard, Ping, Emote, Count
+    Move, Cast, SelfCast, Magick, Clear, Scoreboard, Ping, Emote, Count
 };
 constexpr int kActionCount = int(Action::Count);
 

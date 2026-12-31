@@ -11,12 +11,12 @@ const char* effectName(K k) {
 }
 const char* effectText(K k) {
     static constexpr const char* n[] = {
-        "Lightning hurts you much more, and {cold} freezes you. {fire} on yourself dries you.",
+        "Lightning hurts you much more, and {cold} freezes you bit by bit. {fire} on yourself dries you.",
         "You lose health until it goes out. {water} on yourself puts it out.",
-        "You walk slower. If you are wet when more {cold} hits you, you freeze.",
-        "You can neither walk nor cast, and {earth} hurts much more. {fire} ends it early, and so do Nullify and the Sanctuary of a friend.",
+        "You walk slower. If you are wet, ice grows on you while {cold} hits you, until you freeze. {fire} on yourself stops it.",
+        "You can neither walk nor cast, and {earth} hurts more. {fire} ends it early, and so do Nullify and the Sanctuary of a friend.",
         "You walk faster.",
-        "Much less damage from that element, and none of its effects. {shield} with that element on yourself.",
+        "Half the damage from that element, hardly any if you put it in twice, and none of its effects. {shield} with that element on yourself.",
         "Heals you bit by bit. {shield} {life} on yourself.",
         "Nothing can hurt you yet. It ends when you cast.",
     };

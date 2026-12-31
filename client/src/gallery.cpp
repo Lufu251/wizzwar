@@ -5,29 +5,45 @@
 
 namespace wz {
 
+using Show = Gallery::Show;
+
 // Nobody has to wait or walk for long, so that all eight are on the screen most of the time
-static GameData fightRules(GameData gd) {
-    gd.tdm.respawnDelay = 1;
-    gd.countdown = 0;
+static GameData rules(GameData gd, const Show& show) {
+    if (show.kind == Show::Fight) gd.tdm.respawnDelay = 1;
+    if (show.kind != Show::Spells) gd.countdown = 0;
     return gd;
 }
-static std::vector<Match::Entrant> entrants(bool fight) {
+static std::vector<Match::Entrant> entrants(const Show& show) {
     std::vector<Match::Entrant> v;
-    for (u8 i = 0; i < (fight ? kMaxPlayers : 1); ++i) v.push_back({i, u8(i % 2)});
+    for (int i = 0; i < (show.kind == Show::Spells ? 1 : std::clamp(show.wizards, 1, kMaxPlayers)); ++i) {
+        const u32 seed = show.seed * 100 + u32(i);
+        if (show.kind == Show::Match) v.push_back({u8(i), u8(isNight(show.mode) ? 0 : i % 2), botMagicks(seed, 3), BotLevel::Hard});
+        else v.push_back({u8(i), u8(i % 2)});
+    }
     return v;
 }
 
-Gallery::Gallery(const GameData& gd, const Arena& arena, Scene& scene, u32 fight)
-    : m_scene(scene), m_match(fight ? fightRules(gd) : gd, arena, fight ? Mode::TeamDeathmatch : Mode::Sandbox, {10000, 100000, 0, 0}, entrants(fight), fight ? fight : 1) {
-    if (fight) {
+Gallery::Gallery(const GameData& gd, const Arena& arena, Scene& scene, const Show& show)
+    : m_scene(scene), m_show(show),
+      m_match(rules(gd, show), arena, show.kind == Show::Spells ? Mode::Sandbox : show.kind == Show::Match ? show.mode : Mode::TeamDeathmatch, {10000, 100000, 0, 100000}, entrants(show), show.seed) {
+    m_match.botsAlone = true;
+    if (show.kind != Show::Spells)
+        for (const Match::Entrant& p : entrants(show)) {
+            RosterEntry& e = m_fighters.emplace_back();
+            e.slot = p.slot;
+            e.team = p.team;
+        }
+    if (show.kind == Show::Match || show.kind == Show::Stage) {
+        m_match.tick();
+        m_now = m_before = makeSnapshot(m_match, 0);
+        return;
+    }
+    if (show.kind == Show::Fight) {
         for (float r = 0; r < arena.extent() && m_ring == vec2(0) && (r > 0 || arena.blocked({0, 0}, 1.2f)); r += 1) // the free place closest to the middle
             for (int i = 0; i < 24 && m_ring == vec2(0); ++i)
                 if (vec2 p = dirFromAngle(2 * kPi * float(i) / 24) * r; !arena.blocked(p, 1.2f)) m_ring = p;
         for (u8 i = 0; i < kMaxPlayers; ++i) {
-            m_bots.emplace_back(fight * 100 + i);
-            RosterEntry& e = m_fighters.emplace_back();
-            e.slot = i;
-            e.team = u8(i % 2);
+            m_bots.emplace_back(show.seed * 100 + i);
             m_down[i] = true; // to be placed in the ring
         }
         m_match.tick();
@@ -67,7 +83,7 @@ void Gallery::restart() {
             a.core.facing = i == 0 ? 0 : kPi;
         }
         a.health = i == 0 ? m_match.gd.wizard.health : lethal ? 1.f : m_match.gd.sandbox.dummyHealth;
-        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.regenTime = a.protect = a.core.cooldown = 0;
+        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.frost = a.regenTime = a.protect = a.core.cooldown = 0;
         a.resistMask = 0;
         a.core.queue.clear();
         a.core.cast = CastState::None;
@@ -110,6 +126,42 @@ void Gallery::stepFight() {
     ++m_seq;
 }
 
+void Gallery::stepStage() {
+    constexpr float kShow = 0.35f; // time to look at the queued elements
+    ++m_seq;
+    for (const RosterEntry& p : m_fighters) {
+        Actor& a = m_match.world.actors[p.slot];
+        InputCmd in;
+        in.seq = m_seq;
+        in.viewTick = m_match.world.tick;
+        in.aim = a.core.pos + dirFromAngle(a.core.facing) * 5.f;
+        for (const Cue& c : cues) {
+            if (c.who != p.slot || m_time < c.from - kShow || m_time > c.until) continue;
+            in.aim = c.aim;
+            if (m_time < c.from) a.core.queue = c.spell; // already combined, so not typed again
+            else if (c.button == BtnCast || c.button == BtnMove || m_time < c.from + kDt) in.buttons |= c.button; // the others: one press
+        }
+        m_match.applyInput(p.slot, in);
+    }
+}
+void Gallery::put(u8 who, vec2 at, float health) {
+    Actor& a = m_match.world.actors[who];
+    if (!a.used) return;
+    a.core.pos = at;
+    a.core.facing = angleOf(-at);
+    a.history.fill(at);
+    a.health = health;
+    a.protect = 0;
+    m_now = m_before = makeSnapshot(m_match, 0);
+}
+void Gallery::skip(float seconds) {
+    for (int i = 0; i < int(seconds / kDt); ++i) {
+        m_match.tick();
+        m_match.world.events.clear();
+    }
+    m_now = m_before = makeSnapshot(m_match, 0);
+}
+
 void Gallery::push(vec2 from, vec2 speed) {
     for (u8 i = 1; i < kMaxActors; ++i) {
         Actor& a = m_match.world.actors[i];
@@ -122,8 +174,9 @@ void Gallery::push(vec2 from, vec2 speed) {
 }
 void Gallery::step() {
     constexpr float kStart = 0.45f; // time to look at the queued elements
-    if (!m_bots.empty()) stepFight();
-    else {
+    if (m_show.kind == Show::Fight) stepFight();
+    else if (m_show.kind == Show::Stage) stepStage();
+    else if (m_show.kind == Show::Spells) {
         InputCmd in;
         in.seq = ++m_seq;
         in.viewTick = m_match.world.tick;
@@ -132,7 +185,7 @@ void Gallery::step() {
             m_match.world.actors[0].core.queue = spell; // already combined, so not typed again
             m_pressed = true;
         } else if (running && m_time > kStart && m_time < kStart + m_hold) {
-            in.buttons = cast == Forward ? BtnCast : m_released ? 0 : cast == AreaCast ? BtnArea : cast == SelfCast ? BtnSelf : BtnMagick;
+            in.buttons = cast == Forward ? BtnCast : m_released ? 0 : cast == SelfCast ? BtnSelf : BtnMagick;
             m_released = true;
         }
         m_match.applyInput(0, in);
@@ -143,7 +196,7 @@ void Gallery::step() {
     m_now = makeSnapshot(m_match, 0);
     for (const GameEvent& e : m_match.world.events) m_scene.fx.onEvent(e, kNoActor - 1); // nobody's own casts: everything arrives as events
     m_match.world.events.clear();
-    if (running && m_time > kStart + m_hold + pause + (cast == MagickCast ? 3.5f : 0.f)) restart();
+    if (m_show.kind == Show::Spells && running && m_time > kStart + m_hold + pause + (cast == MagickCast ? 3.5f : 0.f)) restart();
 }
 
 void Gallery::update(float dt) {
@@ -196,17 +249,18 @@ WorldView Gallery::view() const {
     for (ProjectileState& p : v.projectiles) p.pos -= p.vel * (1 - t) * kDt;
     v.structures = m_now.structures;
     v.safeRadius = circle;
-    v.points = points;
+    v.points = m_match.mode == Mode::Capture ? m_match.points : points;
     if (victory) v.phase = Phase::RoundEnd, v.winner = 0;
     return v;
 }
 
 void Gallery::draw(float dt, float shakeScale) {
     SceneContext c;
-    c.slot = 0;
+    c.slot = u8(follow);
+    c.watch = watch;
     c.mode = m_match.mode;
     c.roster = &m_fighters;
-    m_scene.previewLook = m_bots.empty() ? look : -1;
+    m_scene.previewLook = m_show.kind == Show::Spells ? look : -1;
     m_scene.previewWear = wear;
     m_scene.mapPicture = empty;
     m_scene.build(view(), c, paused ? 0.f : dt * speed, shakeScale, freeCamera ? &m_camera : nullptr);
@@ -314,7 +368,7 @@ void Gallery::panel(Tuning& tune, const FrameTimes& times) {
     ImGui::Text("Spell: %s", now.empty() ? "(none)" : now.c_str());
     ImGui::SameLine();
     if (ImGui::Button("Clear")) spell.clear();
-    again |= ImGui::Combo("Cast", &cast, "Forward\0Area\0On myself\0Magick\0");
+    again |= ImGui::Combo("Cast", &cast, "Forward\0On myself\0Magick\0");
     again |= ImGui::SliderFloat("Strength", &strength, 0, 1, "%.2f");
     again |= ImGui::SliderFloat("Distance", &distance, 1.5f, 12, "%.1f");
     ImGui::SliderFloat("Pause between", &pause, 0.2f, 5, "%.1f s");

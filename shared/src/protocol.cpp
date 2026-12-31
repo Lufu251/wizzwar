@@ -49,6 +49,7 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
         o.spell = a.core.spell;
         o.cast = a.core.cast;
         o.castTime = a.core.castTime;
+        o.frost = u8(std::ceil(glm::clamp(a.frost, 0.f, 1.f) * 255));
         o.resistMask = u16(a.resistMask | (a.regenTime > 0 ? 1u << int(Element::Life) : 0u));
         o.foe = a.foe;
         if (a.foe != Foe::None) o.most = m.world.maxHealth(i), o.state = a.state, o.aspect = a.aspect;

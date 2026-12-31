@@ -32,7 +32,7 @@ public:
 
 static std::optional<Action> actionFromName(const std::string& n) {
     static const std::pair<const char*, Action> names[] = {{"water", Action::Water}, {"life", Action::Life}, {"shield", Action::Shield}, {"cold", Action::Cold}, {"lightning", Action::Lightning},
-        {"arcane", Action::Arcane}, {"earth", Action::Earth}, {"fire", Action::Fire}, {"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast},
+        {"arcane", Action::Arcane}, {"earth", Action::Earth}, {"fire", Action::Fire}, {"move", Action::Move}, {"cast", Action::Cast}, {"self", Action::SelfCast},
         {"magick", Action::Magick}, {"clear", Action::Clear}, {"scoreboard", Action::Scoreboard}, {"ping", Action::Ping}, {"emote", Action::Emote}};
     for (auto& [k, a] : names)
         if (n == k) return a;
@@ -142,11 +142,11 @@ int runApp(const AppOptions& opt) {
     std::unique_ptr<Script> script;
     if (!opt.script.empty()) script = std::make_unique<Script>(opt.script);
     std::unique_ptr<Gallery> gallery;
-    auto openGallery = [&](const std::string& map = "", u32 fight = 0) { // uses the running sandbox's map and balance, or the files next to the program
+    auto openGallery = [&](const std::string& map = "", const Gallery::Show& show = {}) { // uses the running sandbox's map and balance, or the files next to the program
         try {
             std::unique_ptr<Gallery> next; // the old one stays until the new one is complete: the scene still shows its map
-            if (map.empty() && session.state == Session::State::Match && session.arena && session.gd) next = std::make_unique<Gallery>(*session.gd, *session.arena, scene);
-            else next = std::make_unique<Gallery>(parseGameData(loadBalanceText(opt.base / "data/balance")), parseArena(map.empty() ? "sunken_courtyard" : map, readTextFile(opt.base / "data/maps" / ((map.empty() ? "sunken_courtyard" : map) + ".json"))), scene, fight);
+            if (map.empty() && session.state == Session::State::Match && session.arena && session.gd) next = std::make_unique<Gallery>(*session.gd, *session.arena, scene, show);
+            else next = std::make_unique<Gallery>(parseGameData(loadBalanceText(opt.base / "data/balance")), parseArena(map.empty() ? "sunken_courtyard" : map, readTextFile(opt.base / "data/maps" / ((map.empty() ? "sunken_courtyard" : map) + ".json"))), scene, show);
             for (const auto& f : std::filesystem::directory_iterator(opt.base / "data/maps"))
                 if (f.path().extension() == ".json") next->maps.push_back(f.path().stem().string());
             std::sort(next->maps.begin(), next->maps.end());
@@ -497,7 +497,29 @@ int runApp(const AppOptions& opt) {
                     gallery->restart();
                 }
                 else if (cmd == "arena") { l >> a; openGallery(a); if (!gallery) throw std::runtime_error("script: there is no picture of the map " + a); }
-                else if (cmd == "fight") { u32 seed; l >> a >> seed; openGallery(a, seed); } // eight bots, always the same fight for the same seed
+                else if (cmd == "fight") { u32 seed; l >> a >> seed; openGallery(a, {Gallery::Show::Fight, seed}); } // eight bots that cast anything, always the same fight for the same seed
+                else if (cmd == "match") { // match MAP tdm|lws|capture|night BOTS SEED: a real match between bots, always the same one for the same seed
+                    std::string m;
+                    int n = kMaxPlayers;
+                    u32 seed = 1;
+                    l >> a >> m >> n >> seed;
+                    openGallery(a, {Gallery::Show::Match, seed, m == "capture" ? Mode::Capture : m == "night" ? Mode::LongNight : m == "lws" ? Mode::LastWizardStanding : Mode::TeamDeathmatch, n});
+                }
+                else if (cmd == "skip") { float s = 0; l >> s; gallery->skip(s); } // seconds of the match
+                else if (cmd == "follow") { l >> gallery->follow; gallery->watch.reset(); }
+                else if (cmd == "watch") { vec2 p; l >> p.x >> p.y; gallery->watch = p; }
+                else if (cmd == "stage") { int n = 2; l >> a >> n; openGallery(a, {Gallery::Show::Stage, 1, Mode::TeamDeathmatch, n}); } // stage MAP WIZARDS: they do what the cues say
+                else if (cmd == "put") { int who = 0; vec2 p; float health = 100; l >> who >> p.x >> p.y >> health; gallery->put(u8(who), p, health); } // put SLOT X Z [HEALTH]
+                else if (cmd == "cue") { // cue SLOT FROM UNTIL cast|self|magick|move X Z element...
+                    Gallery::Cue c;
+                    int who = 0;
+                    l >> who >> c.from >> c.until >> a >> c.aim.x >> c.aim.y;
+                    c.who = u8(who);
+                    c.button = a == "self" ? BtnSelf : a == "magick" ? BtnMagick : a == "move" ? BtnMove : BtnCast;
+                    while (l >> a)
+                        if (auto act = actionFromName(a); act && int(*act) < kBasicElementCount) pushElement(c.spell, Element(int(*act)));
+                    gallery->cues.push_back(c);
+                }
                 else if (cmd == "window") { int x, y; l >> x >> y; if (window) SDL_SetWindowSize(window, x, y); }
                 else if (cmd == "fullscreen") { l >> settings.fullscreen; ui.graphicsChanged = true; }
                 else if (cmd == "minimize") { if (window) SDL_MinimizeWindow(window); }

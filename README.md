@@ -19,21 +19,26 @@
 ## See it in action
 
 <p align="center">
-  <img src="docs/images/gameplay.webp" alt="A team fight with beams, meteors, ice and fire on three maps" width="100%">
+  <img src="docs/images/gameplay.webp" alt="Team fights between eight wizards on three maps, with beams, meteors, barriers and healing" width="100%">
 </p>
 
 There is no spell list to pick from. You press up to three elements, and what you mixed is what comes out: a beam, a boulder, a wall of fire, or a very embarrassing accident.
 
 <table>
 <tr>
-<td width="33%" valign="top"><img src="docs/images/beam.webp" alt="Bounce a beam" width="100%"><br><b>Bounce a beam</b><br>Barriers are mirrors. Aim around the corner, or straight back at whoever is frying you.<br><code>S S A</code></td>
-<td width="33%" valign="top"><img src="docs/images/lightning.webp" alt="Chain lightning" width="100%"><br><b>Chain lightning</b><br>Jumps from wizard to wizard, friends included. Wet ones take 60 % more.<br><code>A A F</code></td>
-<td width="33%" valign="top"><img src="docs/images/rock.webp" alt="Throw a flaming boulder" width="100%"><br><b>Throw a flaming boulder</b><br>Hold to charge it. The longer you hold, the harder it lands.<br><code>D D F</code></td>
+<td width="33%" valign="top"><img src="docs/images/lightning.webp" alt="Two wet wizards struck by lightning" width="100%"><br><b>Soak, then shock</b><br>Lightning jumps from wizard to wizard, friends included. Wet ones take 60 % more.<br><code>Q Q, then A A A</code></td>
+<td width="33%" valign="top"><img src="docs/images/freeze.webp" alt="A wizard freezes in the water and is hit by a rock" width="100%"><br><b>Freeze, then smash</b><br>Ice grows on a wet wizard until they are frozen solid. Then bring a rock.<br><code>R R, then D D</code></td>
+<td width="33%" valign="top"><img src="docs/images/shove.webp" alt="A jet of water throws a wizard into a chasm" width="100%"><br><b>Shove</b><br>Chasms, lava and deep water do the rest, and the kill is yours.<br><code>Q Q Q</code></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/images/ring.webp" alt="Raise a wall" width="100%"><br><b>Raise a wall</b><br>A half circle of stone, filled with fire. Whoever breaks it gets the fire.<br><code>E D F</code></td>
-<td width="33%" valign="top"><img src="docs/images/nova.webp" alt="Freeze everyone" width="100%"><br><b>Freeze everyone</b><br>Frozen wizards cannot walk or cast, and rocks crack them for extra damage.<br><code>R R S, magick</code></td>
-<td width="33%" valign="top"><img src="docs/images/meteor.webp" alt="Drop the sky" width="100%"><br><b>Drop the sky</b><br>Meteor Storm. Stand somewhere else.<br><code>F F D, magick</code></td>
+<td width="33%" valign="top"><img src="docs/images/barrier.webp" alt="A barrier stops a spray of fire, and a rock flies back through it" width="100%"><br><b>Hide behind a barrier</b><br>It stops sprays and sends beams back. Your own rocks fly right through.<br><code>E, then D D</code></td>
+<td width="33%" valign="top"><img src="docs/images/beam.webp" alt="A beam bounces off a barrier" width="100%"><br><b>Bounce a beam</b><br>Barriers are mirrors. Aim around the corner, or straight back at whoever is frying you.<br><code>S S A</code></td>
+<td width="33%" valign="top"><img src="docs/images/douse.webp" alt="Water puts out a wall of fire" width="100%"><br><b>Put out the fire</b><br>Water ends flames, Fire ends ice and water. A storm wall is only as good as what comes at it.<br><code>Q Q</code></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/images/mines.webp" alt="A wizard runs into burning mines" width="100%"><br><b>Leave a surprise</b><br>Mines, with whatever you like in them. Do not forget where you put them.<br><code>E S F</code></td>
+<td width="33%" valign="top"><img src="docs/images/burst.webp" alt="A burst throws three wizards back" width="100%"><br><b>Make some room</b><br>Surrounded? Cast on yourself. It hits everyone around you, but not you.<br><code>F F D, middle mouse</code></td>
+<td width="33%" valign="top"><img src="docs/images/meteor.webp" alt="Burning rocks fall from the sky" width="100%"><br><b>Drop the sky</b><br>Meteor Storm. Stand somewhere else.<br><code>F F D, magick</code></td>
 </tr>
 </table>
 
@@ -43,19 +48,17 @@ There is no spell list to pick from. You press up to three elements, and what yo
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Q` | `W` | `E` | `R` | `A` | `S` | `D` | `F` |
 
-Every mix can be cast **forward**, **all around you** or **on yourself**. Barriers, walls and mines always stand in a half circle towards your cursor. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
+Every mix can be cast **forward** or **on yourself**, where it bursts all around you. Barriers, walls and mines stand in a half circle towards your cursor. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
 
-Magic takes no sides. Your own mines and storms hurt you just like everybody else, and so does a wall with other elements when it breaks. Life mines heal whoever finds them first. Only what you cast forward, around you or on yourself spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
+Magic takes no sides. Your own mines and storms hurt you just like everybody else, and so does a wall with other elements when it breaks. Life mines heal whoever finds them first. Only what you cast forward or on yourself spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
 
-Healing yourself helps a little. A friend with a Life beam helps a lot.
+Life heals you, friends and enemies by the same amount, whichever spell it is in. Only a cast on yourself is for you alone, and a Sanctuary for your side.
 
-The best tricks take two steps:
+Some more tricks:
 
-- **Soak, then shock.** Lightning hurts wet wizards far more.
-- **Soak, chill, smash.** Cold freezes a wet wizard solid. Then bring a rock.
-- **Shove.** Chasms, lava and deep water kill. A strong push throws people in, and the kill is yours.
-- **Reflect.** A plain shield lets everything through except beams. Those it sends right back. Cast it on yourself for a full circle, or with another element for resistance against that element.
-- **Hide something.** Shield with Arcane lays mines. Add Fire, Cold, Water, Lightning or Steam for a different surprise. You have one set of mines and one set of walls: a new one replaces the old one.
+- **Do not freeze.** If ice grows on you, get away or dry yourself with Fire. Without more Cold it is gone after two seconds.
+- **Shield yourself.** A plain Shield on yourself is a full circle. With another element it takes away half of the damage of that element, and the same element twice takes away 90 %.
+- **Hide something.** Shield with Arcane lays mines. The sprays of others set them off from a distance. Add Fire, Cold, Water, Lightning or Steam for a different surprise. You have one set of mines and one set of walls: a new one replaces the old one.
 
 ## Pick your magicks
 
@@ -68,7 +71,7 @@ Some mixes are also **magicks**, cast with `Space`. There are twelve, and you ta
 | **Swap** `S S A` | trade places with the wizard at the cursor. Best done next to your own mines |
 | **Meteor Storm** `F F D` | burning rocks rain down |
 | **Thunderbolt** `A A A` | one heavy strike after a moment |
-| **Blizzard** `R R D` | chills, and freezes the wet |
+| **Blizzard** `R R D` | chills, and freezes the wet if they stay in it |
 | **Rain** `Q Q S` | makes everyone in it wet |
 | **Vortex** `S S S` | pulls everyone together, then bursts |
 | **Frost Nova** `R R S` | freezes everyone around you |
@@ -120,16 +123,20 @@ Everyone votes in the lobby for the next map and mode.
 
 In **Capture** you take a place by standing in its circle, faster with a teammate. While both teams are in it, nothing moves, and a place of the enemy first has to become neutral. Mines cannot be laid inside.
 
+<p align="center"><img src="docs/images/capture.webp" alt="Two teams fight for a place on the frozen lake" width="100%"></p>
+
+**Not enough friends?** Bots fill the empty places, easy, normal or hard, in every mode. They play with your rules and see no more than you do: they heal their friends, hide behind barriers, dry themselves before lightning strikes, and wait for help before they run onto a place full of enemies.
+
 ### The Long Night
 
-<p align="center"><img src="assets/maps/ruined_chapel.jpg" alt="The Ruined Chapel from above, at night" width="100%"></p>
+<p align="center"><img src="docs/images/night.webp" alt="Six wizards against the dead in the Ruined Chapel, at night" width="100%"></p>
 
 A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the waves go on and get harder until nobody stands, and what counts is **how far you got**. The more you are, the more enemies come. They use the same spells as you, show them before they cast, and hit each other too. There is little to hide behind, so raise your own walls.
 
 | Enemy | What it does | What helps |
 | --- | --- | --- |
 | **Thrower** | hurls rocks from afar | step aside, let them hit each other |
-| **Frostbinder** | first water, then cold: you are frozen | Fire keeps you dry |
+| **Frostbinder** | first water, then cold: stay in it and you are frozen | step out of it, or use Fire to stay dry |
 | **Bulwark** | walks behind a shield that throws beams back | rocks, lightning, or get behind it |
 | **Sapper** | lays mines and runs | walk around them, or set them off with a spell cast around you |
 | **Mender** | stays behind and heals the others | defeat it first, or put a wall into its beam |
@@ -183,8 +190,7 @@ Everything can be rebound under Settings > Controls.
 | Hold left mouse | walk towards the cursor |
 | Q W E R / A S D F | Water, Life, Shield, Cold / Lightning, Arcane, Earth, Fire |
 | Right mouse | cast forward; hold to charge projectiles or sustain beams and sprays |
-| Shift + right mouse | cast around yourself, over everyone but you |
-| Middle mouse | cast on yourself: Life heals only you, Water puts out flames, Fire dries, Shield protects. The rest bursts around you |
+| Middle mouse | a burst all around you that never hurts you. On yourself, Life heals, Water and Cold put out flames, Fire dries and warms, and Shield protects |
 | Space | cast a magick, if the queue matches one that you took along |
 | C | clear all elements that are not cast yet |
 | G | ping for your team: tap for "look here", hold for danger, help, attack or defend |

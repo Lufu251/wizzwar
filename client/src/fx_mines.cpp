@@ -29,7 +29,7 @@ void Fx::mine(SceneFrame& f, const StructureState& s, float grow, float dt) {
     const Element type = mineElement(s.spell);
     const bool life = s.spell.has(Element::Life);
     const float trigger = m_gd ? m_gd->mineType(s.spell).triggerRadius : 0.95f;
-    const bool armed = m_gd && s.age > m_gd->mineType(s.spell).armTime;
+    const bool armed = m_gd && s.age > m_gd->mines.armTime;
     const float phase = float(s.id), pulse = 0.5f + 0.5f * std::sin(time * 6 + phase), hum = armed ? 0.5f + 0.7f * pulse : 0.05f;
     const glm::vec3 color = lightColor(type), base = lightColor(life ? Element::Life : Element::Arcane);
     const vec2 pos = s.box.pos;

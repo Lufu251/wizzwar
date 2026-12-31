@@ -287,7 +287,7 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
         else if (p.laterCount < kMaxLaterElements) p.later[p.laterCount++] = in.presses[i];
     }
     u8 want = pressed ? u8(BtnCast) : u8(0);
-    for (u8 b : {u8(BtnArea), u8(BtnSelf), u8(BtnMagick)})
+    for (u8 b : {u8(BtnSelf), u8(BtnMagick)})
         if (in.buttons & b) want = b;
     if (want) {
         const float buffer = gd.wizard.inputBuffer;
@@ -371,11 +371,6 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
             emit(CastKind::Self, p.queue);
             p.queue.clear();
             p.cooldown = gd.self.cooldown;
-        } else if (p.wantButton == BtnArea && !p.queue.has(Element::Shield)) { // walls and mines always stand towards the cursor
-            ++p.castSeq;
-            emit(CastKind::Area, p.queue);
-            p.queue.clear();
-            p.cooldown = gd.area.cooldown;
         } else {
             ++p.castSeq;
             ElementSet s = p.queue;
@@ -553,7 +548,7 @@ std::vector<Shot> projectileShots(const CastEvent& c, const GameData& gd) {
                      glm::mix(r.damageScaleMin, r.damageScaleMax, c.charge), ProjectileKind::Rock});
     } else {
         const auto& s = gd.shards;
-        int n = s.count + s.countPerExtraIce * (c.spell.count(Element::Ice) - 1);
+        int n = gd.shardCount(c.spell.count(Element::Ice));
         float spread = glm::mix(s.spreadMax, s.spreadMin, c.charge);
         for (int i = 0; i < n; ++i) {
             float a = c.facing + (n > 1 ? spread * (float(i) / float(n - 1) - 0.5f) : 0.f);

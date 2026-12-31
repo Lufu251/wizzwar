@@ -6,7 +6,7 @@ namespace wz {
 SpellKey::SpellKey(const Cause& c) : way(c.way), magick(c.magick), elements(c.spell.e) { std::sort(elements.begin(), elements.end()); }
 
 const char* wayName(Way w) {
-    static constexpr const char* n[] = {"forward", "around", "self", "magick"};
+    static constexpr const char* n[] = {"forward", "self", "magick"};
     return n[size_t(w)];
 }
 
@@ -16,12 +16,11 @@ std::string spellGroup(const SpellKey& k) {
         if (e != Element::None) s.add(e);
     const bool shield = s.has(Element::Shield);
     if (k.way == Way::Magick) return magickName(k.magick);
-    if (k.way == Way::Self) return shield ? "Shield on oneself" : s.has(Element::Life) ? "On oneself" : "Burst"; // the same as around oneself
+    if (k.way == Way::Self) return shield ? "Shield on oneself" : s.has(Element::Life) ? "On oneself" : "Burst";
     if (shield) {
         static constexpr const char* n[] = {"Barrier", "Wall", "Storm wall", "Mines"};
         return n[size_t(shieldStructure(s))];
     }
-    if (k.way == Way::Around) return "Burst";
     switch (forwardForm(s)) {
     case Form::Projectile: return s.has(Element::Earth) ? "Rock" : "Ice shards";
     case Form::Beam: return "Beam";
@@ -33,6 +32,7 @@ std::string spellGroup(const SpellKey& k) {
 u16 packCause(const Cause& c) { return c.id ? u16(0x8000 | int(c.way) << 8 | (int(c.magick) & 0xff)) : u16(0); }
 SpellName unpackCause(u16 v, const ElementSet& elems) {
     if (!(v & 0x8000)) return {};
+    if ((v >> 8 & 3) > int(Way::Magick)) return {};
     SpellName s{Way(v >> 8 & 3), Magick(v & 0xff), elems, true};
     if (s.way == Way::Magick && int(s.magick) >= kMagickCount) return {};
     if (s.way != Way::Magick) s.magick = Magick::None;
@@ -49,7 +49,7 @@ std::string spellTitle(const SpellName& s) {
         const StructureKind k = shieldStructure(s.elems);
         return k == StructureKind::Mine ? mines[size_t(mineElement(s.elems))] : n[size_t(k)];
     }
-    if (s.way == Way::Self) return "Burst"; // strikes everyone close, like a cast around oneself
+    if (s.way == Way::Self) return "Burst"; // strikes everyone close
     Cause c;
     c.way = s.way;
     c.spell = s.elems;

@@ -272,7 +272,6 @@ void Fx::onOwnCast(const CastEvent& c) {
     m_tag = c.seq;
     casts.push_back({kNoActor, c.kind, c.spell, c.charge, c.magick});
     switch (c.kind) {
-    case CastKind::Area: areaBurst(c.pos, c.spell, m_gd ? m_gd->area.radius : 4.6f); break;
     case CastKind::Self:
         if (c.spell.has(Element::Shield)) self(c.pos, c.spell);
         else areaBurst(c.pos, c.spell, m_gd ? m_gd->area.radius : 4.6f);
@@ -337,7 +336,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         break;
     case EventType::MagickHit: magickHit(Magick(std::min<u16>(e.value, kMagickCount)), e.pos, e.a); break;
     case EventType::MineBlast: mineBlast(e.pos, e.elems, e.a); break;
-    case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems, e.flags & BreakBursts); break;
+    case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems, e.flags & BreakBursts, e.flags & BreakPutOut); break;
     case EventType::Damage:
     case EventType::Heal: {
         FloatText t;

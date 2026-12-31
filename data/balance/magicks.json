@@ -16,7 +16,7 @@
                     "interval": 0.24, "fallTime": 0.75, "blastRadius": 1.9, "damageScale": 0.75 },
   // One heavy strike after "delay" seconds. It hurts its caster too, and Wet wizards most
   "thunderbolt":  { "elements": ["lightning", "lightning", "lightning"], "cooldown": 12, "range": 15, "delay": 0.7, "radius": 2.1, "damageScale": 1.2 },
-  // Chills everyone in it and freezes whoever is Wet. Damage per second
+  // Chills everyone in it, and whoever is Wet freezes bit by bit. Damage per second
   "blizzard":     { "elements": ["cold", "cold", "earth"],               "cooldown": 18, "range": 13, "radius": 4.6, "duration": 5.0, "damageScale": 0.6 },
   // No damage, but everyone in it is Wet
   "rain":         { "elements": ["water", "water", "arcane"],            "cooldown": 14, "range": 15, "radius": 6.0, "duration": 6.0 },

@@ -35,7 +35,7 @@ std::vector<std::pair<std::string, std::string>> Ui::comesNext(int wave, Twist t
         if (!now.foes[size_t(f)] || known[size_t(f)]) continue;
         switch (Foe(f)) {
         case Foe::Thrower: all.emplace_back("Throwers", "They throw rocks at where you are going: change your direction when they let go"); break;
-        case Foe::Frostbinder: all.emplace_back("Frostbinders", "First water, then cold, and you are frozen. Fire keeps you dry and warm"); break;
+        case Foe::Frostbinder: all.emplace_back("Frostbinders", "First water, then cold. Stay in it and you freeze. Fire keeps you dry"); break;
         case Foe::Bulwark: all.emplace_back("Bulwarks", "Their shield throws beams back. Use rocks or lightning, or get behind them"); break;
         case Foe::Sapper: all.emplace_back("Sappers", "They lay mines and run. Walk around them, or set them off with a spell cast around you"); break;
         case Foe::Mender: all.emplace_back("Menders", "They heal the others with a green beam. Get them first, or put a wall in between"); break;

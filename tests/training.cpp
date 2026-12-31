@@ -220,7 +220,7 @@ TEST(net_training_without_cooldowns_rejects_no_cast) {
         if (k == 0) for (int i = 0; i < haste.n; ++i) in.presses[in.pressCount++] = haste.e[size_t(i)];
         if (k == 1) in.buttons |= BtnMagick;
         if (k == 4 || k == 8) in.presses[in.pressCount++] = Element::Water;
-        if (k == 5) in.buttons |= BtnArea;
+        if (k == 5) in.buttons |= BtnSelf;
         if (k == 9) in.buttons |= BtnSelf;
         for (const CastEvent& c : p.session.step(in)) {
             ++casts;
@@ -665,7 +665,7 @@ TEST(net_tutorial_can_be_played_the_basics) {
     REQUIRE(p.untilStep(3, 20, [&](InputCmd& in, const WorldView&) {
         const int beat = ++t % 100;
         if (beat == 1) in.buttons = BtnClear, press(in, {p.tut.task() ? Life : Fire});
-        if (beat == 10) in.buttons = p.tut.task() ? BtnSelf : BtnArea;
+        if (beat == 10) in.buttons = BtnSelf;
     }));
     REQUIRE(p.untilStep(4, 20, [&](InputCmd& in, const WorldView& v) {
         in.aim = at(v);
@@ -805,7 +805,7 @@ TEST(tutorial_every_text_names_real_keys_and_every_place_can_be_reached) {
     Arena a = loadMap(t.map());
     CHECK(a.dummySpawns.size() >= 3);
     CHECK(t.marker() && !a.blocked(*t.marker(), 1.2f) && a.lineOfSight(a.sandboxSpawns[0].pos, *t.marker()));
-    const std::set<std::string> keys = {"move", "cast", "area", "self", "magick", "clear"};
+    const std::set<std::string> keys = {"move", "cast", "self", "magick", "clear"};
     for (int i = 0; i < Tutorial::kSteps; ++i, t.skip()) {
         CHECK(!t.tasks().empty() && t.title()[0]);
         for (const Tutorial::Task& x : t.tasks())

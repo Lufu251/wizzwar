@@ -73,6 +73,7 @@ private:
     float m_time = 0, m_pause = 0.6f;
     vec2 m_aim{0};
     std::vector<Obb> m_walls;
+    std::vector<Obb> m_shields; // and barriers: what stops a spray
     std::vector<NavGrid::Avoid> m_danger;
     std::vector<vec2> m_way;
     vec2 m_goal{0}, m_last{0};

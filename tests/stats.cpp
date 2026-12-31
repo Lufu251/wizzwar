@@ -96,7 +96,7 @@ TEST(stats_mines_meteors_and_walls_remember_who_cast_them) {
     f.cast(0, {Shield, Arcane}, BtnCast, a + dir * 5.f);
     REQUIRE(!f.m.world.structures.empty());
     f.run(2);
-    f.cast(0, {Water}, BtnArea, a); // something else in between
+    f.cast(0, {Water}, BtnSelf, a); // something else in between
     f.place(1, f.m.world.structures[0].box.pos);
     f.run(0.2f);
     CHECK(f.of(key(Way::Forward, {Shield, Arcane})).hits == 1 && f.of(key(Way::Forward, {Shield, Arcane})).damage > 5);
@@ -123,11 +123,11 @@ TEST(stats_a_push_over_the_edge_is_a_kill_of_that_spell) {
     REQUIRE(!arena.blocked(edge, 0.7f));
     f.place(1, edge);
     f.place(0, edge + dir * 1.8f);
-    f.cast(0, {Water, Water}, BtnArea, gap);
+    f.cast(0, {Water, Water}, BtnSelf, gap);
     v.core.push = -dir * 18.f;
     f.run(0.5f);
     CHECK(!v.core.alive);
-    CHECK(f.of(key(Way::Around, {Water, Water})).kills == 1);
+    CHECK(f.of(key(Way::Self, {Water, Water})).kills == 1);
     CHECK(f.m.record.player(0)->pushed == 1 && f.m.record.player(1)->falls == 0);
     f.m.world.actors[3].core.push = {0, 0};
     f.place(3, edge);

@@ -196,7 +196,7 @@ TEST(walls_never_make_a_wizard_tremble) {
 }
 TEST(casts_pressed_shortly_before_the_end_of_an_action_are_carried_out) {
     const auto& gd = testData();
-    struct { u8 button; float recovery; } first[] = {{BtnCast, gd.lightning.cooldown}, {BtnSelf, gd.self.cooldown}, {BtnArea, gd.area.cooldown}};
+    struct { u8 button; float recovery; } first[] = {{BtnCast, gd.lightning.cooldown}, {BtnSelf, gd.self.cooldown}};
     for (auto [button, recovery] : first)
         for (int early = 1; early <= ticks(recovery) - 2; ++early) {
             Walker x;
@@ -205,10 +205,10 @@ TEST(casts_pressed_shortly_before_the_end_of_an_action_are_carried_out) {
             CHECK(x.casts.size() == 1);
             x.step(0, {20, 0}, {Fire});
             for (int i = 2; i < ticks(recovery) - early; ++i) x.step();
-            x.step(BtnArea);
+            x.step(BtnSelf);
             auto c = !x.casts.empty() ? std::optional(x.casts[0]) : x.next(60);
             REQUIRE(c.has_value()); // carried out or refused, but never silently lost
-            if (early <= ticks(gd.wizard.inputBuffer) - 1) CHECK(c->kind == CastKind::Area && c->spell.count(Fire) == 1);
+            if (early <= ticks(gd.wizard.inputBuffer) - 1) CHECK(c->kind == CastKind::Self && c->spell.count(Fire) == 1);
             if (early > ticks(gd.wizard.inputBuffer) + 1) CHECK(c->kind == CastKind::Fail && c->fail == CastFail::TooEarly && x.p.queue.n == 1);
         }
 }
@@ -216,13 +216,13 @@ TEST(buffer_works_through_a_freeze) {
     Walker x;
     x.step(0, {20, 0}, {Fire});
     x.p.freeze = 0.15f;
-    x.step(BtnArea);
+    x.step(BtnSelf);
     auto c = x.next(30);
-    CHECK(c && c->kind == CastKind::Area);
+    CHECK(c && c->kind == CastKind::Self);
     Walker early;
     early.step(0, {20, 0}, {Fire});
     early.p.freeze = 1;
-    early.step(BtnArea);
+    early.step(BtnSelf);
     CHECK(early.casts.size() == 1 && early.casts[0].kind == CastKind::Fail);
     CHECK(early.p.queue.n == 1); // the elements stay
 }
@@ -243,11 +243,11 @@ TEST(elements_pressed_after_an_early_cast_belong_to_the_next_spell) {
     x.step(BtnCast);
     for (int i = 0; i < ticks(testData().lightning.cooldown) - 13; ++i) x.step();
     x.step(0, {20, 0}, {Fire});
-    x.step(BtnArea);
+    x.step(BtnSelf);
     x.step(0, {20, 0}, {Earth, Earth});
     auto c = x.next(30);
     REQUIRE(c.has_value());
-    CHECK(c->kind == CastKind::Area && c->spell.n == 1 && c->spell.has(Fire));
+    CHECK(c->kind == CastKind::Self && c->spell.n == 1 && c->spell.has(Fire));
     CHECK(x.p.queue.n == 2 && x.p.queue.count(Earth) == 2);
 }
 TEST(failed_casts_say_why_and_keep_the_elements) {
@@ -274,7 +274,7 @@ TEST(failed_casts_say_why_and_keep_the_elements) {
     w.spawn(id, {{0, 0}, 0});
     w.events.clear();
     InputCmd in;
-    in.buttons = BtnArea;
+    in.buttons = BtnSelf;
     w.applyInput(id, in);
     CHECK(w.events.empty() && w.actors[id].protect > 0);
 }

@@ -78,6 +78,7 @@ private:
         float spin = 0, spinTime = 1, hop = 0;                 // whole turns and height of a jump
         float squash = 0, squashVel = 0, twist = 0, twistVel = 0; // springs: body height, turn of the chest
         bool frozen = false, diedForward = false;
+        float frost = 0; // how high the ice on them stands
         bool alive = false, seen = false;
         CastState cast = CastState::None;
         vec2 vel{0}, lag{0}, lean{0}, leanVel{0}, stride{0}, hitDir{1, 0}; // which way the body is thrown

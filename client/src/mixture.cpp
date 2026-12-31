@@ -11,7 +11,7 @@ static float damageOf(const ElementSet& s, const GameData& gd, float scale) {
     for (int i = 0; i < kElementCount; ++i) d += gd.elements[size_t(i)].damage * gd.stack(s.count(Element(i)));
     return d * scale;
 }
-static float healOf(const ElementSet& s, const GameData& gd, float scale) { return gd.elements[size_t(Life)].heal * gd.stack(s.count(Life)) * scale; }
+static float healOf(const ElementSet& s, const GameData& gd, float scale = 1) { return gd.elements[size_t(Life)].heal * gd.stack(s.count(Life)) * scale; }
 
 static std::string number(float v) { return std::format("{:.0f}", std::round(v)); }
 static std::string metres(float v) { return std::format("{:.0f} m", std::round(v)); }
@@ -19,8 +19,8 @@ static std::string metres(float v) { return std::format("{:.0f} m", std::round(v
 // What the elements leave on whoever is hit
 static void addEffects(Outcome& o, const ElementSet& s, const GameData& gd) {
     if (s.has(Fire)) o.facts.push_back(std::format("Burns: {} more in {:.0f} s", number(gd.burning.dps * gd.burning.duration), gd.burning.duration));
-    if (s.has(Water) || s.has(Steam)) o.facts.push_back("Makes wet: lightning hurts more, cold freezes");
-    if (s.has(Cold)) o.facts.push_back("Chills, and freezes the wet");
+    if (s.has(Water) || s.has(Steam)) o.facts.push_back("Makes wet: lightning hurts more, cold can freeze");
+    if (s.has(Cold)) o.facts.push_back(o.sustained ? std::format("Chills. The wet freeze after {:.1f} s of it", gd.frozen.buildUp) : "Chills. The wet freeze at the second hit");
     else if (s.has(Ice)) o.facts.push_back("Chills for a moment");
 }
 static void addNumbers(Outcome& o) {
@@ -44,14 +44,14 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool circle = fal
     switch (kind) {
     case StructureKind::Barrier:
         o.shape = SpellShape::Barrier;
-        o.facts = {"Sends beams back, all else passes", std::format("{}, {:.0f} s", where, d.duration), "Outlasts any single beam"};
+        o.facts = {"Sends beams back and stops sprays", std::format("{}, {:.0f} s", where, d.duration), "Rocks, ice, lightning and wizards pass"};
         break;
     case StructureKind::SolidWall: {
         o.shape = SpellShape::Wall;
-        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration), "Only rocks need long to break it"};
+        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration), s.has(Ice) ? "Water and Cold do nothing to it" : "Only rocks need long to break it"};
         if (const ElementSet extra = wallExtras(s); !extra.empty()) {
             o.damage = o.damageMost = damageOf(extra, gd, d.damageScale);
-            o.healing = healOf(extra, gd, gd.breaking.healScale);
+            o.healing = healOf(extra, gd);
             o.facts.push_back(std::format("Bursts when it breaks or ends: {:.1f} m, you too", gd.breaking.radius));
         }
         break;
@@ -70,7 +70,7 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool circle = fal
         for (int i = 0; i < rest.n; ++i)
             if (rest.e[size_t(i)] != Life) harm.add(rest.e[size_t(i)]);
         o.damage = o.damageMost = damageOf(harm, gd, type.damageScale);
-        o.healing = healOf(s, gd, gd.mines.healScale);
+        o.healing = healOf(s, gd);
         o.name += "s";
         o.facts = {std::format("{} mines, {:.0f} s", gd.mines.count, d.duration), where};
         if (type.fieldDuration > 0) o.facts.push_back(std::format("The ground stays dangerous for {:.0f} s", type.fieldDuration));
@@ -95,19 +95,19 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
             o.shape = SpellShape::Rock;
             o.damage = damageOf(s, gd, gd.rock.damageScaleMin);
             o.damageMost = damageOf(s, gd, gd.rock.damageScaleMax);
-            o.healing = healOf(s, gd, gd.rock.damageScaleMax);
+            o.healing = healOf(s, gd);
             o.facts = {std::format("Hold to charge, up to {:.1f} s: harder and faster", gd.rock.chargeTime)};
             if (s.count(Earth) < s.n) o.facts.push_back("The other elements burst where it lands, on you too");
         } else {
             o.shape = SpellShape::Shards;
-            const int count = gd.shards.count + gd.shards.countPerExtraIce * (s.count(Ice) - 1);
+            const int count = gd.shardCount(s.count(Ice));
             ElementSet extra;
             for (int i = 0; i < s.n; ++i)
                 if (s.e[size_t(i)] != Ice) extra.add(s.e[size_t(i)]);
-            const float each = gd.elements[size_t(Ice)].damage + damageOf(extra, gd, gd.shards.extraElementScale);
+            const float each = gd.elements[size_t(Ice)].damage + damageOf(extra, gd, gd.shardShare(s.count(Ice)));
             o.damage = each * gd.shards.damageScaleMin * float(count);
             o.damageMost = each * gd.shards.damageScaleMax * float(count);
-            o.healing = healOf(s, gd, gd.shards.extraElementScale * gd.shards.damageScaleMax * float(count));
+            o.healing = healOf(s, gd);
             o.facts = {std::format("If all {} shards hit", count), gd.shards.structureScale > 0 ? "Hold to charge: less spread, further" : "Hold to charge: less spread. Walls stop them"};
         }
         break;
@@ -128,6 +128,7 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
         o.sustained = true;
         o.damage = o.damageMost = damageOf(s, gd, gd.spray.damageScale);
         o.facts = {std::format("Hold it, up to {:.0f} s. Reaches {}", gd.spray.maxDuration, metres(gd.sprayRange(s)))};
+        o.facts.push_back("Barriers stop it. Sets off mines of others");
         if (s.has(Water)) o.facts.push_back("Pushes away");
         break;
     default: break;
@@ -137,15 +138,12 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
     return o;
 }
 
-Outcome castAround(const ElementSet& s, const GameData& gd) {
+static Outcome burst(const ElementSet& s, const GameData& gd) {
     Outcome o;
-    if (s.empty()) return o;
-    if (s.has(Shield)) return shield(s, gd); // the same as forward
     o.shape = SpellShape::Burst;
     o.name = "Burst";
     o.damage = damageOf(s, gd, gd.area.damageScale * 0.5f); // half at the rim
     o.damageMost = damageOf(s, gd, gd.area.damageScale);
-    o.healing = healOf(s, gd, gd.area.damageScale);
     o.facts = {std::format("Everyone up to {:.1f} m away, not you", gd.area.radius)};
     addEffects(o, s, gd);
     if (s.has(Water) || s.has(Earth)) o.facts.push_back("Throws them away");
@@ -171,29 +169,32 @@ Outcome castOnSelf(const ElementSet& s, const GameData& gd) {
         }
         if (!against.empty()) {
             if (o.name.empty()) o.name = "Resistance";
-            std::string names;
-            for (int i = 0; i < against.n; ++i) names += (i ? " and " : "") + std::string(elementName(against.e[size_t(i)]));
-            o.facts.push_back(std::format("{:.0f} % less damage from {}", gd.ward.resistance * 100, names));
-            o.facts.push_back(std::format("None of its effects, for {:.0f} s", gd.ward.resistanceDuration));
+            const u16 ward = wardMask(rest);
+            for (Guard g : {Guard::Full, Guard::Half}) {
+                std::string names;
+                for (int i = 0; i < kElementCount; ++i)
+                    if (guardOf(ward, Element(i)) == g) names += (names.empty() ? "" : ", ") + std::string(elementName(Element(i)));
+                if (!names.empty()) o.facts.push_back(std::format("{:.0f} % less damage: {}", (g == Guard::Full ? gd.ward.resistanceTwice : gd.ward.resistance) * 100, names));
+            }
+            o.facts.push_back(std::format("None of their effects, for {:.0f} s", gd.ward.resistanceDuration));
         }
         addNumbers(o);
         return o;
     }
-    // The burst of a cast around oneself, but Life is for the caster alone
+    // Everything else bursts around the caster, but Life is for them alone
     ElementSet rest;
     for (int i = 0; i < s.n; ++i)
         if (s.e[size_t(i)] != Life) rest.add(s.e[size_t(i)]);
-    if (!rest.empty()) o = castAround(rest, gd);
+    if (!rest.empty()) o = burst(rest, gd);
     o.shape = s.has(Life) ? SpellShape::Self : SpellShape::Burst;
     if (s.has(Life)) o.name = "Heal yourself";
     std::vector<std::string> own;
     if (s.has(Life)) {
-        o.healing = healOf(s, gd, gd.self.healShare);
+        o.healing = healOf(s, gd);
         own.push_back(std::format("Heals {}, only you", number(o.healing)));
-        if (rest.empty()) own.push_back("Friends heal you much better");
     }
-    if (s.has(Water)) own.push_back("Puts out your flames");
-    if (s.has(Fire)) own.push_back("Dries you");
+    if (s.has(Water) || s.has(Cold)) own.push_back("Puts out your flames");
+    if (s.has(Fire)) own.push_back("Dries and warms you");
     o.facts.insert(o.facts.begin(), own.begin(), own.end());
     if (o.facts.size() > 5) o.facts.resize(5);
     return o;
@@ -207,7 +208,7 @@ const char* magickText(Magick m) {
         "freezes everyone around you",
         "trade places with the wizard at the cursor",
         "after a moment, lightning strikes the cursor. Worst for the wet. You too",
-        "a cold storm that chills, and freezes the wet. You too",
+        "a cold storm that chills. The wet freeze if they stay in it. You too",
         "makes everyone in it wet and puts out fire",
         "pulls everyone to its middle, then bursts. You too",
         "throws everyone far away and breaks all walls, even from behind cover",

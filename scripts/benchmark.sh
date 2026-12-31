@@ -61,7 +61,7 @@ for preset in low medium high; do
     {
         echo "preset $preset"; echo "wait 0.1"
         echo "arena sunken_ruins"; scene calm
-        echo "arena sunken_courtyard"; echo "gallery 3 0 5 0 1 fire fire earth"; echo "walls 8"; scene meteors
+        echo "arena sunken_courtyard"; echo "gallery 2 0 5 0 1 fire fire earth"; echo "walls 8"; scene meteors
         echo "fight ember_rift 7"; scene fight_ember 20
         echo "fight harvest_vale 7"; scene fight_vale 20
         echo "perf memory $preset"; echo quit

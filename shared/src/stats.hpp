@@ -8,7 +8,7 @@
 
 namespace wz {
 
-enum class Way : u8 { Forward, Around, Self, Magick }; // how a spell was cast
+enum class Way : u8 { Forward, Self, Magick }; // how a spell was cast
 
 // The cast that something in the world comes from: a rock in the air, a burning wizard, a mine
 struct Cause {

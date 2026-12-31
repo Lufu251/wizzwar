@@ -20,7 +20,6 @@ struct Outcome {
 };
 
 Outcome castForward(const ElementSet& s, const GameData& gd);
-Outcome castAround(const ElementSet& s, const GameData& gd);
 Outcome castOnSelf(const ElementSet& s, const GameData& gd);
 
 const char* magickText(Magick m); // one line for everyone who chooses. Starts with a small letter

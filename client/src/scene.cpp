@@ -216,7 +216,7 @@ void Scene::setArena(const Arena* a) {
     fx.clear();
     fx.arena = a;
     fx.ground = nullptr; // until its ground is made
-    fx.walls.clear();
+    fx.walls.clear(), fx.barriers.clear();
     m_map = nullptr;
     m_shown = {};
     if (!a) return;
@@ -524,9 +524,10 @@ void Scene::build(const WorldView& v, const SceneContext& s, float dt, float sha
         focus.x += 8.5f;
     }
     fx.focus = m_focus;
-    fx.walls.clear();
+    fx.walls.clear(), fx.barriers.clear();
     for (const StructureState& t : v.structures)
         if (t.kind == StructureKind::SolidWall) fx.walls.push_back(t.box);
+        else if (t.kind == StructureKind::Barrier) fx.barriers.push_back(t.box);
     fx.update(dt);
     camera(focus, dt, aspect, shakeScale, !ending);
     m_others.clear();

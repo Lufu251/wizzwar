@@ -24,8 +24,8 @@ const Lesson& lesson(int step) {
           {"Mix {fire} and {arcane}: a burning beam.", "Up to three elements make one spell. Hold {cast} and aim at the dummy.", 1, {Fire, Arcane}, "Hold {cast}", At::Dummy}},
          dummies(1)},
         {"Around and on yourself", yard,
-         {{"{area} + {cast} casts all around you.", "Press {fire}, then hold {area} while you press {cast}.", 1, {Fire}, "{area} + {cast}"},
-          {"{life}, then {self}: you heal yourself.", "It never hurts you. {water} also puts out flames, {fire} dries you.", 1, {Life}, "{self}"}},
+         {{"{fire}, then {self}: it bursts all around you.", "It never hurts you, only whoever is close to you.", 1, {Fire}, "{self}"},
+          {"{life}, then {self}: you heal yourself.", "{water} puts out your flames the same way, and {fire} dries you.", 1, {Life}, "{self}"}},
          dummies(2)},
         {"Melt and cancel", yard,
          {{"{water} and {cold} melt into ice. Throw it.", "{water} and {fire} become steam the same way.", 1, {Water, Cold}, "{cast}", At::Dummy},
@@ -33,7 +33,7 @@ const Lesson& lesson(int step) {
          dummies(1)},
         {"Wet, then lightning", yard,
          {{"Soak the dummy with {water}.", "The spray is short. Go closer and hold {cast}.", 1, {Water}, "Hold {cast}", At::Dummy},
-          {"Now {lightning}: wet wizards take far more.", "If it is dry again, soak it once more. {cold} freezes the wet.", 1, {Lightning}, "{cast}", At::Dummy}},
+          {"Now {lightning}: wet wizards take far more.", "If it is dry again, soak it once more. {cold} can freeze the wet.", 1, {Lightning}, "{cast}", At::Dummy}},
          dummies(1)},
         {"Send it back", yard,
          {{"{shield} makes a barrier.", "Press {shield}, then {cast}. It stands in a half circle, towards your cursor.", 1, {Shield}, "{cast}"},
@@ -221,8 +221,10 @@ void Tutorial::onEvent(const GameEvent& e, const Session& s) {
         else if (mine && std::any_of(e.elems.e.begin(), e.elems.e.begin() + e.elems.n, [&](Element x) { return x != e.elems.e[0]; })) done(1);
         break;
     case Step::Around:
-        if (cast && CastKind(e.value) == CastKind::Area) done(0);
-        if (cast && CastKind(e.value) == CastKind::Self && e.elems.has(Element::Life)) done(1);
+        if (cast && CastKind(e.value) == CastKind::Self) {
+            if (e.elems.has(Element::Life)) done(1);
+            else if (!e.elems.has(Element::Shield)) done(0);
+        }
         break;
     case Step::Mix:
         if (cast && (e.elems.has(Element::Ice) || e.elems.has(Element::Steam))) done(0);
@@ -248,7 +250,7 @@ void Tutorial::onEvent(const GameEvent& e, const Session& s) {
         if (cast && e.elems.has(Element::Life) && (CastKind(e.value) != CastKind::Self) && CastKind(e.value) != CastKind::Structure) {
             const vec2 to = m_friend - s.self.pos;
             const float away = glm::length(to);
-            if (away < 6 && (CastKind(e.value) == CastKind::Area || away < 1 || glm::dot(to / away, dirFromAngle(e.a)) > 0.85f)) done(1);
+            if (away < 6 && (away < 1 || glm::dot(to / away, dirFromAngle(e.a)) > 0.85f)) done(1);
         }
         break;
     case Step::Edges:

@@ -69,7 +69,7 @@ static void playTest(int lagMs, float loss, float maxAverageError, const char* m
         in.buttons = BtnMove;
         if (ring) { // locks itself up in stone and keeps running against it
             if (t % 90 == 10) in.presses[in.pressCount++] = Element::Shield, in.presses[in.pressCount++] = Element::Earth;
-            if (t % 90 == 20) in.buttons |= BtnArea;
+            if (t % 90 == 20) in.buttons |= BtnSelf;
         } else {
             if (t % 90 == 10) in.presses[in.pressCount++] = Element::Earth;
             if (t % 90 > 20 && t % 90 < 60) in.buttons |= BtnCast;

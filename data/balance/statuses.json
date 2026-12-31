@@ -2,5 +2,9 @@
   "wet":     { "duration": 7.0, "lightningMultiplier": 1.6 },
   "burning": { "duration": 4.0, "damagePerSecond": 5.0 },
   "chilled": { "duration": 3.5, "speedScale": 0.55 },
-  "frozen":  { "duration": 1.8, "immunity": 3.5, "earthMultiplier": 1.6 }   // cannot walk or cast. Earth hurts this much more
+  // Cannot walk or cast, and Earth hurts "earthMultiplier" times as much. Cold does not freeze the wet at once: frost builds up on them,
+  // in "buildUp" seconds of a spray, a beam or a storm. Every single hit adds "hitShare" of it. After "thaw" seconds without Cold, or once they are dry, it is gone.
+  // All shards of a cast together are one hit. Frost Nova and Cold mines freeze at once.
+  // Whatever froze them: after it nobody is Wet or chilled any more, and nothing freezes them again for "immunity" seconds
+  "frozen":  { "duration": 1.8, "immunity": 3.5, "earthMultiplier": 1.3, "buildUp": 0.8, "hitShare": 0.5, "thaw": 2.0 }
 }

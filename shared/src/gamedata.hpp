@@ -1,6 +1,6 @@
 // Balance values, loaded from data/balance/*.json. The server sends its copy to every client on join.
 #pragma once
-#include "types.hpp"
+#include "elements.hpp"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -23,23 +23,23 @@ struct GameData {
     } shards;
     struct { float range, width, maxDuration, damageScale, healScale, structureScale, turnRate, moveSpeedScale; int maxReflections; } beam; // structureScale: damage to walls
     struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale, cooldown; } lightning;
-    struct { float range, fireWaterRange, cone, maxDuration, damageScale, turnRate, moveSpeedScale, knockbackPerSecond; } spray;
-    struct { float radius, damageScale, cooldown; } area;
-    struct { float healShare, cooldown; } self; // healShare: of everything a wizard heals on themselves, however they do it
-    struct { float resistance, resistanceDuration, healPerSecondScale, healDuration; } ward;
+    struct { float range, fireWaterRange, cone, maxDuration, damageScale, turnRate, moveSpeedScale, knockbackPerSecond, putOutTime; } spray; // putOutTime: how long one element needs to end a storm wall or a burning ground
+    struct { float radius, damageScale; } area; // a cast on oneself: what bursts around the wizard
+    struct { float cooldown; } self;
+    struct { float resistance, resistanceTwice, resistanceDuration, healPerSecondScale, healDuration; } ward;
     struct StructureData { float health, duration, radius, halfThickness, damageScale = 0, frailty = 1; }; // radius: of the half circle in front of the caster. frailty: a barrier against beams, a solid wall against everything but Earth
     StructureData barrier, solidWall, stormWall, mine;
-    struct { float circleRadius, carriedHalf; } barriers; // the circle around oneself, and half the length of the flat one that a Bulwark carries
-    struct { float radius, healScale; } breaking;         // a solid wall with other elements, solidWall.damageScale is the harm it does then
-    struct { int count; float healScale; } mines;
-    struct MineType { float triggerRadius, armTime, blastRadius, damageScale, knockback, freeze, fieldRadius, fieldDuration, fieldScale; int bolts; };
+    struct { float circleRadius, carriedHalf, sprayFrailty; } barriers; // the circle around oneself, half the length of the flat one that a Bulwark carries, and damage by sprays
+    struct { float radius; } breaking;         // a solid wall with other elements, solidWall.damageScale is the harm it does then
+    struct { int count; float armTime; } mines;
+    struct MineType { float triggerRadius, blastRadius, damageScale, knockback, freeze, fieldRadius, fieldDuration, fieldScale; int bolts; };
     std::array<MineType, kElementCount> mineTypes; // by mineElement()
     int maxFields;
 
     struct { float duration, lightningMultiplier; } wet;
     struct { float duration, dps; } burning;
     struct { float duration, speedScale; } chilled;
-    struct { float duration, immunity, earthMultiplier; } frozen;
+    struct { float duration, immunity, earthMultiplier, buildUp, hitShare, thaw; } frozen;
 
     std::array<ElementSet, kMagickCount> magickElements;
     std::array<float, kMagickCount> magickCooldown;
@@ -86,13 +86,19 @@ struct GameData {
             float count, health, damage, speed, speedMost, pause, pauseLeast, warning, warningLeast, lead, atOnce; // more or less of it per wave, and where that ends
             int most, lichEvery, championsFrom;
             Head champions;
-            float championsMore, championHealth, championSize, championFuse;
+            float championsMore, championHealth, championSize, championFuse, championResistance;
         } endless;
         struct { int from, every, mines; float hordeCount, hordeHealth, hordeSpeed, starPause, starFall, mist, risenHealth; } twists;
     } night;
     const FoeData& foe(Foe f) const { return foes[size_t(f)]; }
     float foeSize(Foe f, Element champion) const { return foe(f).size * (champion != Element::None ? night.endless.championSize : 1.f); }
 
+    float wardShare(u16 mask, Element e) const { // how much of an element's damage a shield on oneself takes away
+        const Guard g = guardOf(mask, e);
+        return g == Guard::Full ? ward.resistanceTwice : g == Guard::Half ? ward.resistance : 0.f;
+    }
+    int shardCount(int ice) const { return shards.count + shards.countPerExtraIce * std::max(0, ice - 1); }
+    float shardShare(int ice) const { return shards.extraElementScale * float(shards.count) / float(shardCount(ice)); } // of the other elements in each of them: all together do the same, however many there are
     float stack(int copies) const { return copies <= 0 ? 0.f : stacking[std::min(copies, 3) - 1]; }
     Magick findMagick(const ElementSet& queue) const; // of all there are
     MagickSet allowedMagicks(MagickSet wanted) const;  // no more than there are slots

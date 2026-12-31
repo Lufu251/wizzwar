@@ -125,7 +125,7 @@ public:
     vec2 focus{0};
     const Arena* arena = nullptr;
     const Ground* ground = nullptr; // knows the exact shape of the holes
-    std::vector<Obb> walls;
+    std::vector<Obb> walls, barriers;
     float amount = 1;     // decorative particles, from the graphics settings
     float flashScale = 1; // from the settings
     float trauma = 0;     // 0..1
@@ -169,7 +169,7 @@ private:
     void blastStage(const Blast& b, int stage);
     void stepBlasts(float dt);
     void drawBlasts(SceneFrame& f) const;
-    void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts);
+    void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts, bool putOut);
     void drawChunk(SceneFrame& f, const Chunk& c, float t) const;
     void updateShapes(float dt);
     void drawShapes(SceneFrame& f) const;
@@ -178,7 +178,7 @@ private:
     void chips(glm::vec3 pos, vec2 dir, int count, float speed, float size, float heat);
     void bones(vec2 pos, vec2 dir); // a skeleton falls apart
     void mark(int pattern, vec2 pos, float size, float life, float heat);
-    float reach(vec2 from, vec2 dir, float range) const; // until the first wall
+    float reach(vec2 from, vec2 dir, float range, bool spray = true) const; // until the first wall, for sprays also the first barrier
     float hole(vec2 p) const;           // distance to the nearest hole in the ground, negative inside
     bool fallsIn(vec2 pos, float radius) const { return hole(pos) < -radius * 0.5f; } // a meteor that misses the edge of a hole
     float floorAt(glm::vec3 p) const;   // height at which something falling at p stops: the ground, or the bottom of a hole

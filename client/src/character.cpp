@@ -153,13 +153,14 @@ void Scene::startAction(Look& l, const Character& c, const CastView& v, vec2 dir
         act(c.sweep, 0.28f, 0.95f, 1.5f);
         l.twistVel += 7;
         break;
-    case CastKind::Area: // staff rammed into the ground
-        act(c.slam, 0.55f, 1.45f, 1.5f, 0.12f);
-        l.squashVel -= 4.2f;
-        l.leanVel += dir * recoil * 0.8f;
-        break;
-    case CastKind::Self: // rises and turns once with the staff held high
-        act(c.raise, 0.62f, 1.4f, 1.3f);
+    case CastKind::Self:
+        if (!v.spell.empty() && !v.spell.has(Element::Shield) && !v.spell.has(Element::Life)) { // a burst: staff rammed into the ground
+            act(c.slam, 0.55f, 1.45f, 1.5f, 0.12f);
+            l.squashVel -= 4.2f;
+            l.leanVel += dir * recoil * 0.8f;
+            break;
+        }
+        act(c.raise, 0.62f, 1.4f, 1.3f); // rises and turns once with the staff held high
         leap(1, 0.42f, 0.5f);
         l.squashVel += 1.6f;
         break;
@@ -592,11 +593,13 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
             frame.particles.push_back(p);
             frame.particles.push_back({p.pos, 0.42f, glm::vec4(elementColor(e) * 0.9f, 0.45f)});
         }
-    if (frozen)
-        for (int i = 0; i < 9; ++i) { // ice has grown up around the body
+    l.frost = !alive || frozen ? 0.f : glm::mix(l.frost, float(a.frost) / 255, 1 - std::exp(-dt * 14));
+    if (const float ice = frozen ? 1.f : l.frost; ice > 0.03f)
+        for (int i = 0; i < 9; ++i) { // ice has grown up around the body, or is about to: the higher it stands, the closer they are to being frozen
             float ang = float(i) * kPi * 2 / 9 + 0.4f + float(a.id);
             vec2 d = dirFromAngle(ang);
-            fx.crystal(frame, at(a.pos + d * 0.62f, -0.15f), glm::normalize(at(-d * 0.16f, 1)), 1.2f + 0.45f * float(i * 7 % 3), 1.7f, {0.05f, 0.19f, 0.27f}, ang);
+            const float high = frozen ? 1.f : 0.12f + 0.55f * ice;
+            fx.crystal(frame, at(a.pos + d * 0.62f, -0.15f), glm::normalize(at(-d * 0.16f, 1)), (1.2f + 0.45f * float(i * 7 % 3)) * high, 1.7f * (frozen ? 1.f : 0.5f + 0.4f * ice), {0.05f, 0.19f, 0.27f}, ang);
         }
 }
 

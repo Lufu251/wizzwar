@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 20; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 21; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -163,7 +163,7 @@ struct InputsMsg { // the newest inputs, oldest first; repeats unacknowledged on
             a.raw(c.viewTick);
             a.quant(c.aim.x, 256);
             a.quant(c.aim.y, 256);
-            a.en(c.buttons, 64);
+            a.en(c.buttons, 32);
             a.en(c.pressCount, kMaxPressesPerInput + 1);
             for (int i = 0; i < c.pressCount; ++i) a.en(c.presses[i], kBasicElementCount);
         }
@@ -364,6 +364,7 @@ struct ActorState {
     ElementSet queue, spell;
     CastState cast = CastState::None;
     float castTime = 0;
+    u8 frost = 0;       // on the wet, 255 = about to freeze
     u16 resistMask = 0; // one bit per element. Life: a heal shield is at work
     Foe foe = Foe::None;
     float most = 0;     // enemies: their full health. It has no limit, so what they have left is sent as a share of it
@@ -388,6 +389,7 @@ struct ActorState {
         serializeElements(a, spell);
         a.en(cast, 4);
         a.quant(castTime, 256);
+        a.raw(frost);
         a.raw(resistMask);
     }
 };

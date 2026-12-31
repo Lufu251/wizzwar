@@ -215,7 +215,11 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         if (a.status & StWet) st(Effect::Kind::Wet);
         if (a.status & StBurning) st(Effect::Kind::Burning);
         if (a.status & StFrozen) st(Effect::Kind::Frozen);
-        else if (a.status & StChilled) st(Effect::Kind::Chilled);
+        else if (a.status & StChilled) {
+            const float x = right;
+            st(Effect::Kind::Chilled);
+            if (a.frost > 0) ring(d, {x, mid}, sign, float(a.frost) / 255, of(Element::Ice), px(3)); // full: frozen
+        }
         if (const u16 resist = a.resistMask & u16(~(1u << int(Element::Life)))) st(Effect::Kind::Resist, resist);
         if (a.resistMask >> int(Element::Life) & 1) st(Effect::Kind::Healing);
         if (a.aspect != Element::None) st(Effect::Kind::Resist, u16(1u << int(a.aspect))); // a champion

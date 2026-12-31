@@ -24,9 +24,8 @@ private:
     std::array<bool, kActionCount> m_down{}, m_tapped{};
     std::vector<Element> m_presses;
     u8 m_pulses = 0;
-    bool m_castAsArea = false; // this press of Cast was an area cast, so it is not held
-    bool m_castSent = false;   // Cast was held in the last command
-    int m_castTicks = 0;       // keeps very short clicks visible for one tick
+    bool m_castSent = false; // Cast was held in the last command
+    int m_castTicks = 0;     // keeps very short clicks visible for one tick
 };
 
 } // namespace wz

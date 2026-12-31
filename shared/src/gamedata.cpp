@@ -116,19 +116,19 @@ GameData parseGameData(const std::string& text) {
         {
             const json& j = sec(f, "forms", "spray");
             d.spray = {num(j, "range", 1, R), num(j, "fireWaterRange", 1, R), num(j, "coneDegrees", 1, 180) * kDeg, num(j, "maxDuration", 0.1f, T), num(j, "damageScale", 0, 50),
-                       num(j, "turnRate", 0.1f, 50), num(j, "moveSpeedScale", 0, 2), num(j, "knockbackPerSecond", 0, 50)};
+                       num(j, "turnRate", 0.1f, 50), num(j, "moveSpeedScale", 0, 2), num(j, "knockbackPerSecond", 0, 50), num(j, "putOutTime", 0.02f, 10)};
         }
         {
             const json& j = sec(f, "forms", "area");
-            d.area = {num(j, "radius", 0.5f, R), num(j, "damageScale", 0, 50), num(j, "cooldown", 0.05f, 30)};
+            d.area = {num(j, "radius", 0.5f, R), num(j, "damageScale", 0, 50)};
         }
         {
             const json& j = sec(f, "forms", "self");
-            d.self = {num(j, "healShare", 0, 10), num(j, "cooldown", 0.05f, 30)};
+            d.self = {num(j, "cooldown", 0.05f, 30)};
         }
         {
             const json& j = sec(f, "forms", "ward");
-            d.ward = {num(j, "resistance", 0, 1), num(j, "resistanceDuration", 0, T),
+            d.ward = {num(j, "resistance", 0, 1), num(j, "resistanceTwice", 0, 1), num(j, "resistanceDuration", 0, T),
                       num(j, "healPerSecondScale", 0, 50), num(j, "healDuration", 0, T)};
         }
         auto wall = [&](const char* name, const char* dmgKey) {
@@ -142,22 +142,22 @@ GameData parseGameData(const std::string& text) {
         {
             const json& j = sec(f, "forms", "barrier");
             d.barrier.frailty = num(j, "beamScale", 0, 50);
-            d.barriers = {num(j, "circleRadius", 1, 20), num(j, "carriedHalfLength", 0.2f, 10)};
+            d.barriers = {num(j, "circleRadius", 1, 20), num(j, "carriedHalfLength", 0.2f, 10), num(j, "sprayScale", 0, 50)};
         }
         {
             const json& j = sec(f, "forms", "solidWall");
             d.solidWall.frailty = num(j, "otherDamage", 0, 50);
-            d.breaking = {num(j, "breakRadius", 0, 20), num(j, "breakHealScale", 0, 50)};
+            d.breaking = {num(j, "breakRadius", 0, 20)};
         }
         {
             const json& j = sec(f, "forms", "mines");
             d.mine = {num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "radius", 1, 20), 0.3f};
-            d.mines = {int(num(j, "count", 1, 8)), num(j, "healScale", 0, 50)};
+            d.mines = {int(num(j, "count", 1, 8)), num(j, "armTime", 0, 10)};
             const json& types = child(j, "types");
             for (Element e : {Element::Arcane, Element::Life, Element::Fire, Element::Steam, Element::Water, Element::Cold, Element::Lightning}) {
                 const json& t = sec(types, "forms/mines/types", elementName(e));
                 auto& m = d.mineTypes[size_t(e)];
-                m = {num(t, "triggerRadius", 0.1f, 10), num(t, "armTime", 0, 10), num(t, "blastRadius", 0.1f, 20), num(t, "damageScale", 0, 50), num(t, "knockback", 0, 20), 0, 0, 0, 0, 0};
+                m = {num(t, "triggerRadius", 0.1f, 10), num(t, "blastRadius", 0.1f, 20), num(t, "damageScale", 0, 50), num(t, "knockback", 0, 20), 0, 0, 0, 0, 0};
                 if (e == Element::Cold) m.freeze = num(t, "freeze", 0, 10);
                 if (e == Element::Lightning) m.bolts = int(num(t, "bolts", 1, 16));
                 if (e == Element::Fire || e == Element::Steam)
@@ -169,7 +169,7 @@ GameData parseGameData(const std::string& text) {
         { const json& j = sec(s, "statuses", "wet"); d.wet = {num(j, "duration", 0, T), num(j, "lightningMultiplier", 0, 20)}; }
         { const json& j = sec(s, "statuses", "burning"); d.burning = {num(j, "duration", 0, T), num(j, "damagePerSecond", 0, 1000)}; }
         { const json& j = sec(s, "statuses", "chilled"); d.chilled = {num(j, "duration", 0, T), num(j, "speedScale", 0, 1)}; }
-        { const json& j = sec(s, "statuses", "frozen"); d.frozen = {num(j, "duration", 0, 10), num(j, "immunity", 0, T), num(j, "earthMultiplier", 1, 10)}; }
+        { const json& j = sec(s, "statuses", "frozen"); d.frozen = {num(j, "duration", 0, 10), num(j, "immunity", 0, T), num(j, "earthMultiplier", 1, 10), num(j, "buildUp", 0.02f, 10), num(j, "hitShare", 0, 1), num(j, "thaw", 0.1f, T)}; }
 
         const json& m = child(root, "magicks");
         section = "magicks";
@@ -312,7 +312,7 @@ GameData parseGameData(const std::string& text) {
             e.warning = num(j, "warning", 0, 0.5f), e.warningLeast = num(j, "warningLeast", 0.6f, 1);
             e.lead = num(j, "lead", 0, 0.5f), e.lichEvery = int(num(j, "lichEvery", 2, 50));
             e.championsFrom = int(num(j, "championsFrom", 1, 250)), e.champions = head(child(j, "champions"), "champions"), e.championsMore = num(j, "championsMore", 0, 2);
-            e.championHealth = num(j, "championHealth", 1, 10), e.championSize = num(j, "championSize", 1, 1.6f), e.championFuse = num(j, "championFuse", 0.5f, 5);
+            e.championHealth = num(j, "championHealth", 1, 10), e.championSize = num(j, "championSize", 1, 1.6f), e.championFuse = num(j, "championFuse", 0.5f, 5), e.championResistance = num(j, "championResistance", 0, 1);
         }
         {
             const json& j = sec(night, "night", "twists");

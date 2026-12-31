@@ -308,6 +308,7 @@ TEST(effects_count_down_like_on_the_server) {
     const Effect* resist = f.effects.find(Effect::Kind::Resist);
     REQUIRE(resist);
     CHECK(resist->mask == 1 << int(Fire));
+    CHECK(guardOf(resist->mask, Fire) == Guard::Half);
     CHECK(resist->left > testData().ward.resistanceDuration - 0.3f && std::abs(resist->full - testData().ward.resistanceDuration) < 0.1f);
     f.run(testData().ward.resistanceDuration / 2);
     resist = f.effects.find(Effect::Kind::Resist);
@@ -321,6 +322,10 @@ TEST(effects_count_down_like_on_the_server) {
     const Effect* wet = g.effects.find(Effect::Kind::Wet);
     REQUIRE(wet);
     CHECK(std::abs(wet->full - testData().wet.duration) < 0.1f && !helps(wet->kind));
+    g.run(0.7f);
+    g.cast(foe, {Cold}, BtnCast, {0, 0}, 0.1f);
+    CHECK(!g.effects.find(Effect::Kind::Frozen) && g.effects.find(Effect::Kind::Wet) && g.effects.find(Effect::Kind::Chilled)); // it only builds up
+    g.w.actors[0].frost = 0.99f;
     g.run(0.7f);
     g.cast(foe, {Cold}, BtnCast, {0, 0}, 0.1f);
     CHECK(g.effects.find(Effect::Kind::Frozen) && !g.effects.find(Effect::Kind::Wet) && !g.effects.find(Effect::Kind::Chilled));
@@ -376,7 +381,7 @@ TEST(damage_story_adds_up_to_what_was_lost) {
 TEST(death_names_the_spell_in_every_case) {
     struct { std::initializer_list<Element> e; u8 button; const char* name; float hold; } const cases[] = {
         {{Earth}, BtnCast, "Rock", 0}, {{Arcane}, BtnCast, "Beam", 0.5f}, {{Lightning}, BtnCast, "Lightning", 0}, {{Water}, BtnCast, "Spray", 0.8f},
-        {{Water, Cold}, BtnCast, "Ice shards", 0}, {{Lightning}, BtnArea, "Burst", 0}, {{Shield, Lightning}, BtnCast, "Storm wall", 0}};
+        {{Water, Cold}, BtnCast, "Ice shards", 0}, {{Lightning}, BtnSelf, "Burst", 0}, {{Shield, Lightning}, BtnCast, "Storm wall", 0}};
     for (const auto& c : cases) {
         Field f;
         const u8 foe = f.add({2.8f, 0}, 1);
@@ -533,9 +538,9 @@ TEST(mixture_numbers_match_the_real_spells) {
     CHECK(near(castForward(s, gd).damage, lost({Cold, Cold}, BtnCast, 5, 1, 0), 2.5f));
     s = spell({Arcane, Cold});
     const float rim = 1 - 0.5f * (1.2f - gd.wizard.radius) / gd.area.radius; // a little less than in the middle
-    CHECK(near(castAround(s, gd).damageMost * rim, lost({Arcane, Cold}, BtnArea, 1.2f, 0, 0.1f), 1.5f));
+    CHECK(near(castOnSelf(s, gd).damageMost * rim, lost({Arcane, Cold}, BtnSelf, 1.2f, 0, 0.1f), 1.5f));
     s = spell({Steam, Arcane});
-    CHECK(near(castAround(s, gd).damageMost * rim, lost({Water, Fire, Arcane}, BtnArea, 1.2f, 0, 0.1f), 1.5f));
+    CHECK(near(castOnSelf(s, gd).damageMost * rim, lost({Water, Fire, Arcane}, BtnSelf, 1.2f, 0, 0.1f), 1.5f));
     float healed = 0;
     lost({Life, Life}, BtnCast, 6, 1, 0, &healed);
     CHECK(near(castForward(spell({Life, Life}), gd).healing, healed, 4));
@@ -589,7 +594,7 @@ TEST(mixture_every_mix_says_something) {
                 if (s.empty()) continue;
                 ++mixes;
                 magicks += gd.findMagick(s) != Magick::None;
-                for (const Outcome& o : {castForward(s, gd), castAround(s, gd), castOnSelf(s, gd)}) {
+                for (const Outcome& o : {castForward(s, gd), castOnSelf(s, gd)}) {
                     if (o.facts.empty()) std::printf("    %s: nothing\n", o.name.c_str());
                     CHECK(o.shape != SpellShape::None && !o.name.empty() && !o.facts.empty() && o.facts.size() <= 5);
                     for (const std::string& f : o.facts) CHECK(!f.empty() && f.size() < 60);

@@ -12,7 +12,7 @@ public:
     static constexpr int kSteps = int(Step::Count);
     static constexpr float kHintAfter = 20, kPraise = 1.6f; // seconds
 
-    // In all texts {name} stands for a key: {move} {cast} {area} {self} {magick} {clear} or an element such as {fire}
+    // In all texts {name} stands for a key: {move} {cast} {self} {magick} {clear} or an element such as {fire}
     struct Task {
         const char* text;
         const char* hint;            // after a while without success

@@ -18,7 +18,7 @@ enum class EventType : u8 {
     MeteorHit,
     MagickHit,   // Thunderbolt strikes, or a Vortex bursts: value = Magick, a = radius
     MineBlast,
-    StructureBreak, // value = StructureKind, a = angle. flags: BreakBursts
+    StructureBreak, // value = StructureKind, a = angle. flags: BreakBursts, BreakPutOut
     Damage,      // value = amount * 10 for actor, other = attacker
     Heal,
     Freeze,
@@ -48,6 +48,7 @@ enum DeathFlags : u8 {
 };
 
 constexpr u8 BreakBursts = 1; // of StructureBreak: its other elements strike whoever is close
+constexpr u8 BreakPutOut = 2; // by a spray or by rain
 constexpr u8 ImpactProtected = 1; // of Impact: whoever it hit cannot be hurt yet
 constexpr u8 MagickRunning = 1; // cast before the receiver came: only what is left of it
 
@@ -88,6 +89,7 @@ struct Actor {
     float resistTime = 0;
     float regen = 0, regenTime = 0; // heal shield: health per second and seconds left
     float wet = 0, burn = 0, freezeImmune = 0;
+    float frost = 0, thaw = 0; // 0..1: at 1 they freeze. Seconds until it is gone again
     u8 burnSource = kNoActor;
     bool burnReflected = false, lastHitReflected = false; // by a beam that came off a barrier
     float protect = 0;     // spawn protection
@@ -129,8 +131,9 @@ struct Structure {
     u8 index = 0;
     Cause cause{};
     bool carried = false; // by a Bulwark: goes where they go
-    bool solid() const { return kind == StructureKind::SolidWall; } // for wizards, projectiles, lightning, sprays and bursts
-    bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // all that a barrier does
+    bool putOut = false;  // by a spray or by rain
+    bool solid() const { return kind == StructureKind::SolidWall; } // for wizards, projectiles, lightning and bursts
+    bool stopsBeams() const { return solid() || kind == StructureKind::Barrier; } // and sprays: all that a barrier does
 };
 
 struct Storm { u8 owner; vec2 pos; float left, next; Cause cause; Magick kind = Magick::MeteorStorm; }; // a magick that stays at a place for a while
@@ -160,7 +163,10 @@ public:
     void step();
 
     // Everything a spell can do to one wizard. Public so the rules can be tested directly.
-    struct Payload { std::array<float, kElementCount> mag{}; };
+    struct Payload {
+        std::array<float, kElementCount> mag{};
+        float frost = 1; // how much of a single hit it is for whoever is Wet. Shards are one only all together
+    };
     Payload payload(const ElementSet& s) const;
     void hit(u8 victim, u8 attacker, const Payload& p, float scale, vec2 dir, float knockScale, float dt = 0);
     void damage(u8 victim, u8 attacker, float amount);
@@ -191,15 +197,16 @@ public:
     MatchStats* stats = nullptr;   // counts along if set
 
 private:
-    bool resists(u8 id, Element e) const { return (actors[id].resistMask >> int(e) & 1) || actors[id].aspect == e; }
+    float resistance(u8 id, Element e) const { // share of the damage. If there is any, its effects do nothing either
+        const float champion = actors[id].aspect == e ? gd.night.endless.championResistance : 0.f;
+        return std::max(champion, gd.wardShare(actors[id].resistMask, e));
+    }
     std::vector<Structure> m_bombs; // of champions that fell in this step
     bool m_crumbling = false;
     GameEvent& emit(EventType t, u8 actor, vec2 pos);
     void onCast(u8 id, const CastEvent& c, u32 viewTick);
     void castLightning(u8 id, const CastEvent& c, u32 viewTick);
     void castStructure(u8 id, const CastEvent& c);
-    void burstAround(u8 id, const CastEvent& c, const Payload& p); // everyone close but the caster
-    void castArea(u8 id, const CastEvent& c);
     void castSelf(u8 id, const CastEvent& c);
     void castMagick(u8 id, const CastEvent& c);
     void nullify(vec2 pos);
@@ -225,7 +232,7 @@ private:
     void removeDeadStructures();
     void explodeMine(const Structure& s);
     void burstWalls(const std::vector<Structure>& pieces); // that broke at the same moment
-    void freeze(u8 id, float duration);
+    void freeze(u8 id, u8 attacker, float duration);
     void countHit(u8 victim, u8 attacker);
     float might(u8 victim, u8 attacker) const { return victim < kMaxPlayers && attacker < kMaxActors && actors[attacker].foe != Foe::None ? actors[attacker].power.damage : 1.f; } // among themselves they stay as they are
     bool friends(u8 a, u8 b) const { return a == b || (teams && a < kMaxActors && b < kMaxActors && actors[a].team == actors[b].team); }
@@ -233,7 +240,8 @@ private:
     float payloadDamage(const Payload& p) const;
     vec2 seenPos(u8 target, u32 viewTick) const;
     // First thing in the way of a ray: arena, solid wall (returned in wall).
-    float blockDistance(vec2 from, vec2 dir, float range, int* wall) const;
+    float blockDistance(vec2 from, vec2 dir, float range, int* wall) const; // for sprays: walls and barriers
+    void putOut(Structure& s, const ElementSet& spray);
     bool canReach(vec2 a, vec2 b) const;
 
     std::mt19937 m_rng;

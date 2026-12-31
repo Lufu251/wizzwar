@@ -12,7 +12,15 @@ namespace wz {
 
 class Gallery {
 public:
-    Gallery(const GameData& gd, const Arena& arena, Scene& scene, u32 fight = 0); // fight: not 0 = eight bots fight with this seed
+    // What to show instead of single spells. For scripted pictures
+    struct Show {
+        enum Kind { Spells, Fight, Match, Stage } kind = Spells; // Fight: eight bots that cast anything, Match: real bots, Stage: wizards who follow the cues
+        u32 seed = 1;
+        Mode mode = Mode::TeamDeathmatch;
+        int wizards = kMaxPlayers;
+    };
+    struct Cue { u8 who = 0; float from = 0, until = 0; u8 button = 0; vec2 aim{0}; ElementSet spell; }; // seconds since the start
+    Gallery(const GameData& gd, const Arena& arena, Scene& scene, const Show& show);
 
     void handle(const SDL_Event& e, bool uiWantsMouse, bool uiWantsKeyboard);
     void update(float dt); // real time; the simulation gets dt * speed
@@ -20,7 +28,7 @@ public:
     void panel(Tuning& tune, const FrameTimes& times);
 
     // Also set by scripted runs
-    enum Cast { Forward, AreaCast, SelfCast, MagickCast };
+    enum Cast { Forward, SelfCast, MagickCast };
     ElementSet spell;
     int cast = Forward;
     float strength = 1;   // charge of projectiles, or how long sprays and beams are held (up to 3 s)
@@ -38,8 +46,13 @@ public:
     float circle = 0;         // preview of the shrinking circle, 0 = off
     std::string otherArena;   // set when the player picks another arena
     std::vector<PointState> points; // shown as in Capture
+    std::vector<Cue> cues;
+    std::optional<vec2> watch; // the camera looks here instead of at our wizard
+    int follow = 0;            // or at this one
     void restart();
     void push(vec2 from, vec2 speed); // scripted: throws the first dummy
+    void skip(float seconds);                // a match goes on without being drawn
+    void put(u8 who, vec2 at, float health); // on the stage
     void look_at(vec2 at, float height, float pitch) { freeCamera = true; m_camera = {{at.x, height, at.y}, -kPi / 2, pitch}; } // scripted overviews
     std::vector<std::string> maps; // names of all map files
 
@@ -48,9 +61,11 @@ public:
 private:
     void step();
     void stepFight();
+    void stepStage();
     WorldView view() const;
 
     Scene& m_scene;
+    const Show m_show;
     Match m_match;
     std::vector<DiceBot> m_bots;
     std::vector<RosterEntry> m_fighters;

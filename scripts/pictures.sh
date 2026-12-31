@@ -53,7 +53,7 @@ storm_fire 0 shield fire
 storm_lightning 0 shield lightning
 mines_arcane 0 shield arcane
 mines_life 0 shield life
-meteors 3 fire fire earth
+meteors 2 fire fire earth
 S
 for t in "$tmp"/*.txt; do { echo "wait 0.1"; case $t in */s*) echo "arena sunken_courtyard";; esac; cat "$t"; echo quit; } >"$t.run"; done
 ls "$tmp"/*.run | xargs -P 4 -I{} "$game" --headless --step 60 --size 1920x1080 --script {} >"$dir/log" 2>&1

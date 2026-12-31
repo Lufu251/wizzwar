@@ -36,9 +36,7 @@ void Input::press(Action a, bool down) {
     if (int(a) < kBasicElementCount) {
         if (m_presses.size() < 16) m_presses.push_back(Element(int(a)));
     } else if (a == Action::Cast) {
-        m_castAsArea = m_down[size_t(Action::AreaModifier)];
-        if (m_castAsArea) m_pulses |= BtnArea;
-        else m_castTicks = 1;
+        m_castTicks = 1;
     } else if (a == Action::SelfCast) m_pulses |= BtnSelf;
     else if (a == Action::Magick) m_pulses |= BtnMagick;
     else if (a == Action::Clear) {
@@ -66,7 +64,7 @@ InputCmd Input::take(glm::vec2 aim) {
     // Released and pressed again since the last command: the simulation must see the gap to start a new cast.
     if (m_castTicks > 0 && m_castSent) m_castSent = false;
     else {
-        m_castSent = (down(Action::Cast) && !m_castAsArea) || m_castTicks > 0;
+        m_castSent = down(Action::Cast) || m_castTicks > 0;
         if (m_castSent) c.buttons |= BtnCast;
         m_castTicks = 0;
     }

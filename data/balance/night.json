@@ -60,9 +60,10 @@
     "warning": 0.012, "warningLeast": 0.8,   // shorter warnings per wave, and at least: there always has to be time to react
     "lead": 0.01,                            // aim better per wave
     "lichEvery": 5,
-    // Champions: larger ones with an element. It does not harm them, and it blows up when they fall
+    // Champions: larger ones with an element. It hardly harms them, and it blows up when they fall
     "championsFrom": 11, "champions": [1, 0.35], "championsMore": 0.1,   // from this wave on, so many, and so much more per wave
-    "championHealth": 2.4, "championSize": 1.3, "championFuse": 0.9      // shares of the usual, seconds until it blows up
+    "championHealth": 2.4, "championSize": 1.3, "championFuse": 0.9,     // shares of the usual, seconds until it blows up
+    "championResistance": 0.75               // this much less damage from their own element
   },
   // Some waves are special. Every kind comes once before one comes again. Never together with a Lich: then it is the wave after
   "twists": {

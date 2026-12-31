@@ -194,16 +194,16 @@ void Ui::bookMix(const GameData& gd) {
 
     if (m_bookMix.empty()) {
         note("Click up to three elements to see what comes out. Or begin with one of these:");
-        struct Idea { std::vector<Element> elements; int way; }; // 0 forward, 1 around, 2 on oneself
+        struct Idea { std::vector<Element> elements; bool self = false; };
         static const Idea ideas[] = {
-            {{Fire, Arcane}, 0}, {{Water, Cold}, 0}, {{Earth, Fire}, 0}, {{Lightning, Lightning}, 0}, {{Shield, Earth}, 0}, {{Shield, Arcane, Fire}, 0}, {{Arcane, Cold}, 1}, {{Life, Life}, 2}, {{Shield, Fire}, 2}};
+            {{Fire, Arcane}}, {{Water, Cold}}, {{Earth, Fire}}, {{Lightning, Lightning}}, {{Shield, Earth}}, {{Shield, Arcane, Fire}}, {{Arcane, Cold}, true}, {{Life, Life}, true}, {{Shield, Fire}, true}};
         const float w = (full - 2 * gap) / 3;
         int n = 0;
-        for (const auto& [elements, way] : ideas) {
+        for (const auto& [elements, self] : ideas) {
             ElementSet s;
             for (Element e : elements) pushElement(s, e);
             if (s.empty()) continue;
-            const Outcome r = way == 0 ? castForward(s, gd) : way == 1 ? castAround(s, gd) : castOnSelf(s, gd);
+            const Outcome r = self ? castOnSelf(s, gd) : castForward(s, gd);
             if (n % 3) ImGui::SameLine(0, px(gap));
             const ImVec2 c = ImGui::GetCursorScreenPos();
             ImGui::PushID(n++);
@@ -217,12 +217,10 @@ void Ui::bookMix(const GameData& gd) {
         }
         return;
     }
-    const float w = (full - 2 * gap) / 3, h = 400;
+    const float w = (full - gap) / 2, h = 400;
     outcomeCard(castForward(m_bookMix, gd), m_bookMix, "Forward: {cast}", {w, h});
     ImGui::SameLine(0, px(gap));
-    outcomeCard(castAround(m_bookMix, gd), m_bookMix, "Around you: {area} + {cast}", {w, h});
-    ImGui::SameLine(0, px(gap));
-    outcomeCard(castOnSelf(m_bookMix, gd), m_bookMix, "On yourself: {self}", {w, h});
+    outcomeCard(castOnSelf(m_bookMix, gd), m_bookMix, "Around and on yourself: {self}", {w, h});
     // Magicks: this one, or those that are not far
     const Magick m = gd.findMagick(m_bookMix);
     o = ImGui::GetCursorScreenPos();
@@ -264,9 +262,9 @@ void Ui::bookElements(const GameData&) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     static constexpr const char* what[kElementCount] = {
         "Pushes away and makes wet. Puts out fire.",
-        "Heals whoever it hits, friend or enemy.",
+        "Heals whoever it hits by the same amount: friend, enemy or you.",
         "Barriers, walls and mines. On yourself: protection.",
-        "Slows down. Freezes whoever is wet.",
+        "Slows down. Whoever is wet freezes bit by bit.",
         "Jumps from wizard to wizard. Much worse for the wet.",
         "Hard damage in a beam. Mines that explode.",
         "Heavy rocks. The hardest single hit, even more so on the frozen.",
@@ -371,22 +369,21 @@ void Ui::bookBasics() {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const float full = ImGui::GetContentRegionAvail().x;
     this->heading("Three steps");
-    keyNote("1.  Queue up to three elements.   2.  Aim with the cursor; {move} walks towards it.   3.  Cast in one of four ways:", bright);
+    keyNote("1.  Queue up to three elements.   2.  Aim with the cursor; {move} walks towards it.   3.  Cast in one of three ways:", bright);
     auto line = [&](const char* t) { keyNote(t, bright); };
     line("{cast}: forward. Hold it to charge rocks and shards, or to keep a beam or spray going.");
-    line("{area} + {cast}: a burst all around you, over everyone but you.");
-    line("{self}: on yourself. Never hurts you: Life heals only you, Water puts out your flames, Fire dries you, Shield protects. Everything else bursts around you.");
+    line("{self}: a burst all around you that never hurts you. On yourself, Life heals, Water and Cold put out your flames, Fire dries and warms you, and Shield protects.");
     line("{magick}: a magick, if the elements are one that you took along.");
-    note("Friends are hurt like enemies, and so are you: by your own mines, storms, walls that burst and beams that come back. Only what starts at your own body spares you: spells cast forward, around you or on yourself. A rock with other elements bursts where it lands, and then you are no exception.");
+    note("Friends are hurt like enemies, and so are you: by your own mines, storms, walls that burst and beams that come back. Only what starts at your own body spares you: spells cast forward or on yourself. A rock with other elements bursts where it lands, and then you are no exception.");
     ImGui::Spacing();
     this->heading("The strongest element decides what flies");
     struct Row { std::vector<Element> elements; SpellShape shape; const char* text; };
     static const Row rows[] = {
-        {{Shield}, SpellShape::Barrier, "Barrier: sends beams back. With Earth or Ice a solid wall, with Arcane or Life mines, otherwise a storm wall. All in a half circle. You have one set of walls and one of mines: new ones replace the old ones."},
+        {{Shield}, SpellShape::Barrier, "Barrier: sends beams back and stops sprays. With Earth or Ice a solid wall, with Arcane or Life mines, otherwise a storm wall. All in a half circle. You have one set of walls and one of mines: new ones replace the old ones."},
         {{Earth, Ice}, SpellShape::Rock, "One heavy rock, or a spread of ice shards. The longer you hold it, the harder."},
         {{Arcane, Life}, SpellShape::Beam, "A long beam. Arcane hurts, Life heals. Barriers send it back, also at you."},
         {{Lightning}, SpellShape::Lightning, "Never misses, and jumps on to others close by, friends too. A longer pause after it."},
-        {{Water, Fire, Cold, Steam}, SpellShape::Spray, "A short cone right in front of you, for as long as you hold it."},
+        {{Water, Fire, Cold, Steam}, SpellShape::Spray, "A short cone right in front of you, for as long as you hold it. Barriers stop it. It sets off the mines of others."},
     };
     for (const Row& r : rows) {
         const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -404,6 +401,7 @@ void Ui::bookBasics() {
     }
     ImGui::Spacing();
     note("The other elements add their damage and effects, and the same element twice or three times is stronger.");
+    note("Sprays also put out storm walls and dangerous ground: Water and Cold end Fire, Fire ends Water and Cold, Water ends Lightning, Cold ends Steam. Rain works like Water.");
     ImGui::Spacing();
     this->heading("For your team");
     line("{ping} shows your team the place at the cursor. Hold it for danger, help me, attack and defend.");

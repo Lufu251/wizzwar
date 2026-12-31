@@ -9,10 +9,10 @@
 namespace wz {
 
 static constexpr const char* kActionKeys[kActionCount] = {"water", "life", "shield", "cold", "lightning", "arcane", "earth", "fire",
-                                                          "move", "cast", "areaModifier", "selfCast", "magick", "clear", "scoreboard", "ping", "emote"};
+                                                          "move", "cast", "selfCast", "magick", "clear", "scoreboard", "ping", "emote"};
 const char* actionName(Action a) {
     static constexpr const char* n[kActionCount] = {"Water", "Life", "Shield", "Cold", "Lightning", "Arcane", "Earth", "Fire",
-                                                    "Move (hold)", "Cast forward (hold)", "Cast around you (hold + cast)", "Cast on yourself", "Cast a magick", "Clear all elements", "Scoreboard (hold)", "Ping for your team", "Emotes (hold)"};
+                                                    "Move (hold)", "Cast forward (hold)", "Cast on yourself", "Cast a magick", "Clear all elements", "Scoreboard (hold)", "Ping for your team", "Emotes (hold)"};
     return n[int(a)];
 }
 
@@ -36,7 +36,7 @@ Bindings defaultBindings() {
     auto k = [](SDL_Scancode c) { return Binding{false, int(c)}; };
     auto m = [](int b) { return Binding{true, b}; };
     return {k(SDL_SCANCODE_Q), k(SDL_SCANCODE_W), k(SDL_SCANCODE_E), k(SDL_SCANCODE_R), k(SDL_SCANCODE_A), k(SDL_SCANCODE_S), k(SDL_SCANCODE_D), k(SDL_SCANCODE_F),
-            m(SDL_BUTTON_LEFT), m(SDL_BUTTON_RIGHT), k(SDL_SCANCODE_LSHIFT), m(SDL_BUTTON_MIDDLE), k(SDL_SCANCODE_SPACE), k(SDL_SCANCODE_C), k(SDL_SCANCODE_TAB), k(SDL_SCANCODE_G), k(SDL_SCANCODE_T)};
+            m(SDL_BUTTON_LEFT), m(SDL_BUTTON_RIGHT), m(SDL_BUTTON_MIDDLE), k(SDL_SCANCODE_SPACE), k(SDL_SCANCODE_C), k(SDL_SCANCODE_TAB), k(SDL_SCANCODE_G), k(SDL_SCANCODE_T)};
 }
 
 // Everything that is stored, listed once for both loading and saving.

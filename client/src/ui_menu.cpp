@@ -1656,8 +1656,7 @@ void Ui::settingsMenu() {
         };
         heading("Casting");
         line(Action::Cast, "Casts the elements towards the cursor. Hold it to charge a rock or to keep a beam or spray going.");
-        line(Action::AreaModifier, "Hold it while you cast: the spell bursts all around you, over everyone but you.");
-        line(Action::SelfCast, "Casts on yourself and never hurts you: Life heals, Shield protects, Water puts out flames and Fire dries. The rest bursts around you.");
+        line(Action::SelfCast, "A burst all around you that never hurts you. Life heals only you, Shield protects, Water puts out flames and Fire dries.");
         line(Action::Magick, "Casts a magick you took along, once its elements are queued.");
         line(Action::Clear, "Throws away the elements that are not cast yet.");
         heading("Other");

@@ -34,7 +34,7 @@ vec2 FoeMind::seen(const Scene& c, int ticks) const {
     return c.w.tick > u32(ticks) ? t.history[(c.w.tick - u32(ticks)) % t.history.size()] : t.core.pos;
 }
 
-bool FoeMind::clear(const Scene& c, vec2 from, vec2 to) const { return pathClear(from, to, c.w.arena, m_walls); }
+bool FoeMind::clear(const Scene& c, vec2 from, vec2 to) const { return pathClear(from, to, c.w.arena, c.me.foe == Foe::Frostbinder ? m_shields : m_walls); }
 
 // The average of the last third of a second: whoever runs straight on is led by a full rock, whoever zigzags hardly at all
 vec2 FoeMind::moving(const Scene& c) const {
@@ -64,7 +64,7 @@ vec2 FoeMind::aimAt(const Scene& c) const {
     vec2 at = now;
     for (int i = 1; i <= steps; ++i) { // nobody walks through a wall or over an edge
         const vec2 next = now + way * (float(i) / float(steps));
-        if (c.w.arena.blocked(next, 0.35f) || !clear(c, at, next)) break;
+        if (c.w.arena.blocked(next, 0.35f) || !pathClear(at, next, c.w.arena, m_walls)) break;
         at = next;
     }
     c.w.arena.clampInside(at, 0.5f);
@@ -124,7 +124,7 @@ void FoeMind::decide(const Scene& c) {
             wet = (o.core.queue.has(Water) || o.core.spell.has(Water)) && glm::length(o.core.pos - t.core.pos) < gd.spray.fireWaterRange;
         }
         if (!open || far > (wet ? gd.spray.range : gd.spray.fireWaterRange) - 0.7f) break;
-        begin({wet ? Cold : Water}, BtnCast, wet ? 0.9f : 0.7f, warning);
+        begin({wet ? Cold : Water}, BtnCast, wet ? gd.frozen.buildUp + 0.3f : 0.7f, warning); // long enough to freeze whoever stays in it
         return;
     }
     case Foe::Bulwark:
@@ -135,7 +135,7 @@ void FoeMind::decide(const Scene& c) {
             return;
         }
         if (far > gd.area.radius - 0.4f || !open) break;
-        begin({Earth}, BtnArea, 0, warning);
+        begin({Earth}, BtnSelf, 0, warning);
         m_act.burst = true;
         return;
     case Foe::Sapper:
@@ -164,7 +164,7 @@ void FoeMind::decide(const Scene& c) {
     }
     case Foe::Rusher: // runs at somebody and bursts. Far away it hurries first
         if (far < gd.area.radius * 0.62f && open) {
-            begin({Fire, Earth}, BtnArea, 0, warning);
+            begin({Fire, Earth}, BtnSelf, 0, warning);
             m_act.burst = true;
             return;
         }
@@ -247,7 +247,7 @@ void FoeMind::decideLich(const Scene& c) {
     case Answer::Burst: // a different one each time, whatever is ready
         if (m_phase >= 2 && ready(Magick::FrostNova) && random(0, 1) < 0.7f) beginMagick(c, Magick::FrostNova, gd.night.burstWarning);
         else if (ready(Magick::Earthquake) && (stoneNear || random(0, 1) < 0.4f)) beginMagick(c, Magick::Earthquake, gd.night.burstWarning);
-        else begin({Fire, Fire, Earth}, BtnArea, 0, gd.night.burstWarning);
+        else begin({Fire, Fire, Earth}, BtnSelf, 0, gd.night.burstWarning);
         m_act.burst = true;
         m_burstPause = gd.night.burstPause;
         return;
@@ -370,7 +370,7 @@ void FoeMind::act(const Scene& c, InputCmd& in) {
         in.buttons = u8(in.buttons & ~BtnMove);
         if (m_time < warning) return;
         const bool aimed = m_act.button != BtnCast || std::abs(wrapAngle(angleOf(at - c.pos) - me.facing)) < 0.2f;
-        const bool open = m_act.free || m_act.spell.has(Shield) || m_act.button == BtnArea || clear(c, c.pos, seen(c, 0));
+        const bool open = m_act.free || m_act.spell.has(Shield) || m_act.button == BtnSelf || clear(c, c.pos, seen(c, 0));
         if (!sameElements(me.queue, m_act.spell) || m_time > warning + 1.2f) return drop(in, 0.5f);
         if (!aimed || !open || me.cooldown > 0.02f) return;
         in.buttons |= m_act.button;
@@ -546,6 +546,9 @@ InputCmd FoeMind::think(const World& w, const NavGrid& nav, u8 self, const FoeNe
     }
     if (w.tick % 6 == self % 6) {
         m_walls = w.solidWalls();
+        m_shields.clear();
+        for (const Structure& s : w.structures)
+            if (s.stopsBeams()) m_shields.push_back(s.box);
         m_danger.clear();
         for (const Structure& s : w.structures) // what their own side has laid. Those of the wizards they walk into
             if (s.owner >= kMaxPlayers && (s.kind == StructureKind::Mine || s.kind == StructureKind::Field || s.kind == StructureKind::Bomb)) m_danger.push_back({s.box.pos, s.kind == StructureKind::Mine ? w.gd.mineType(s.spell).triggerRadius + 0.5f : s.box.half.x + 0.3f, 12});

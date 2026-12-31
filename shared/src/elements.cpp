@@ -100,6 +100,50 @@ ElementSet wallExtras(const ElementSet& s) {
     return r;
 }
 
+bool putsOut(Element spray, Element what) {
+    using enum Element;
+    switch (what) {
+    case Fire: return spray == Water || spray == Cold;
+    case Water: case Cold: return spray == Fire;
+    case Lightning: return spray == Water;
+    case Steam: return spray == Cold;
+    default: return false;
+    }
+}
+int putsOut(const ElementSet& spray, const ElementSet& what) {
+    int n = 0;
+    for (int i = 0; i < spray.n; ++i)
+        n += std::any_of(what.e.begin(), what.e.begin() + what.n, [&](Element e) { return putsOut(spray.e[size_t(i)], e); });
+    return n;
+}
+
+u16 wardMask(const ElementSet& spell) {
+    u16 mask = 0;
+    for (int i = 0; i < spell.n; ++i) {
+        const Element e = spell.e[size_t(i)];
+        if (e == Element::Shield || e == Element::Life) continue;
+        if (mask >> int(e) & 1) mask |= kWardTwice; // no room for a third element next to it
+        mask |= u16(1u << int(e));
+    }
+    return mask;
+}
+
+// Steam and Ice are made of two keys each. So a ward of one of them is a full one, and half of one against what they are made of.
+// The other way round Water helps against both and Cold against Ice
+Guard guardOf(u16 ward, Element against) {
+    using enum Element;
+    auto has = [&](Element e) { return (ward >> int(e) & 1) != 0; };
+    if (has(against)) return ward & kWardTwice || against == Steam || against == Ice ? Guard::Full : Guard::Half;
+    switch (against) {
+    case Steam: return has(Water) ? Guard::Half : Guard::None;
+    case Ice: return has(Water) || has(Cold) ? Guard::Half : Guard::None;
+    case Water: return has(Steam) || has(Ice) ? Guard::Half : Guard::None;
+    case Fire: return has(Steam) ? Guard::Half : Guard::None;
+    case Cold: return has(Ice) ? Guard::Half : Guard::None;
+    default: return Guard::None;
+    }
+}
+
 bool sameElements(const ElementSet& a, const ElementSet& b) {
     if (a.n != b.n) return false;
     auto x = a.e, y = b.e;

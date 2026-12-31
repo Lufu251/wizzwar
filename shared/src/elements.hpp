@@ -30,6 +30,16 @@ Element mineElement(const ElementSet& s);
 ElementSet withoutShield(const ElementSet& s);
 ElementSet wallExtras(const ElementSet& s); // what bursts out of a wall of Earth or Ice when it breaks: all that is neither
 
+// Whether an element ends what another one has left standing or burning: the same as on wizards, where Water and Cold put out flames and Fire dries and warms.
+bool putsOut(Element spray, Element what);
+int putsOut(const ElementSet& spray, const ElementSet& what); // how many elements of the spray do so to any of these
+
+// The elements that a Shield on oneself is against, one bit per element. Life is no part of it, that is a heal shield.
+constexpr u16 kWardTwice = 1u << 15; // the same element twice: nearly nothing of it gets through
+u16 wardMask(const ElementSet& spell);
+enum class Guard : u8 { None, Half, Full };
+Guard guardOf(u16 ward, Element against);
+
 // Order-independent comparison.
 bool sameElements(const ElementSet& a, const ElementSet& b);
 

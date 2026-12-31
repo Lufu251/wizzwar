@@ -30,8 +30,7 @@ Hold left mouse        walk towards the cursor
 Q W E R                Water, Life, Shield, Cold
 A S D F                Lightning, Arcane, Earth, Fire
 Right mouse            cast forward (hold to charge or to keep a beam going)
-Shift + right mouse    cast around yourself
-Middle mouse           cast on yourself
+Middle mouse           cast on yourself, and burst all around you
 Space                  cast a magick, if the elements match one that you took along
 C                      clear all elements that are not cast yet
 Tab                    scoreboard

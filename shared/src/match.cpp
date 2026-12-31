@@ -191,6 +191,7 @@ void Match::runBots() {
     if (!m_crew) return;
     BotNews news{mode, points, safeRadius, {0, 0}, roundTime};
     if (safeRadius > 0) news.safeCenter = arena.safeCenter(safeRadius, round);
+    if (mode == Mode::Capture) news.score[0] = teamScore[0], news.score[1] = teamScore[1], news.scoreToWin = scoreToWin, news.timeLeft = timer;
     for (u8 i = 0; i < kMaxActors; ++i) {
         const Actor& a = world.actors[i];
         if (m_crew->bots[i].level() == BotLevel::None || !a.used || a.left || (a.dummy && !a.rival)) continue;

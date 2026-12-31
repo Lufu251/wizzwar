@@ -13,10 +13,9 @@ namespace wz {
 enum InputButtons : u8 {
     BtnMove = 1,     // held: walk towards the aim point
     BtnCast = 2,     // held: forward cast
-    BtnArea = 4,     // pulse
-    BtnSelf = 8,     // pulse
-    BtnMagick = 16,  // pulse
-    BtnClear = 32,   // pulse: empties the queue
+    BtnSelf = 4,     // pulse
+    BtnMagick = 8,   // pulse
+    BtnClear = 16,   // pulse: empties the queue
 };
 constexpr int kMaxPressesPerInput = 4;
 
@@ -43,7 +42,7 @@ struct PlayerCore {
     ElementSet spell; // what is being charged or sustained
     float castTime = 0;
     float castWant = 0; // remembers a cast made slightly too early (seconds left)
-    u8 wantButton = 0;  // which one: BtnCast, BtnArea, BtnSelf or BtnMagick
+    u8 wantButton = 0;  // which one: BtnCast, BtnSelf or BtnMagick
     u8 laterCount = 0;  // elements pressed while a cast is waiting belong to the spell after it
     Element later[kMaxLaterElements]{};
     bool castHeld = false;
@@ -57,7 +56,7 @@ struct PlayerCore {
     bool fell = false; // was knocked over the edge of a gap; the server ends it in the same tick
 };
 
-enum class CastKind : u8 { Projectile, Lightning, Structure, SustainStart, SustainEnd, Area, Self, Magick, Fail }; // Fail: only feedback for the player who pressed the button
+enum class CastKind : u8 { Projectile, Lightning, Structure, SustainStart, SustainEnd, Self, Magick, Fail }; // Fail: only feedback for the player who pressed the button
 enum class CastFail : u8 { TooEarly, EmptyQueue, NoMagick, MagickCooldown, NotTaken, NoTarget }; // NotTaken: a magick that was left at home
 
 struct CastEvent {

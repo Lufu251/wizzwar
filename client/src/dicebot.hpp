@@ -19,7 +19,7 @@ public:
             {{Fire, Fire, Fire}, BtnCast, 100},       {{Water, Water, None}, BtnCast, 60},      {{Cold, Cold, None}, BtnCast, 60},          {{Earth, Earth, Earth}, BtnCast, 80},
             {{Water, Cold, None}, BtnCast, 60},       {{Lightning, Lightning, None}, BtnCast, 4}, {{Arcane, Arcane, None}, BtnCast, 110},   {{Arcane, Fire, None}, BtnCast, 110},
             {{Shield, Earth, None}, BtnCast, 4},      {{Shield, None, None}, BtnCast, 4},       {{Shield, Arcane, Fire}, BtnCast, 4},       {{Shield, Lightning, None}, BtnCast, 4},
-            {{Fire, Fire, None}, BtnArea, 4},         {{Lightning, Arcane, None}, BtnArea, 4},  {{Shield, Earth, None}, BtnArea, 4},        {{Life, Life, None}, BtnSelf, 20},
+            {{Fire, Fire, None}, BtnSelf, 4},         {{Lightning, Arcane, None}, BtnSelf, 4},  {{Shield, Earth, None}, BtnSelf, 4},        {{Life, Life, None}, BtnSelf, 20},
             {{Fire, Fire, Earth}, BtnMagick, 4},      {{Cold, Cold, Arcane}, BtnMagick, 4},     {{Lightning, Arcane, Fire}, BtnMagick, 4},  {{Lightning, Lightning, Arcane}, BtnMagick, 4},
             {{Arcane, Arcane, Lightning}, BtnMagick, 4}, {{Lightning, Lightning, Lightning}, BtnMagick, 4}, {{Cold, Cold, Earth}, BtnMagick, 4}, {{Water, Water, Arcane}, BtnMagick, 4},
             {{Arcane, Arcane, Arcane}, BtnMagick, 4}, {{Earth, Earth, Arcane}, BtnMagick, 4},   {{Life, Life, Shield}, BtnMagick, 4},       {{Arcane, Arcane, Shield}, BtnMagick, 4},

@@ -17,10 +17,25 @@ static constexpr float kWallPause = 8;
 static constexpr float kRockWorth = 0.5f;   // of the damage of a rock that is about to come
 static constexpr float kWardSeconds = 4;    // how long a ward against an element is counted for. It lasts longer, but nobody casts the same for ever
 static constexpr float kWaterWorth = 1.5f; // of the damage by fire that it saves
-static constexpr float kHealUrgency = 3.5f;    // how much more than the health it gives healing is worth to somebody who is badly hurt
+static constexpr float kHealUrgency = 2.9f; // how much more than the health it gives healing is worth to somebody who is badly hurt
+static constexpr float kSprayWorth = 1.2f; // seconds of a spray that a barrier saves
 static constexpr float kDrySeconds = 6;    // how long being wet is counted for
 static constexpr float kFreezeWorth = 28;  // health that being frozen costs, about
 static constexpr float kBreaksSoon = 1.5f; // seconds before the end of a wall in which they step away from it
+// Capture: whether to go onto a point. Odds are how much stronger the enemies there would be, in wizards. Settled in uneven matches, one to three against four
+static constexpr float kThere = 8, kAway = 12;  // whoever is this close to a point counts in full, and from the second on not at all
+static constexpr float kOddsWorth = 12;         // what each wizard they would be outnumbered by takes from the value of a point
+static constexpr float kAboutEven = 0.25f;      // odds up to which a contested point is worth the most
+static constexpr float kChoose = 80;            // seconds between two choices, about, as long as nothing happens. Choosing often lets the larger team take everything
+static constexpr float kCareful = 0.2f, kCarefulMore = 1.4f; // how likely they are careful about a point: at least, and with "choice" of the level
+static constexpr float kRiskScore = 0.85f, kRiskTime = 30, kRiskOdds = 0.2f; // nearly lost: the enemy has this share of the score, or leads with this many seconds left. Then odds count this much
+static constexpr float kWaitFrom = 0.75f, kEnterAt = 0;  // odds from which they stay outside, and at which they step in
+static constexpr float kWaitTime = 8, kShunTime = 10;    // seconds until they give up on a point, and for how long
+static constexpr float kWaitNear = 8, kWaitFar = 9, kWaitRoom = 2.5f; // how far from the point they wait, and the room they have there
+static constexpr float kRetreatFrom = 1;        // odds from which they leave a point they are on
+static constexpr float kRetreatHealth = 35, kHurtOdds = 0.5f; // or with less health than this, but then the odds have to be this bad: a duel is worth finishing
+static constexpr float kRetreatUntil = 65, kRetreatTime = 5;  // health with which they come back, and seconds after which they do anyway
+static constexpr float kNearlyOurs = 1;         // a point that is taken in this many seconds is worth staying for
 
 // ---------------------------------------------------------------- seeing
 
@@ -40,7 +55,7 @@ void Eyes::look(const World& w) {
         o.health = a.health;
         o.castTime = a.core.castTime;
         o.resist = a.resistMask;
-        o.wet = a.wet > 0, o.frozen = a.core.freeze > 0, o.chilled = a.core.chill > 0, o.burning = a.burn > 0, o.safe = a.protect > 0;
+        o.wet = a.wet > 0, o.frozen = a.core.freeze > 0, o.chilled = a.core.chill > 0, o.burning = a.burn > 0, o.safe = a.protect > 0, o.frost = a.frost;
         o.cast = a.core.cast;
         o.queue = a.core.queue, o.spell = a.core.spell;
     }
@@ -171,6 +186,7 @@ void Bot::watchOut(const Scene& c) {
     m_beamed = std::max(0.f, m_beamed - kDt);
     m_crossed = std::max(0.f, m_crossed - kDt);
     m_walled = std::max(0.f, m_walled - kDt);
+    m_sprayed = std::max(0.f, m_sprayed - kDt);
     notice(c);
     const vec2 from = c.s.wizards[c.self].pos;
     const float late = float(c.w.tick - c.s.tick) * kDt;
@@ -208,6 +224,10 @@ void Bot::watchOut(const Scene& c) {
             if (m_beamed > 0 && glm::dot(m_beamFrom, to) > 0) m_crossed = 0.35f; // a half circle does not cover both
             m_beamed = 0.35f;
             m_beamFrom = -to;
+        } else if (hostile(c, i) && !barrierBetween(c, o.pos) && clear(c, o.pos, c.pos)) {
+            if (m_sprayed <= 0) m_target = i, m_targetTime = 0.8f;
+            m_sprayed = 0.35f;
+            m_sprayHarm = harm(c, o.spell, c.s.wizards[c.self], true, c.w.gd.spray.damageScale);
         }
         step(dirFromAngle(o.facing), o.pos, u32(100000 + int(i)) + u32(std::max(0.f, float(c.s.tick) - o.castTime * kTickRate) / 30) * 16, false);
     }
@@ -254,7 +274,6 @@ bool Bot::wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const {
         return false;
     };
     const GameData& gd = c.w.gd;
-    if (p.button == BtnArea) return !p.spell.has(Shield) && near(c.pos, gd.area.radius + 0.6f);
     if (p.button == BtnSelf) return !p.spell.has(Shield) && p.spell.count(Life) < p.spell.n && near(c.pos, gd.area.radius + 0.6f);
     if (p.button == BtnMagick) switch (gd.findMagick(p.spell)) {
         case Magick::MeteorStorm: return near(at, gd.meteor.radius + 1.2f);
@@ -284,7 +303,7 @@ float Bot::harm(const Scene& c, const ElementSet& s, const Sight::Wizard& t, boo
         const Element e = Element(i);
         float d = gd.elements[size_t(i)].damage * gd.stack(s.count(e));
         if (clever) {
-            if (t.resist >> i & 1) d *= 1 - gd.ward.resistance;
+            d *= 1 - gd.wardShare(t.resist, e);
             if (e == Lightning && t.wet && !s.has(Fire)) d *= gd.wet.lightningMultiplier;
             if (e == Earth && t.frozen) d *= gd.frozen.earthMultiplier;
         }
@@ -316,15 +335,20 @@ void Bot::attacks(const Scene& c, Plan& best) {
     const bool clever = chance(c.skill.combos), open = clear(c, c.pos, at);
     const float moving = std::min(1.f, glm::length(t.vel) / gd.wizard.moveSpeed) * (t.frozen ? 0.f : 1.f);
     const bool edge = clever && gapBehind(c.w.arena, at, dir, 3.2f);
-    bool mirror = false; // a barrier in between sends beams back
-    for (const Sight::Thing& w : c.s.things)
-        if (w.kind == StructureKind::Barrier && rayObb(c.pos, dir, far + 1, w.box, 0.2f)) mirror = true;
-    auto after = [&](const ElementSet& s) { // what stays on them is worth something too
+    const bool mirror = barrierBetween(c, at + dir); // sends beams back
+    auto guarded = [&](Element e) { return gd.wardShare(t.resist, e) > 0; };
+    const bool freezes = clever && t.wet && !t.frozen && !guarded(Cold);
+    // One that would hurt themselves when a spray sets it off
+    const bool mined = std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& w) {
+        const vec2 to = w.box.pos - c.pos;
+        return w.kind == StructureKind::Mine && w.owner != c.self && mineElement(w.spell) != Life && glm::length(to) < gd.mineType(w.spell).blastRadius + gd.wizard.radius && std::abs(wrapAngle(angleOf(to) - angleOf(dir))) < gd.spray.cone / 2 + 0.15f;
+    });
+    auto after = [&](const ElementSet& s, float frost) { // what stays on them is worth something too. frost: how much of it this brings
         float v = 0;
-        if (s.has(Fire) && !t.wet && !(t.resist >> int(Fire) & 1)) v += gd.burning.dps * gd.burning.duration * (t.burning ? 0.15f : 0.6f);
-        if (clever && s.has(Cold) && t.wet && !s.has(Fire) && !t.frozen) v += 28;
-        else if (s.has(Cold)) v += 3;
-        if (clever && (s.has(Water) || s.has(Steam)) && !t.wet) v += 14;
+        if (s.has(Fire) && !t.wet && !guarded(Fire)) v += gd.burning.dps * gd.burning.duration * (t.burning ? 0.15f : 0.6f);
+        if (freezes && s.has(Cold) && !s.has(Fire)) v += t.frost + frost > 0.99f ? kFreezeWorth : 0.4f * kFreezeWorth;
+        else if (s.has(Cold) && !guarded(Cold)) v += 3;
+        if (clever && ((s.has(Water) && !guarded(Water)) || (s.has(Steam) && !guarded(Steam))) && !t.wet) v += 14;
         return v;
     };
     int close = 0;
@@ -337,12 +361,12 @@ void Bot::attacks(const Scene& c, Plan& best) {
         const float push = edge ? (m.spell.count(Water) ? 22.f : 0.f) + (m.spell.count(Earth) ? 26.f : 0.f) : 0.f;
         if (close > 0) {
             Plan a = p;
-            a.button = BtnArea;
-            if (!wouldHitFriend(c, a, at)) consider(c, a, float(close) * (std::min(left, harm(c, m.spell, t, clever, gd.area.damageScale * 0.75f)) + after(m.spell)) + (far < gd.area.radius ? push : 0), gd.area.cooldown, best);
+            a.button = BtnSelf;
+            if (!wouldHitFriend(c, a, at)) consider(c, a, float(close) * (std::min(left, harm(c, m.spell, t, clever, gd.area.damageScale * 0.75f)) + after(m.spell, gd.frozen.hitShare)) + (far < gd.area.radius ? push : 0), gd.self.cooldown, best);
         }
         if (!open) continue;
         p.button = BtnCast;
-        float amount = 0, time = gd.castCooldown;
+        float amount = 0, time = gd.castCooldown, frost = gd.frozen.hitShare;
         switch (forwardForm(m.spell)) {
         case Form::Projectile: {
             const bool rock = m.spell.has(Earth);
@@ -354,12 +378,13 @@ void Bot::attacks(const Scene& c, Plan& best) {
             if (rock) amount = harm(c, m.spell, t, clever, glm::mix(gd.rock.damageScaleMin, gd.rock.damageScaleMax, charge)) * std::max(0.12f, 1 - 1.1f * moving * far / p.flight);
             else {
                 const float spread = glm::mix(gd.shards.spreadMax, gd.shards.spreadMin, charge), wide = 2 * std::asin(std::min(1.f, 0.8f / far));
-                const float count = float(gd.shards.count + gd.shards.countPerExtraIce * (m.spell.count(Ice) - 1)), hits = std::max(1.f, count * std::min(1.f, wide / spread));
+                const float count = float(gd.shardCount(m.spell.count(Ice))), hits = std::max(1.f, count * std::min(1.f, wide / spread));
                 float each = gd.elements[size_t(Ice)].damage;
                 ElementSet extra;
                 for (int i = 0; i < m.spell.n; ++i)
                     if (m.spell.e[size_t(i)] != Ice) extra.add(m.spell.e[size_t(i)]);
-                each += harm(c, extra, t, clever, gd.shards.extraElementScale);
+                each += harm(c, extra, t, clever, gd.shardShare(m.spell.count(Ice)));
+                frost = gd.frozen.hitShare * hits / count;
                 amount = hits * each * glm::mix(gd.shards.damageScaleMin, gd.shards.damageScaleMax, charge) * (1 - 0.5f * moving * far / p.flight);
             }
             if (rock && charge >= gd.rock.heavyCharge) amount += push;
@@ -375,7 +400,7 @@ void Bot::attacks(const Scene& c, Plan& best) {
             const float rate = harm(c, m.spell, t, clever, gd.beam.damageScale) * 0.75f * glm::mix(0.8f, 1.f, glm::smoothstep(6.f, gd.lightning.range, far));
             const float held = std::min(glm::mix(p.hold, gd.beam.maxDuration, 0.4f), std::max(0.3f, left / std::max(rate, 1.f)));
             amount = rate * held;
-            time += held;
+            time += held, frost = 0.75f * held / gd.frozen.buildUp;
             break;
         }
         case Form::Lightning:
@@ -385,8 +410,10 @@ void Bot::attacks(const Scene& c, Plan& best) {
             time = gd.lightning.cooldown;
             break;
         case Form::Spray:
-            if (far > gd.sprayRange(m.spell) - 0.5f) continue;
+            if (mirror || mined || far > gd.sprayRange(m.spell) - 0.5f) continue;
             p.hold = random(0.6f, 1.3f);
+            if (freezes && m.spell.has(Cold)) p.hold = std::max(p.hold, 1.25f * (1 - t.frost) * gd.frozen.buildUp); // until they are frozen
+            frost = 0.8f * p.hold / gd.frozen.buildUp;
             amount = harm(c, m.spell, t, clever, gd.spray.damageScale) * p.hold * (0.9f - 0.2f * moving);
             if (m.spell.has(Water)) amount += push;
             time += p.hold;
@@ -394,7 +421,7 @@ void Bot::attacks(const Scene& c, Plan& best) {
         default: continue;
         }
         if (wouldHitFriend(c, p, at)) continue;
-        consider(c, p, std::min(left, amount) + after(m.spell), time, best);
+        consider(c, p, std::min(left, amount) + after(m.spell, frost), time, best);
     }
 }
 
@@ -437,7 +464,7 @@ float Bot::healing(const Scene& c, float health) const {
     const GameData& gd = c.w.gd;
     const float missing = gd.wizard.health - health;
     if (missing <= 12) return 0;
-    const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(c.skill.elements) * gd.self.healShare);
+    const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(c.skill.elements));
     // More and more urgent from 70 down to 35, where a single rock can be the end. Without anybody around there is time for it anyway.
     // It cannot keep up with somebody who hits all the time: then a wall, a step aside or striking back is better
     const float rate = gain / (gd.self.cooldown + float(c.skill.elements) * c.skill.pressTime + 0.15f), losing = m_lost / kLostFades;
@@ -486,13 +513,15 @@ void Bot::protect(const Scene& c, Plan& best) {
     if (danger && c.me.resistMask == 0 && c.me.regen <= 0) {
         const Element some[] = {Water, Cold, Lightning, Arcane, Earth, Fire};
         for (size_t i = 0; i < std::size(some); ++i)
-            for (size_t k = i; k < std::size(some); ++k) {
-                const bool two = k != i;
-                const float part = share(some[i]) + (two ? share(some[k]) : 0.f);
-                if (part < 0.1f || (two && c.skill.elements < 3)) continue;
+            for (size_t k = i; k <= std::size(some); ++k) { // the last one: alone
+                const bool two = k < std::size(some);
+                if (two && c.skill.elements < 3) continue;
                 const Plan p = two ? mix({Shield, some[i], some[k]}, BtnSelf) : mix({Shield, some[i]}, BtnSelf);
-                if (p.spell.n != p.n || !p.spell.has(Shield) || !p.spell.has(some[i]) || !p.spell.has(some[k])) continue; // they do not go together
-                consider(c, p, losing * kWardSeconds * gd.ward.resistance * part, gd.self.cooldown, best);
+                const u16 ward = wardMask(p.spell);
+                if (!ward) continue; // they do not go together
+                float part = 0; // of the harm that it takes away
+                for (int e = 0; e < kElementCount; ++e) part += share(Element(e)) * gd.wardShare(ward, Element(e));
+                if (part > 0.05f) consider(c, p, losing * kWardSeconds * part, gd.self.cooldown, best);
             }
     }
     // The element that ends it, on oneself: alone, or with as much Life as they can add
@@ -505,11 +534,11 @@ void Bot::protect(const Scene& c, Plan& best) {
         }
     };
     if (c.me.burn > 0.3f) {
-        const float rate = gd.burning.dps * (c.me.resistMask >> int(Fire) & 1 ? 1 - gd.ward.resistance : 1.f);
+        const float rate = gd.burning.dps * (1 - gd.wardShare(c.me.resistMask, Fire));
         rid(Water, kWaterWorth * rate * c.me.burn);
     } else if (danger && c.me.wet > 1) { // only while somebody makes use of it
-        const float shock = c.me.resistMask >> int(Lightning) & 1 ? 0.f : losing * std::min(c.me.wet, kDrySeconds) * (gd.wet.lightningMultiplier - 1) * share(Lightning);
-        const float freeze = c.me.resistMask >> int(Cold) & 1 || c.me.freezeImmune > 0 ? 0.f : kFreezeWorth * share(Cold);
+        const float shock = (1 - gd.wardShare(c.me.resistMask, Lightning)) * losing * std::min(c.me.wet, kDrySeconds) * (gd.wet.lightningMultiplier - 1) * share(Lightning);
+        const float freeze = gd.wardShare(c.me.resistMask, Cold) > 0 || c.me.freezeImmune > 0 ? 0.f : kFreezeWorth * std::min(1.f, share(Cold) + c.me.frost); // the more frost, the sooner
         rid(Fire, shock + freeze);
     }
     if (!danger) return;
@@ -520,6 +549,11 @@ void Bot::protect(const Scene& c, Plan& best) {
         auto stands = [&](vec2 side) { return std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.owner == c.self && t.kind == StructureKind::Barrier && glm::length(t.box.pos - c.pos) < 3.2f && glm::dot(t.box.pos - c.pos, side) > 0; }); };
         // A wall that covers them already is better than a barrier in its place
         if (clear(c, foe, c.pos) && !(stands(to) && (m_crossed <= 0 || stands(-to)))) consider(c, p, 40, 0, best);
+    }
+    if (m_beamed <= 0 && m_sprayed > 0) {
+        Plan p = mix({Shield}, BtnCast);
+        p.hold = 0.04f, p.target = m_target;
+        if (!barrierBetween(c, guess(c, m_target))) consider(c, p, m_sprayHarm * kSprayWorth, 0, best);
     }
     if (m_walled > 0 || !inSight(c, m_target)) return;
     const Sight::Wizard& t = m_known[m_target].w;
@@ -561,7 +595,7 @@ void Bot::help(const Scene& c, Plan& best) {
 
 void Bot::choose(const Scene& c) {
     Plan best;
-    if (m_target != kNoActor && inSight(c, m_target) && !m_known[m_target].w.safe) {
+    if (m_target != kNoActor && inSight(c, m_target) && !m_known[m_target].w.safe && !leaving(c)) {
         attacks(c, best);
         if (chance(c.skill.magicks)) magicks(c, best);
     }
@@ -592,6 +626,12 @@ void Bot::drop(InputCmd& in, float pause) {
     m_pause = pause;
 }
 
+bool Bot::barrierBetween(const Scene& c, vec2 to) const {
+    const vec2 d = to - c.pos;
+    const float len = glm::length(d);
+    return len > 0.01f && std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.kind == StructureKind::Barrier && rayObb(c.pos, d / len, len, t.box, 0.2f); });
+}
+
 bool Bot::beamHits(const Scene& c) const {
     const Sight::Wizard &me = c.s.wizards[c.self], &o = c.s.wizards[m_plan.target];
     const vec2 to = o.pos - me.pos, dir = dirFromAngle(me.facing);
@@ -619,6 +659,7 @@ void Bot::act(const Scene& c, InputCmd& in) {
         if (m_step == Step::Think) return;
     }
     m_time += kDt;
+    if (leaving(c) && m_plan.button == BtnCast && !m_plan.spell.has(Shield)) return drop(in, 0); // it would hold them up
     const bool aimed = m_plan.target != kNoActor, lost = aimed && !inSight(c, m_plan.target);
     if (m_step == Step::Press) {
         if (lost) return drop(in, 0.1f);
@@ -636,7 +677,8 @@ void Bot::act(const Scene& c, InputCmd& in) {
         if (lost || m_time > 1.2f || !sameElements(me.queue, m_plan.spell)) return drop(in, 0.1f);
         if (wouldHitFriend(c, m_plan, aimed ? guess(c, m_plan.target) : at)) return drop(in, 0.2f);
         if (m_plan.button == BtnCast) {
-            if (!m_plan.friendly && !m_plan.spell.has(Shield) && !clear(c, c.pos, guess(c, m_plan.target))) return drop(in, 0.1f);
+            const vec2 them = guess(c, m_plan.target);
+            if (!m_plan.friendly && !m_plan.spell.has(Shield) && (!clear(c, c.pos, them) || (forwardForm(m_plan.spell) == Form::Spray && barrierBetween(c, them)))) return drop(in, 0.1f);
             const bool charged = m_plan.flight > 0; // there is time to turn while it charges
             in.aim = at;
             if (!charged && std::abs(wrapAngle(angleOf(at - c.pos) - me.facing)) > 0.06f) return;
@@ -668,6 +710,7 @@ void Bot::act(const Scene& c, InputCmd& in) {
     if (sustained) {
         if (lost || wouldHitFriend(c, m_plan, guess(c, m_plan.target))) stop = true;
         else if (m_plan.friendly && m_known[m_plan.target].w.health > gd.wizard.health - 3) stop = true;
+        else if (me.cast == CastState::Spray && barrierBetween(c, guess(c, m_plan.target))) stop = true;
         else if (me.cast == CastState::Beam && !m_plan.friendly && m_beamed > 0 && c.skill.combos > 0.5f && m_time > 0.4f) stop = true;
     } else if (m_time > 0.15f && me.cast == CastState::None) stop = true;
     if (!sustained && m_plan.flight > 0 && m_time < m_plan.hold - 0.28f) { // walks on until it is time to aim
@@ -688,34 +731,159 @@ void Bot::act(const Scene& c, InputCmd& in) {
 
 // ---------------------------------------------------------------- walking
 
-// Where the match wants this wizard to be, and how close is close enough
-std::optional<vec2> Bot::objective(const Scene& c, float& within) {
+bool Bot::mustRisk(const Scene& c) const {
+    const int us = c.news.score[c.me.team & 1], them = c.news.score[1 - (c.me.team & 1)];
+    return c.news.scoreToWin > 0 && (float(them) >= kRiskScore * float(c.news.scoreToWin) || (c.news.timeLeft < kRiskTime && us < them));
+}
+
+float Bot::oddsAt(const Scene& c, int point) const {
+    const vec2 at = c.w.arena.points[size_t(point)];
+    auto strength = [&](float health) { return glm::mix(0.5f, 1.f, glm::clamp(health / c.w.gd.wizard.health, 0.f, 1.f)); };
+    float foes = 0, friends = strength(c.me.health); // they themselves would be there
+    for (u8 i = 0; i < kMaxActors; ++i) {
+        const Known& k = m_known[i];
+        if (i == c.self || !k.known) continue;
+        const float close = glm::clamp((kAway - glm::length(k.w.pos - at)) / (kAway - kThere), 0.f, 1.f), fresh = std::max(0.f, 1 - float(c.s.tick - k.tick) * kDt / kRemember);
+        (hostile(c, i) ? foes : friends) += close * fresh * strength(k.w.health);
+    }
+    if (c.news.points[size_t(point)].contested || m_held[size_t(point)].taken) foes = std::max(foes, 1.f); // the interface says that somebody is there
+    return foes - friends;
+}
+
+std::optional<vec2> Bot::outside(const Scene& c, int point, bool retreat) {
     const Arena& a = c.w.arena;
-    if (c.news.mode == Mode::Capture && !c.news.points.empty()) {
-        if ((m_pointTime -= kDt) <= 0 || m_point < 0) {
-            m_pointTime = random(0.8f, 1.4f);
-            float most = -kFar;
-            int best = 0;
-            const std::vector<Spawn>& home = a.teamSpawns[c.me.team & 1];
-            auto fromHome = [&](int i) { return home.empty() ? float(i) : glm::length(a.points[size_t(i)] - home[0].pos); };
-            for (int i = 0; i < int(c.news.points.size()); ++i) {
-                const PointState& p = c.news.points[size_t(i)];
-                const vec2 at = a.points[size_t(i)];
-                const bool ours = p.owner == c.me.team;
-                float v = p.contested ? 13.f : !ours ? 12.f : 2.f - 4 * std::abs(p.hold);
-                v -= glm::length(at - c.pos) * 0.16f;
-                for (u8 k = 0; k < kMaxActors; ++k) // one is enough for an empty point
-                    if (k != c.self && !hostile(c, k) && inSight(c, k) && glm::length(m_known[k].w.pos - at) < c.w.gd.capture.radius + 1) v -= p.contested ? 0.f : 4.f;
-                int rank = 0; // counted from the own side, so that both teams spread in the same way
-                for (int k = 0; k < int(c.news.points.size()); ++k) rank += fromHome(k) < fromHome(i) || (fromHome(k) == fromHome(i) && k < i);
-                if (rank == int((c.self / 2 + u32(c.w.tick / 1500)) % c.news.points.size())) v += 3; // not all to the same one
-                if (i == m_point) v += 2.5f;
-                if (v > most) most = v, best = i;
+    const vec2 at = a.points[size_t(point)];
+    vec2 home{0};
+    for (const Spawn& s : a.teamSpawns[c.me.team & 1]) home += s.pos / float(a.teamSpawns[c.me.team & 1].size());
+    const float ours = angleOf(home - at);
+    std::vector<std::pair<float, vec2>> places;
+    constexpr int kAngles = 16;
+    for (int i = 0; i < 2 * kAngles; ++i) {
+        const float turn = 2 * kPi * float(i / 2) / kAngles;
+        const vec2 dir = dirFromAngle(ours + turn), p = at + dir * (i % 2 ? kWaitFar : kWaitNear);
+        if (a.blocked(p, 0.7f) || std::any_of(m_danger.begin(), m_danger.end(), [&](const NavGrid::Avoid& z) { return glm::length(z.pos - p) < z.radius; })) continue;
+        float v = random(0, 1) + 3 * std::cos(turn) - 0.35f * glm::length(p - c.pos);
+        if (a.hitsTall(p, 1.8f)) v += 1.5f; // cover
+        if (gapBehind(a, p, dir, 2.5f)) v -= 3;
+        if (!retreat && clear(c, p, at + dir * (c.w.gd.capture.radius - 1))) v += 4; // not to the middle, where a map may have something
+        for (u8 k = 0; k < kMaxActors; ++k) {
+            if (k == c.self || !m_known[k].known) continue;
+            const vec2 other = m_known[k].w.pos;
+            const float far = glm::length(other - p);
+            if (!hostile(c, k)) v += retreat ? 2 * std::max(0.f, 1 - far / 12) : far < 2.5f ? -2.f : 0.f;
+            else {
+                if (far < 5) v -= 4;
+                if (retreat) v += (clear(c, other, p) ? 0.f : 1.5f) + 1.5f * glm::dot((p - c.pos) / std::max(0.1f, glm::length(p - c.pos)), (c.pos - other) / std::max(0.1f, glm::length(c.pos - other)));
             }
-            m_point = best;
         }
+        places.push_back({v, p});
+    }
+    std::stable_sort(places.begin(), places.end(), [](auto& x, auto& y) { return x.first > y.first; });
+    for (size_t i = 0; i < std::min<size_t>(places.size(), 3); ++i)
+        if (const std::vector<vec2> way = c.nav.path(c.pos, places[i].second, m_danger, m_walls); !way.empty() && glm::length(way.back() - places[i].second) < 1) return places[i].second;
+    return {};
+}
+
+bool Bot::leaving(const Scene& c) const { return m_care == Care::Retreat && glm::length(c.pos - m_place) > kWaitRoom + 0.3f; }
+
+void Bot::choosePoint(const Scene& c) {
+    const Arena& a = c.w.arena;
+    const bool risk = mustRisk(c);
+    const float minds = glm::mix(0.2f, 1.f, c.skill.choice); // how much they think about it
+    float most = -kFar;
+    int best = 0;
+    const std::vector<Spawn>& home = a.teamSpawns[c.me.team & 1];
+    auto fromHome = [&](int i) { return home.empty() ? float(i) : glm::length(a.points[size_t(i)] - home[0].pos); };
+    for (int i = 0; i < int(c.news.points.size()); ++i) {
+        const PointState& p = c.news.points[size_t(i)];
+        const vec2 at = a.points[size_t(i)];
+        const float odds = oddsAt(c, i);
+        const bool ours = p.owner == c.me.team;
+        float v = p.contested && (risk || odds <= kAboutEven) ? 13.f : !ours || p.contested ? 12.f : 2.f - 4 * std::abs(p.hold);
+        v -= glm::length(at - c.pos) * 0.16f;
+        v -= std::max(0.f, odds) * kOddsWorth * minds * (risk ? kRiskOdds : 1.f);
+        for (u8 k = 0; k < kMaxActors; ++k) // one is enough for an empty point
+            if (k != c.self && !hostile(c, k) && inSight(c, k) && glm::length(m_known[k].w.pos - at) < c.w.gd.capture.radius + 1) v -= p.contested ? 0.f : 4.f;
+        int rank = 0; // counted from the own side, so that both teams spread in the same way
+        for (int k = 0; k < int(c.news.points.size()); ++k) rank += fromHome(k) < fromHome(i) || (fromHome(k) == fromHome(i) && k < i);
+        if (rank == int((c.self / 2 + u32(c.w.tick / 1500)) % c.news.points.size())) v += 3; // not all to the same one
+        if (i == m_point) v += 2.5f;
+        if (i == m_shunned && m_shunTime > 0) v -= 12;
+        if (v > most) most = v, best = i;
+    }
+    if (best == m_point) return;
+    m_point = best;
+    m_care = Care::None;
+    m_goalTime = 0;
+    m_careful = chance(kCareful + kCarefulMore * c.skill.choice);
+}
+
+void Bot::weigh(const Scene& c) {
+    if (c.news.mode != Mode::Capture || c.news.points.empty()) return;
+    const auto& rules = c.w.gd.capture;
+    const float theirs = c.me.team & 1 ? -1.f : 1.f; // where "hold" goes when the enemy takes a point
+    if (m_held.size() != c.news.points.size()) {
+        m_held.clear();
+        for (const PointState& p : c.news.points) m_held.push_back({p.hold, false});
+    }
+    for (size_t i = 0; i < m_held.size(); ++i) { // an empty point also moves, back to its owner, but more slowly
+        const float hold = c.news.points[i].hold;
+        m_held[i] = {hold, (hold - m_held[i].hold) * theirs > 1.5f * kDt / rules.decayTime};
+    }
+    m_pointTime -= kDt;
+    m_shunTime -= kDt;
+    m_carePause -= kDt;
+    const bool risk = mustRisk(c);
+    auto begin = [&](Care care, int point) {
+        m_carePause = 1; // there may be no such place
+        const std::optional<vec2> place = outside(c, point, care == Care::Retreat);
+        if (!place) return;
+        m_care = care, m_place = *place, m_point = point;
+        m_careTime = m_goalTime = 0;
+    };
+    auto end = [&] { m_care = Care::None, m_pointTime = m_goalTime = 0; };
+    if (risk && m_care != Care::None) end();
+    if (m_care == Care::Retreat) {
+        m_careTime += kDt;
+        if (m_careTime > kRetreatTime || (c.me.health > kRetreatUntil && oddsAt(c, m_point) <= kEnterAt)) end();
+        else return;
+    }
+    if (m_pointTime <= 0 || m_point < 0) {
+        m_pointTime = random(0.7f, 1.3f) * kChoose;
+        choosePoint(c);
+    }
+    if (risk || !m_careful) return;
+    if (m_carePause <= 0)
+        for (int i = 0; i < int(c.news.points.size()); ++i) {
+            if (glm::length(c.pos - c.w.arena.points[size_t(i)]) > rules.radius + 1) continue;
+            const PointState& p = c.news.points[size_t(i)];
+            const bool hurt = c.me.health < kRetreatHealth, nearly = !hurt && !p.contested && p.owner == kNoActor && (1 + p.hold * theirs) * rules.time < kNearlyOurs;
+            if (const float odds = oddsAt(c, i); (hurt && m_target != kNoActor && inSight(c, m_target) && odds >= kHurtOdds) || (!nearly && odds >= kRetreatFrom)) return begin(Care::Retreat, i);
+        }
+    const float odds = oddsAt(c, m_point);
+    if (m_care == Care::None) {
+        if (odds < kWaitFrom || m_carePause > 0) return;
+        const int before = m_point;
+        choosePoint(c); // perhaps there is a better one
+        if (m_point == before) begin(Care::Wait, m_point);
+        return;
+    }
+    if (odds <= kEnterAt) return end();
+    if (glm::length(c.pos - m_place) < kWaitRoom + 2) m_careTime += kDt;
+    if (m_careTime < kWaitTime) return;
+    if (c.news.points.size() > 1) m_shunned = m_point, m_shunTime = kShunTime, end();
+    else begin(Care::Wait, m_point);
+}
+
+// Where the match wants this wizard to be, and how close is close enough
+std::optional<vec2> Bot::objective(const Scene& c, float& within) const {
+    if (m_care != Care::None) {
+        within = kWaitRoom;
+        return m_place;
+    }
+    if (m_point >= 0) { // only in Capture
         within = c.w.gd.capture.radius - 0.9f;
-        return a.points[size_t(m_point)];
+        return c.w.arena.points[size_t(m_point)];
     }
     if (c.news.safeRadius > 0) {
         const bool closing = c.news.roundTime > c.w.gd.lws.shrinkStart - 6;
@@ -765,8 +933,10 @@ void Bot::go(const Scene& c, vec2 to) {
     if (glm::length(to - m_goal) > 0.8f || m_pathTime <= 0 || (m_way.empty() && glm::length(to - c.pos) > 0.8f)) {
         m_goal = to;
         m_pathTime = random(0.7f, 1.1f);
-        if (glm::length(to - c.pos) < 9 && c.nav.straight(c.pos, to, m_danger, m_walls)) m_way = {to};
-        else m_way = c.nav.path(c.pos, to, m_danger, m_walls);
+        std::vector<NavGrid::Avoid> avoid = m_danger;
+        if (m_care != Care::None) avoid.push_back({c.w.arena.points[size_t(m_point)], c.w.gd.capture.radius + 0.5f, 6}); // around the circle, not through it
+        if (glm::length(to - c.pos) < 9 && c.nav.straight(c.pos, to, avoid, m_walls)) m_way = {to};
+        else m_way = c.nav.path(c.pos, to, avoid, m_walls);
     }
 }
 
@@ -805,7 +975,7 @@ void Bot::walk(const Scene& c, InputCmd& in) {
         float within = 0;
         const std::optional<vec2> stay = objective(c, within);
         const bool there = !stay || glm::length(c.pos - *stay) < within + 0.3f, fight = m_target != kNoActor && inSight(c, m_target);
-        if (stay && !there && !(fight && c.news.safeRadius <= 0 && glm::length(guess(c, m_target) - c.pos) < 5)) {
+        if (stay && !there && !(fight && m_care != Care::Retreat && c.news.safeRadius <= 0 && glm::length(guess(c, m_target) - c.pos) < 5)) {
             go(c, *stay + dirFromAngle(random(0, 2 * kPi)) * random(0, within * 0.6f));
             m_goalTime = random(0.8f, 1.3f);
         } else if (fight) {
@@ -814,7 +984,9 @@ void Bot::walk(const Scene& c, InputCmd& in) {
             go(c, fightingPlace(c, stay, within));
             m_goalTime = random(0.45f, 0.95f);
         } else if (stay) {
-            go(c, *stay + dirFromAngle(random(0, 2 * kPi)) * random(0, within));
+            vec2 to = *stay + dirFromAngle(random(0, 2 * kPi)) * random(0, within);
+            for (int i = 0; i < 8 && m_care != Care::None && (glm::length(to - c.pos) < 1.5f || c.w.arena.blocked(to, 0.7f)); ++i) to = *stay + dirFromAngle(random(0, 2 * kPi)) * random(0, within); // keeps moving out there
+            go(c, to);
             m_goalTime = random(1.5f, 3);
         } else {
             // Nobody in sight: where somebody was last, otherwise through the map
@@ -836,9 +1008,9 @@ void Bot::walk(const Scene& c, InputCmd& in) {
         }
     }
     while (!m_way.empty() && glm::length(m_way.front() - c.pos) < 0.45f) m_way.erase(m_way.begin());
-    if (m_way.empty()) return;
-    in.aim = m_way.front();
-    in.buttons |= BtnMove;
+    const bool lost = m_way.empty() && glm::length(m_goal - c.pos) > 0.8f; // found no way there
+    if (m_way.empty() && !lost) return;
+    if (!lost) in.aim = m_way.front(), in.buttons |= BtnMove;
     // Not getting on: somewhere else first
     m_stuck = glm::length(c.pos - m_last) > 0.6f || c.me.core.freeze > 0 ? 0.f : m_stuck + kDt;
     if (m_stuck == 0) m_last = c.pos;
@@ -862,11 +1034,15 @@ void Bot::reset() {
     m_step = Step::Think;
     m_pause = 0.4f + random(0, 0.5f);
     m_way.clear();
-    m_goalTime = m_pathTime = m_dodging = m_beamed = m_crossed = m_lost = m_health = m_walled = m_stuck = m_free = 0;
+    m_goalTime = m_pathTime = m_dodging = m_beamed = m_crossed = m_sprayed = m_sprayHarm = m_lost = m_health = m_walled = m_stuck = m_free = 0;
     m_cast = {};
     m_target = kNoActor;
     m_roam.reset();
-    m_point = -1;
+    m_point = m_shunned = -1;
+    m_care = Care::None;
+    m_pointTime = m_careTime = m_carePause = m_shunTime = 0;
+    m_careful = false;
+    m_held.clear();
     m_distance = random(5.5f, 8.5f);
 }
 
@@ -888,6 +1064,7 @@ InputCmd Bot::think(const World& w, const Eyes& eyes, const NavGrid& nav, u8 sel
     remember(c);
     watchOut(c);
     if ((m_targetTime -= kDt) <= 0 || m_target == kNoActor || !m_known[m_target].known) m_target = pickTarget(c), m_targetTime = random(0.3f, 0.6f);
+    weigh(c);
     if (me.core.freeze > 0) { // nothing to be done
         if (m_step != Step::Think) drop(in, 0.1f);
         return in;

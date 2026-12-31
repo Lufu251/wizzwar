@@ -109,15 +109,15 @@ TEST(bots_win_capture_from_both_sides) { // they once spread over the points in 
 // ---------------------------------------------------------------- fair
 
 // One bot and others who only stand there, on an open map. The bot really plays: its spells and steps count
-// Rules in which healing oneself is worth another share
+// Rules in which Life heals another share of what it does
 inline const GameData& healShare(float share) {
     static std::map<float, GameData> all;
     GameData& g = all.try_emplace(share, testData()).first->second;
-    g.self.healShare = share;
+    g.elements[size_t(Element::Life)].heal = testData().elements[size_t(Element::Life)].heal * share;
     return g;
 }
 struct Watched {
-    Arena arena = loadMap("frostmere");
+    Arena arena;
     NavGrid nav{arena};
     World w;
     Eyes eyes;
@@ -126,7 +126,9 @@ struct Watched {
     bool walking = false;
     std::vector<Element> again; // what the others cast at the bot, over and over
     std::vector<std::pair<u32, ElementSet>> onSelf, walls, barriers; // what the bot has done for its protection, and when
-    explicit Watched(BotLevel level, u32 seed, bool teams = true, const GameData& gd = testData()) : w(gd, arena, 3), bot(level, seed) {
+    BotNews news{Mode::TeamDeathmatch, {}, 0, {0, 0}, 0};
+    std::vector<PointState> points; // of Capture
+    explicit Watched(BotLevel level, u32 seed, bool teams = true, const GameData& gd = testData(), const char* map = "frostmere") : arena(loadMap(map)), w(gd, arena, 3), bot(level, seed) {
         w.teams = teams;
         w.addActor(0, false, 0, kAllMagicks);
         w.spawn(0, {{-6, 0}, 0});
@@ -137,9 +139,14 @@ struct Watched {
         w.actors[id].protect = 0;
         return id;
     }
+    void capture(std::vector<PointState> all) { // the points stay as they are, whoever stands on them
+        points = std::move(all);
+        news.mode = Mode::Capture, news.points = points, news.scoreToWin = 100, news.timeLeft = 300;
+    }
+    bool on(size_t point) const { return glm::length(w.actors[0].core.pos - arena.points[point]) < w.gd.capture.radius; }
     void run(int ticks) {
         for (int i = 0; i < ticks; ++i) {
-            said.push_back(bot.think(w, eyes, nav, 0, {Mode::TeamDeathmatch, {}, 0, {0, 0}, 0}));
+            said.push_back(bot.think(w, eyes, nav, 0, news));
             w.applyInput(0, said.back());
             for (u8 k = 1; k < kMaxPlayers; ++k) { // the others stand still, but can be pushed, or walk to and fro
                 if (!w.actors[k].used) continue;
@@ -339,6 +346,34 @@ TEST(bots_answer_what_is_cast_at_them) {
     std::printf("    of 40: a beam %d, hot rocks %d, Easy ones %d\n", beam, fire, easy);
     CHECK(beam >= 34 && fire >= 12 && easy <= 12);
 }
+TEST(bots_raise_a_barrier_against_sprays) {
+    using enum Element;
+    auto up = [](Watched& g) { return !g.barriers.empty(); };
+    const int hard = stubborn(BotLevel::Hard, {Fire, Fire, Fire}, 100, 0, 8, up), easy = stubborn(BotLevel::Easy, {Fire, Fire, Fire}, 100, 0, 8, up), rocks = stubborn(BotLevel::Hard, {Earth}, 100, 0, 8, up);
+    std::printf("    of 40: Hard %d, Easy %d, against rocks %d\n", hard, easy, rocks);
+    CHECK(hard >= 20 && easy < hard && rocks <= 2);
+}
+TEST(bots_do_not_spray_into_a_barrier) {
+    GameData gd = testData();
+    gd.spray.damageScale *= 5; // as it is they hardly ever spray. Now nothing is better
+    int sprays[2]{}, wasted = 0;
+    for (int behind = 0; behind < 2; ++behind)
+        for (u32 seed = 1; seed <= 40; ++seed) {
+            Watched g(BotLevel::Hard, seed, true, gd);
+            const u8 foe = g.add(1, {-2.5f, 0});
+            if (behind) g.w.structures.push_back({900, foe, StructureKind::Barrier, {}, {{-3.6f, 0}, kPi / 2, {30, 0.18f}}, 1e6f, 1e6f});
+            for (int i = 0; i < 10 * kTickRate; ++i) {
+                g.w.actors[0].health = g.w.actors[foe].health = testData().wizard.health;
+                const CastState before = g.w.actors[0].core.cast;
+                g.run(1);
+                const PlayerCore& me = g.w.actors[0].core;
+                if (me.cast == CastState::Spray && before != CastState::Spray) ++sprays[behind];
+                if (behind && me.cast == CastState::Spray && me.pos.x < -3.6f && me.castTime > 0.5f) ++wasted;
+            }
+        }
+    std::printf("    sprays in 40 x 10 s: %d, with a barrier in between %d\n", sprays[0], sprays[1]);
+    CHECK(sprays[0] >= 20 && sprays[1] <= sprays[0] / 5 && wasted == 0);
+}
 TEST(bots_put_out_the_fire) {
     using enum Element;
     // Longer than fire burns, so that there is time for it between two spells
@@ -401,6 +436,86 @@ TEST(bots_do_not_raise_a_wall_where_there_is_cover) {
         }
     std::printf("    of 40: in the open %d, behind a wall %d\n", open, covered);
     CHECK(open >= 16 && covered * 4 <= open);
+}
+
+// ---------------------------------------------------------------- points full of enemies
+
+static const PointState kTheirs{1, 1, false};
+// Alone on a map with a single point, and three enemies who hold it and cannot be beaten
+struct Siege : Watched {
+    std::vector<u8> foes;
+    explicit Siege(u32 seed, vec2 at, float apart = 2.4f) : Watched(BotLevel::Hard, seed, true, testData(), "moonwell") {
+        w.spawn(0, {at, 0});
+        capture({kTheirs});
+        for (int i = 0; i < 3; ++i) foes.push_back(add(1, dirFromAngle(2 * kPi * float(i) / 3) * apart)), w.actors[foes.back()].health = 10000;
+    }
+    int inside(int ticks) { // for how many of them the bot is in the circle
+        int n = 0;
+        for (int i = 0; i < ticks; ++i) run(1), n += on(0);
+        return n;
+    }
+};
+TEST(bots_prefer_a_free_point_to_one_full_of_enemies) {
+    int free = 0, held = 0;
+    for (u32 seed = 1; seed <= 40; ++seed) {
+        const size_t full = seed % 2;
+        Watched g(BotLevel::Hard, seed);
+        g.arena.points = {{2, 6}, {2, -6}};
+        g.capture({kTheirs, kTheirs});
+        for (int i = 0; i < 3; ++i) g.w.actors[g.add(1, g.arena.points[full] + dirFromAngle(2 * kPi * float(i) / 3) * 2.f)].health = 10000;
+        bool there = false, wrong = false;
+        for (int i = 0; i < 5 * kTickRate; ++i) g.run(1), there |= g.on(1 - full), wrong |= g.on(full);
+        free += there, held += wrong;
+    }
+    std::printf("    of 40: %d on the free one, %d on the other\n", free, held);
+    CHECK(free >= 34 && held <= 4);
+}
+TEST(bots_fight_from_outside_until_the_odds_are_even) {
+    int outside = 0, cast = 0, entered = 0;
+    for (u32 seed = 1; seed <= 40; ++seed) {
+        Siege g(seed, {-9, 0});
+        outside += g.inside(15 * kTickRate) == 0;
+        cast += g.bot.casts >= 5;
+        for (u8 id : g.foes) g.w.removeActor(id);
+        entered += g.inside(8 * kTickRate) > 0;
+    }
+    std::printf("    of 40: %d stay outside, %d cast from there, %d step in when the enemies are gone\n", outside, cast, entered);
+    CHECK(outside >= 34 && cast >= 36 && entered >= 38);
+}
+TEST(bots_leave_a_point_where_they_are_outnumbered) {
+    int left = 0;
+    for (u32 seed = 1; seed <= 40; ++seed) {
+        Siege g(seed, {-2.4f, 0}, 5);
+        g.run(3 * kTickRate);
+        left += !g.on(0);
+    }
+    std::printf("    of 40: %d\n", left);
+    CHECK(left >= 34);
+}
+TEST(bots_take_the_risk_when_the_match_is_nearly_lost) {
+    int score = 0, time = 0;
+    for (u32 seed = 1; seed <= 40; ++seed)
+        for (bool late : {false, true}) {
+            Siege g(seed, {-9, 0});
+            g.news.score[0] = 10, g.news.score[1] = late ? 40 : 90;
+            if (late) g.news.timeLeft = 20;
+            (late ? time : score) += g.inside(8 * kTickRate) > 0;
+        }
+    std::printf("    of 40: %d because of the score, %d because of the time\n", score, time);
+    CHECK(score >= 36 && time >= 36);
+}
+TEST(bots_do_not_know_of_enemies_on_a_point_that_they_cannot_see) {
+    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard})
+        for (u32 seed = 1; seed <= 5; ++seed) {
+            Watched a(l, seed), b(l, seed);
+            for (Watched* g : {&a, &b}) {
+                g->w.spawn(0, {{-20, 5}, 0});
+                g->capture({{}, {}, {}});
+                for (int i = 0; i < 3; ++i) g->add(1, (g == &a ? g->arena.points[2] : vec2(17, 14)) + dirFromAngle(2 * kPi * float(i) / 3) * 2.f);
+            }
+            a.run(90), b.run(90);
+            CHECK(sameFor(a.said, b.said) == 90);
+        }
 }
 
 TEST(bots_a_person_takes_over_the_wizard_as_it_is) {

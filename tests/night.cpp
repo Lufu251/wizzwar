@@ -249,6 +249,27 @@ TEST(night_frostbinders_freeze_the_wet_and_fire_prevents_it) {
     std::printf("    frozen in 40 s: %d by one (first after %.1f s), %d by a pair (%.1f s), %d with Fire at hand\n", frozen[0], first[0], frozen[1], first[1], frozen[2]);
     CHECK(frozen[0] >= 2 && frozen[1] > frozen[0] && frozen[2] <= frozen[0] / 3);
 }
+TEST(night_frostbinders_do_not_spray_into_barriers) {
+    int sprays[2]{};
+    for (int behind = 0; behind < 2; ++behind) {
+        Fight x(field());
+        x.add(Foe::Frostbinder, {5, 0});
+        x.play = [&](Fight& f) {
+            if (behind) { // all around, always
+                std::erase_if(f.w.structures, [](const Structure& s) { return s.kind == StructureKind::Barrier; });
+                for (int i = 0; i < 8; ++i) f.w.structures.push_back({u16(900 + i), f.me, StructureKind::Barrier, {}, {f.pos() + dirFromAngle(float(i) * kPi / 4) * 2.6f, float(i) * kPi / 4 + kPi / 2, {1.2f, 0.18f}}, 55, 7});
+            }
+            return f.idle();
+        };
+        CastState before = CastState::None;
+        for (int i = 0; i < 3 * kTickRate; ++i) { // later it comes closer and steps through
+            x.step();
+            for (u8 k = kMaxPlayers; k < kMaxActors; ++k)
+                if (const PlayerCore& o = x.w.actors[k].core; x.w.actors[k].used) sprays[behind] += o.cast == CastState::Spray && before != CastState::Spray, before = o.cast;
+        }
+    }
+    CHECK(sprays[0] > 0 && sprays[1] == 0);
+}
 TEST(night_bulwarks_send_beams_back_but_not_rocks_and_are_slow_to_turn) {
     auto attack = [](Element e, bool behind) { // what they lose and what we lose
         Fight x(field());
@@ -322,7 +343,7 @@ TEST(night_sappers_lay_mines_and_run) {
         in.aim = at;
         if (closest > testData().area.radius - 0.5f) in.buttons = BtnMove;
         else if (!pressed) in.presses[in.pressCount++] = Element::Earth, pressed = true; // a blast around oneself reaches further than a mine does
-        else if (++t < 10) in.buttons = BtnArea;
+        else if (++t < 10) in.buttons = BtnSelf;
         closest = glm::length(at - f.pos());
         return in;
     };
@@ -676,7 +697,7 @@ TEST(night_the_lich_answers_what_the_wizards_do) {
             for (const GameEvent& e : x.last) {
                 if (e.actor != id) continue;
                 if (e.type == EventType::MagickCast) ++all[std::string("magick ") + std::to_string(int(e.value))];
-                if (e.type == EventType::Cast && CastKind(e.value) == CastKind::Area) ++all["area"];
+                if (e.type == EventType::Cast && CastKind(e.value) == CastKind::Self) ++all["burst"];
                 if (e.type == EventType::Cast && CastKind(e.value) == CastKind::Structure) ++all["barrier"];
             }
         }
@@ -689,9 +710,9 @@ TEST(night_the_lich_answers_what_the_wizards_do) {
         return n;
     };
     const auto crowd = casts({{2.5f, 0}, {-2.5f, 0.5f}, {0, 2.6f}}, 25, 1, false), alone = casts({{8, 0}}, 25, 1, false);
-    const int bursts = count(crowd, {"area", of(Magick::Earthquake), of(Magick::FrostNova)});
-    std::printf("    in 25 s: %d bursts among three wizards, %d with one far away\n", bursts, count(alone, {"area", of(Magick::Earthquake)}));
-    CHECK(bursts >= 2 && count(alone, {"area"}) == 0);
+    const int bursts = count(crowd, {"burst", of(Magick::Earthquake), of(Magick::FrostNova)});
+    std::printf("    in 25 s: %d bursts among three wizards, %d with one far away\n", bursts, count(alone, {"burst", of(Magick::Earthquake)}));
+    CHECK(bursts >= 2 && count(alone, {"burst"}) == 0);
     const auto away = casts({{9, -1}, {9.5f, 0.5f}, {9, 1.5f}}, 30, 0.6f, false);
     CHECK(count(away, {of(Magick::MeteorStorm), of(Magick::Blizzard)}) >= 2);
     CHECK(count(casts({{8, 0}}, 20, 1, true), {"barrier"}) >= 1 && count(alone, {"barrier"}) == 0);

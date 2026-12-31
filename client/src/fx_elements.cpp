@@ -763,7 +763,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
                 vec2 d = dirFromAngle(6.2832f * (float(i) + rnd(0, 0.5f)) / float(n));
                 float at01 = 0.32f + 0.29f * float(ringNo);
                 vec2 p = from + d * r * at01;
-                if (reach(from, d, r) < r * at01) continue; // walls hold it back
+                if (reach(from, d, r, false) < r * at01) continue; // walls hold it back
                 spike(true, p, d, rnd(0.9f, 1.7f) * (0.7f + 0.2f * float(ringNo)), rnd(1.0f, 1.6f), 0.07f * float(ringNo));
             }
         }
@@ -1285,13 +1285,19 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
                 float a0 = (float(i) + float(j) / 5) * kPi / 3, a1 = (float(i) + float(j + 1) / 5) * kPi / 3;
                 vec2 d0 = dirFromAngle(a0), d1 = dirFromAngle(a1);
                 fxQuad(f, at(pos + d0 * 1.36f, y), at(pos + d1 * 1.36f, y), at(pos + d1 * 1.48f, y), at(pos + d0 * 1.48f, y), 4, {0, 0}, {1, 1}, glm::vec4(color * 1.3f, 0.9f));
+                if (mask & kWardTwice) fxQuad(f, at(pos + d0 * 1.56f, y), at(pos + d1 * 1.56f, y), at(pos + d1 * 1.68f, y), at(pos + d0 * 1.68f, y), 4, {0, 0}, {1, 1}, glm::vec4(color * 1.3f, 0.9f));
             }
         }
         light(f, at(pos, 1.4f), color, 2.6f * share, 3.4f, 0.7f, false);
     }
 }
 // bursts: the other elements of a wall come out, over everyone close
-void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts) {
+void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts, bool putOut) {
+    if (putOut) { // a hiss, and steam that drifts off
+        scatter(Element::Steam, at(pos, 0.4f), {0, 0}, kind == StructureKind::Field ? 12 : 7, 1.6f, 0.5f, 0.9f);
+        sound("fireEnd", Sound::MergeSteam, pos, 0.7f, 0.8f);
+        return;
+    }
     if (bursts) {
         const float radius = m_gd ? m_gd->breaking.radius : 2.5f;
         // Pieces that break together are one burst to the eye and the ear

@@ -268,7 +268,7 @@ void Ui::text(ImDrawList* d, ImFont* f, float size, glm::vec2 pos, ImU32 col, co
 }
 
 float Ui::keyText(ImDrawList* d, glm::vec2 pos, float size, float width, ImU32 col, const std::string& s, bool measure) {
-    static constexpr std::pair<const char*, Action> names[] = {{"move", Action::Move}, {"cast", Action::Cast}, {"area", Action::AreaModifier}, {"self", Action::SelfCast}, {"magick", Action::Magick}, {"clear", Action::Clear}, {"ping", Action::Ping}, {"emote", Action::Emote}, {"board", Action::Scoreboard}};
+    static constexpr std::pair<const char*, Action> names[] = {{"move", Action::Move}, {"cast", Action::Cast}, {"self", Action::SelfCast}, {"magick", Action::Magick}, {"clear", Action::Clear}, {"ping", Action::Ping}, {"emote", Action::Emote}, {"board", Action::Scoreboard}};
     struct Part { std::string text; bool key = false; Element element = Element::None; float width = 0; };
     const float space = size * 0.28f, line = size * 1.62f, pad = size * 0.36f, sign = size * 0.62f, alpha = float(col >> IM_COL32_A_SHIFT) / 255;
     glm::vec2 at{0, 0};
@@ -483,6 +483,10 @@ void Ui::effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r) {
         for (int i = 0; i < kElementCount; ++i)
             if (e.mask >> i & 1) s.add(Element(i));
         d->AddPolyline(shape, 5, s.n ? of(s.e[0]) : of(Element::Shield), ImDrawFlags_Closed, r * 0.17f);
+        if (e.mask & kWardTwice) { // one more around it: the strong one
+            const ImVec2 outer[] = {P(-1.28f, -1.2f), P(1.28f, -1.2f), P(1.28f, 0.35f), P(0, 1.45f), P(-1.28f, 0.35f)};
+            d->AddPolyline(outer, 5, s.n ? of(s.e[0]) : of(Element::Shield), ImDrawFlags_Closed, r * 0.13f);
+        }
         if (s.n == 1) icon(d, s.e[0], {c.x, c.y - r * 0.1f}, r * 0.6f);
         else
             for (int i = 0; i < s.n; ++i) icon(d, s.e[size_t(i)], {c.x + (float(i) - float(s.n - 1) / 2) * r * 0.75f, c.y - r * 0.15f}, r * 0.4f);

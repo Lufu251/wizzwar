@@ -103,10 +103,13 @@ void Fx::bones(vec2 pos, vec2 dir) {
         chunk(c);
     }
 }
-float Fx::reach(vec2 from, vec2 dir, float range) const {
+float Fx::reach(vec2 from, vec2 dir, float range, bool spray) const {
     if (arena) range = arena->raycast(from, dir, range);
     for (const Obb& w : walls)
         if (auto t = rayObb(from, dir, range, w)) range = std::min(range, *t);
+    if (spray)
+        for (const Obb& w : barriers)
+            if (auto t = rayObb(from, dir, range, w)) range = std::min(range, *t);
     return range;
 }
 
