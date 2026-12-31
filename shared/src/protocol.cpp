@@ -45,7 +45,6 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
         o.pos = a.core.pos;
         o.facing = a.core.facing;
         o.health = a.health;
-        o.ward = a.ward;
         o.queue = a.core.queue;
         o.spell = a.core.spell;
         o.cast = a.core.cast;
@@ -65,7 +64,7 @@ void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq) {
     const Actor& a = m.world.actors[slot];
     s.self = a.core;
     s.ackSeq = ackSeq;
-    s.times = {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect, a.tired / m.gd.self.healReserve * m.gd.self.healRecovery};
+    s.times = {a.wet, a.burn, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect};
     s.respawnIn = a.used && !a.core.alive && m.mode != Mode::LastWizardStanding && !isNight(m.mode) ? std::max(0.f, m.respawnDelay() - a.deadTime) : 0;
 }
 

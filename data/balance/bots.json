@@ -5,7 +5,7 @@
   // "pressTime": seconds between two elements                   "pause": seconds of thinking between two spells, at most
   // "elements": how many a spell has at most                    "lead": how well they aim at where somebody is going to be, 0..1
   // "combos": how often they use what is on somebody (Wet, Frozen) or push somebody over an edge, 0..1
-  // "guard": how often they think of protecting themselves, 0..1: with a barrier against a beam, a ward against what is cast at them, water when they
+  // "guard": how often they think of protecting themselves, 0..1: with a barrier against a beam, resistance to what is cast at them, water when they
   //          burn, and a wall when they are hurt and somebody has a free line to them. Normal and hard ones also look for cover sooner
   // "magicks": how often they think of their magicks, 0..1      "dodge": how often they step out of the way, 0..1
   // "choice": 0 = any spell that gets there, 1 = always the best one

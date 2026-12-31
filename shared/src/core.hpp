@@ -97,7 +97,9 @@ std::vector<Shot> projectileShots(const CastEvent& c, const GameData& gd);
 
 // Where the pieces of a wall or minefield stand. Walls are cut to fit between the obstacles, mines are left out where there is no room.
 struct StructurePlan { StructureKind kind; ElementSet spell; std::vector<Obb> boxes; }; // spell: without Shield
-StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, bool ring, const GameData& gd, const Arena& arena, bool capture = false); // capture: no mines on the points
+// A half circle towards "facing", or a barrier all around. capture: no mines on the points
+StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, bool circle, const GameData& gd, const Arena& arena, bool capture = false);
+inline bool raisesCircle(const CastEvent& c) { return c.kind == CastKind::Self && !c.spell.empty() && withoutShield(c.spell).empty(); } // a plain Shield on oneself
 
 // Nothing solid between two points. A wall that touches "a" does not count.
 bool pathClear(vec2 a, vec2 b, const Arena& arena, std::span<const Obb> walls);

@@ -321,7 +321,7 @@ TEST(maps_dummies_walk_and_never_get_stuck) {
         for (u8 i = kMaxPlayers; i < kMaxActors; ++i) CHECK(walked[i] > 300); // of more than 1000 at full speed
     }
 }
-TEST(dummies_walk_on_between_walls_that_were_raised_around_them) {
+TEST(dummies_walk_on_beside_walls_that_were_raised_around_them) {
     Match m(testData(), loadMap("sunken_courtyard"), Mode::Sandbox, {}, {{0, 0}}, 1);
     m.setTraining({1, DummyMode::Walk, false});
     Actor &me = m.world.actors[0], &d = m.world.actors[kMaxPlayers];
@@ -330,9 +330,9 @@ TEST(dummies_walk_on_between_walls_that_were_raised_around_them) {
         InputCmd in;
         in.aim = me.core.pos + vec2(3, 0);
         m.applyInput(0, in);
-        in.buttons = BtnArea;
+        in.buttons = BtnCast;
         in.presses[in.pressCount++] = Element::Shield, in.presses[in.pressCount++] = Element::Earth;
-        m.applyInput(0, in); // a ring of stone around both
+        m.applyInput(0, in); // stone all along one side of both
         m.tick();
         float walked = 0;
         for (int t = 0; t < 60 * 14; ++t) {

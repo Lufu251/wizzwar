@@ -93,6 +93,13 @@ ElementSet withoutShield(const ElementSet& s) {
     return r;
 }
 
+ElementSet wallExtras(const ElementSet& s) {
+    ElementSet r;
+    for (int i = 0; i < s.n; ++i)
+        if (s.e[i] != Element::Shield && s.e[i] != Element::Earth && s.e[i] != Element::Ice) r.add(s.e[i]);
+    return r;
+}
+
 bool sameElements(const ElementSet& a, const ElementSet& b) {
     if (a.n != b.n) return false;
     auto x = a.e, y = b.e;

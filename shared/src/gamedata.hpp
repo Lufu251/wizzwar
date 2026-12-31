@@ -25,14 +25,16 @@ struct GameData {
     struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale, cooldown; } lightning;
     struct { float range, fireWaterRange, cone, maxDuration, damageScale, turnRate, moveSpeedScale, knockbackPerSecond; } spray;
     struct { float radius, damageScale, cooldown; } area;
-    struct { float damageScale, healScale, cooldown, burstRadius, burstScale, healReserve, healRecovery; } self; // burst: radius in units, scale like area.damageScale
-    struct { float absorb, duration, resistance, resistanceDuration, healPerSecondScale, healDuration; } ward;
-    struct StructureData { float health, duration, distance, halfLength, halfThickness, ringRadius, damageScale, touchReach, frailty = 1; }; // touchReach: how far the elements in a solid wall reach. frailty: a barrier against beams, a solid wall against everything but Earth
+    struct { float healShare, cooldown; } self; // healShare: of everything a wizard heals on themselves, however they do it
+    struct { float resistance, resistanceDuration, healPerSecondScale, healDuration; } ward;
+    struct StructureData { float health, duration, radius, halfThickness, damageScale = 0, frailty = 1; }; // radius: of the half circle in front of the caster. frailty: a barrier against beams, a solid wall against everything but Earth
     StructureData barrier, solidWall, stormWall, mine;
-    struct { int count; float spacing, healScale; } mines;
+    struct { float circleRadius, carriedHalf; } barriers; // the circle around oneself, and half the length of the flat one that a Bulwark carries
+    struct { float radius, healScale; } breaking;         // a solid wall with other elements, solidWall.damageScale is the harm it does then
+    struct { int count; float healScale; } mines;
     struct MineType { float triggerRadius, armTime, blastRadius, damageScale, knockback, freeze, fieldRadius, fieldDuration, fieldScale; int bolts; };
     std::array<MineType, kElementCount> mineTypes; // by mineElement()
-    int maxStructures;
+    int maxFields;
 
     struct { float duration, lightningMultiplier; } wet;
     struct { float duration, dps; } burning;
@@ -55,7 +57,7 @@ struct GameData {
     struct { float radius, duration, healScale; } sanctuary;
     struct { float radius; } nullify;
 
-    struct { float health, moveSpeed, radius, turnRate, knockbackDecay, maxKnockback, spawnProtection, killCreditTime, accelTime, stopTime, slideBoost, cornerAssist, inputBuffer, fallPush, iceSlide, iceKnockbackDecay; } wizard;
+    struct { float health, moveSpeed, radius, turnRate, chargeTurnRate, knockbackDecay, maxKnockback, spawnProtection, killCreditTime, accelTime, stopTime, slideBoost, cornerAssist, inputBuffer, fallPush, iceSlide, iceKnockbackDecay; } wizard;
     struct { int killsToWin; float timeLimit, respawnDelay; int teamKillPenalty; } tdm;
     struct { int roundsToWin; float shrinkStart, shrinkDuration, shrinkEndRadius, outsideDps, outsideGrowth, roundEndDelay; } lws;
     struct { int scoreToWin, scoreToWinOnePoint; float timeLimit, respawnDelay, radius, time, timeTogether, neutralizeScale, decayTime; } capture;

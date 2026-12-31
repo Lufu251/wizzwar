@@ -109,10 +109,10 @@ void Fx::clear() {
     m_spikes.clear();
     m_storms.clear();
     m_blasts.clear();
+    m_wallBursts.clear();
     m_structures.clear();
     m_trails.clear();
     m_sprayTimer.clear();
-    wardHit.clear();
     m_tag = 0;
 }
 float Fx::hole(vec2 p) const { return ground ? ground->gap(p) : 99.f; }
@@ -272,8 +272,11 @@ void Fx::onOwnCast(const CastEvent& c) {
     m_tag = c.seq;
     casts.push_back({kNoActor, c.kind, c.spell, c.charge, c.magick});
     switch (c.kind) {
-    case CastKind::Area: areaBurst(c.pos, c.spell, !m_gd ? 3.f : c.spell.has(Element::Shield) ? m_gd->structure(shieldStructure(c.spell)).ringRadius : m_gd->area.radius); break;
-    case CastKind::Self: self(c.pos, c.spell); break;
+    case CastKind::Area: areaBurst(c.pos, c.spell, m_gd ? m_gd->area.radius : 4.6f); break;
+    case CastKind::Self:
+        if (c.spell.has(Element::Shield)) self(c.pos, c.spell);
+        else areaBurst(c.pos, c.spell, m_gd ? m_gd->area.radius : 4.6f);
+        break;
     case CastKind::Magick: magick(c.magick, c.pos, c.target); break;
     default: castStart(c.kind, c.spell, c.pos, c.facing, c.charge); break;
     }
@@ -334,7 +337,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         break;
     case EventType::MagickHit: magickHit(Magick(std::min<u16>(e.value, kMagickCount)), e.pos, e.a); break;
     case EventType::MineBlast: mineBlast(e.pos, e.elems, e.a); break;
-    case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems); break;
+    case EventType::StructureBreak: structureBreak(e.pos, StructureKind(e.value), e.elems, e.flags & BreakBursts); break;
     case EventType::Damage:
     case EventType::Heal: {
         FloatText t;

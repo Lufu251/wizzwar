@@ -67,7 +67,7 @@ void Gallery::restart() {
             a.core.facing = i == 0 ? 0 : kPi;
         }
         a.health = i == 0 ? m_match.gd.wizard.health : lethal ? 1.f : m_match.gd.sandbox.dummyHealth;
-        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.ward = a.regenTime = a.tired = a.protect = a.core.cooldown = 0;
+        a.wet = a.burn = a.core.chill = a.core.freeze = a.core.haste = a.freezeImmune = a.regenTime = a.protect = a.core.cooldown = 0;
         a.resistMask = 0;
         a.core.queue.clear();
         a.core.cast = CastState::None;
@@ -76,10 +76,10 @@ void Gallery::restart() {
         a.shownDamage = 0;
         a.sustained = {};
     }
-    if (mirror) w.structures.push_back({60000, 0, StructureKind::Barrier, {}, {from + vec2(4, 0), kPi / 4, {m_match.gd.barrier.halfLength, m_match.gd.barrier.halfThickness}}, m_match.gd.barrier.health, 20});
+    if (mirror) w.structures.push_back({60000, 0, StructureKind::Barrier, {}, {from + vec2(4, 0), kPi / 4, {m_match.gd.barriers.carriedHalf, m_match.gd.barrier.halfThickness}}, m_match.gd.barrier.health, 20});
     for (int i = 0; i < walls; ++i) {
         float a = 2 * kPi * float(i) / float(walls);
-        w.structures.push_back({u16(60001 + i), 0, StructureKind::SolidWall, {}, {from + vec2(distance, 0) + dirFromAngle(a) * 4.5f, a + kPi / 2, {m_match.gd.barrier.halfLength, m_match.gd.barrier.halfThickness}}, 1e6f, 60});
+        w.structures.push_back({u16(60001 + i), 0, StructureKind::SolidWall, {}, {from + vec2(distance, 0) + dirFromAngle(a) * 4.5f, a + kPi / 2, {m_match.gd.barriers.carriedHalf, m_match.gd.barrier.halfThickness}}, 1e6f, 60});
         w.structures.back().spell.add(Element::Earth);
     }
     bool projectile = forwardForm(spell) == Form::Projectile;
@@ -178,17 +178,16 @@ WorldView Gallery::view() const {
         ActorState like = v.actors.empty() ? ActorState{} : v.actors[0];
         v.actors.clear();
         using enum Element;
-        for (Element e : {Shield, Life, Water, Lightning, Cold, Ice, Fire, Earth, Arcane, Steam}) {
+        for (Element e : {Life, Water, Lightning, Cold, Ice, Fire, Earth, Arcane, Steam}) {
             ActorState a = like;
             size_t i = v.actors.size();
             a.id = u8(i);
-            a.pos = {-8.f + 4.f * float(i % 5), i < 5 ? -3.5f : 1.f};
+            a.pos = i < 5 ? vec2(-8.f + 4.f * float(i), -3.5f) : vec2(-4.8f + 3.2f * float(i - 5), 1.f); // the front row looks out of the gaps
             a.facing = kPi / 2;
             a.status = StAlive;
             a.queue = a.spell = {};
             a.cast = CastState::None;
-            a.ward = e == Shield ? 30 : 0;
-            a.resistMask = e == Shield ? u16(0) : u16(1u << int(e));
+            a.resistMask = u16(1u << int(e));
             v.actors.push_back(a);
         }
     }
@@ -278,7 +277,7 @@ void Gallery::panel(Tuning& tune, const FrameTimes& times) {
     ImGui::SameLine();
     preset("Ice wall", {Shield, Water, Cold}, Forward, 0, 5);
     ImGui::SameLine();
-    preset("Ward", {Shield}, SelfCast, 0, 5);
+    preset("Shield circle", {Shield}, SelfCast, 0, 5);
     preset("Arcane mines", {Shield, Arcane}, Forward, 0, 2.6f);
     ImGui::SameLine();
     preset("Healing mines", {Shield, Life}, Forward, 0, 2.6f);

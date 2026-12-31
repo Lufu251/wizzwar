@@ -56,6 +56,19 @@ TEST(walking_starts_quickly_and_stops_short) {
     CHECK(glm::length(x.p.vel) == 0);
     CHECK(glm::length(x.p.pos - at) < 0.3f);
 }
+TEST(running_wizards_turn_around_in_time_to_put_a_wall_behind_them) {
+    auto turned = [](u8 button, std::initializer_list<Element> keys, float seconds) { // how far, after the cursor jumped behind the wizard
+        Walker x;
+        x.step(0, {20, 0}, keys);
+        for (int i = 0; i < 30; ++i) x.step(BtnMove | button);
+        const float before = x.p.facing;
+        for (int i = 0; i < ticks(seconds); ++i) x.step(BtnMove | button, x.p.pos + vec2(-8, 0.1f));
+        return std::abs(wrapAngle(x.p.facing - before));
+    };
+    CHECK(turned(0, {}, 0.14f) > 3.1f);
+    CHECK(turned(0, {Shield, Earth}, 0.14f) > 3.1f); // with the elements ready as well
+    CHECK(turned(BtnCast, {Earth}, 0.14f) < 2.4f);   // but not while a rock is being charged
+}
 TEST(walking_ends_calmly_at_the_cursor) {
     Walker x;
     float furthest = 0;
@@ -144,8 +157,8 @@ TEST(walls_never_make_a_wizard_tremble) {
     const GameData& gd = testData();
     using Rnd = std::mt19937;
     auto u = [](Rnd& r, float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
-    auto cast = [&](Walker& x, vec2 at, float facing, bool ring) {
-        for (const Obb& b : planStructure(spell({Shield, Earth}), at, facing, ring, gd, x.arena).boxes) x.walls.push_back(b);
+    auto cast = [&](Walker& x, vec2 at, float facing) {
+        for (const Obb& b : planStructure(spell({Shield, Earth}), at, facing, false, gd, x.arena).boxes) x.walls.push_back(b);
     };
     auto obstacle = [&](Walker& x, Rnd& r) { // somewhere close, but not on the wizard
         float d = u(r, 0.65f, 2.5f), a = u(r, 0, 6.28f);
@@ -156,21 +169,22 @@ TEST(walls_never_make_a_wizard_tremble) {
     };
     auto ringAt = [&](Walker& x, Rnd& r, vec2 at) { // as it was before walls were fitted to their surroundings: the worst case
         const auto& w = gd.solidWall;
+        const float radius = 3;
         float turn = u(r, 0, 6.28f);
         for (int i = 0; i < 8; ++i) {
             float a = turn + float(i) * kPi / 4;
-            x.walls.push_back({at + dirFromAngle(a) * w.ringRadius, a + kPi / 2, {w.ringRadius * std::tan(kPi / 8) * 0.98f, w.halfThickness}});
+            x.walls.push_back({at + dirFromAngle(a) * radius, a + kPi / 2, {radius * std::tan(kPi / 8) * 0.98f, w.halfThickness}});
         }
     };
     const std::pair<const char*, std::function<void(Walker&, Rnd&)>> setups[] = {
-        {"ring", [&](Walker& x, Rnd& r) { cast(x, {0, 0}, u(r, 0, 6.28f), true); }},
-        {"one wall", [&](Walker& x, Rnd& r) { cast(x, {0, 0}, u(r, 0, 6.28f), false); }},
-        {"wall beside an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); cast(x, {0, 0}, u(r, 0, 6.28f), false); }},
-        {"ring beside an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); cast(x, {0, 0}, u(r, 0, 6.28f), true); }},
+        {"one wall", [&](Walker& x, Rnd& r) { cast(x, {0, 0}, u(r, 0, 6.28f)); }},
+        {"wall beside an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); cast(x, {0, 0}, u(r, 0, 6.28f)); }},
+        {"walls of two wizards all around", [&](Walker& x, Rnd& r) { const float to = u(r, 0, 6.28f); cast(x, {0, 0}, to), cast(x, {0, 0}, to + kPi); }},
+        {"the same beside an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); const float to = u(r, 0, 6.28f); cast(x, {0, 0}, to), cast(x, {0, 0}, to + kPi); }},
         {"ring through an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); ringAt(x, r, {0, 0}); }},
         {"ring raised on a wizard", [&](Walker& x, Rnd& r) { ringAt(x, r, {u(r, -3.2f, 3.2f), u(r, -3.2f, 3.2f)}); }},
         {"ring raised on a wizard beside an obstacle", [&](Walker& x, Rnd& r) { obstacle(x, r); ringAt(x, r, {u(r, -3.2f, 3.2f), u(r, -3.2f, 3.2f)}); }},
-        {"ring and wall", [&](Walker& x, Rnd& r) { cast(x, {0, 0}, u(r, 0, 6.28f), true); cast(x, {0, 0}, u(r, 0, 6.28f), false); }},
+        {"three walls of three wizards", [&](Walker& x, Rnd& r) { for (int i = 0; i < 3; ++i) cast(x, {0, 0}, u(r, 0, 6.28f)); }},
         {"three walls criss-cross", [&](Walker& x, Rnd& r) { for (int i = 0; i < 3; ++i) x.walls.push_back({{u(r, -2.5f, 2.5f), u(r, -2.5f, 2.5f)}, u(r, 0, 6.28f), {2.3f, 0.4f}}); }},
     };
     for (auto& [name, build] : setups) {
@@ -269,7 +283,7 @@ TEST(failed_casts_say_why_and_keep_the_elements) {
 
 TEST(camera_leans_towards_the_cursor_without_overshooting) {
     CameraRig c;
-    float height = 2 * std::tan(21 * kPi / 180) * 25, last = 0;
+    float height = 2 * std::tan(21 * kPi / 180) * kCameraDistance, last = 0;
     for (int i = 0; i < 240; ++i) {
         c.update(1 / 60.f, {0, 0}, {1, 0}, 1, {0, 0});
         CHECK(c.focus().x >= last - 1e-5f); // never swings back
@@ -292,7 +306,7 @@ TEST(camera_moves_the_same_at_every_frame_rate) {
 }
 TEST(camera_stays_on_the_map_and_keeps_the_wizard_in_view) {
     for (vec2 half : {vec2(28, 18), vec2(23, 23), vec2(46, 35)})
-        for (float distance : {16.f, 25.f, 34.f})
+        for (float distance : {16.f, kCameraDistance, 34.f})
             for (vec2 at : {vec2(-1, -1), vec2(1, 1), vec2(1, -1), vec2(0, 0), vec2(0, 1)})
                 for (vec2 cursor : {vec2(-1.7f, 1), vec2(1.7f, -1), vec2(0, 0)}) {
                     CameraRig c;
@@ -315,7 +329,7 @@ TEST(every_screen_shows_the_same_frame) {
 }
 TEST(nothing_on_the_screen_is_left_out) { // scenery, plants and lights must be there before they come into view
     for (float aspect : {4.f / 3, 16.f / 10, 16.f / 9, 21.f / 9, 32.f / 9})
-        for (float d : {16.f, 25.f, 34.f}) {
+        for (float d : {16.f, kCameraDistance, 34.f}) {
             glm::vec3 focus{5, kLookHeight, -3}, eye = focus + glm::vec3(0, std::sin(kCameraPitch), std::cos(kCameraPitch)) * d;
             glm::mat4 m = glm::perspective(cameraFov(aspect), aspect, 2.f, 220.f) * glm::lookAt(eye, focus, {0, 1, 0});
             ViewSides sides(m);

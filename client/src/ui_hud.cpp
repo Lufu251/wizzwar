@@ -178,7 +178,6 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         d->AddRectFilled({x0 - px(3), p.y - px(3)}, {x0 + w + px(3), p.y + h + px(3)}, look::plate, h * 0.7f);
         if (me) d->AddRect({x0 - px(3), p.y - px(3)}, {x0 + w + px(3), p.y + h + px(3)}, gold, h * 0.7f, px(1.8f));
         if (k > 0) d->AddRectFilled({x0, p.y}, {x0 + w * k, p.y + h}, col, h * 0.4f);
-        if (a.ward > 0) d->AddRectFilled({x0, p.y - px(7)}, {x0 + w * glm::clamp(a.ward / max, 0.f, 1.f), p.y - px(3)}, of(Element::Shield), px(2));
         for (int i = 1; i < 4; ++i) d->AddLine({x0 + w * float(i) / 4, p.y}, {x0 + w * float(i) / 4, p.y + h}, faded(ink, 0.6f), px(1));
         }
         const ElementSet& q = a.cast != CastState::None ? a.spell : a.queue;
@@ -479,11 +478,7 @@ void Ui::playerPanel(ImDrawList* d, const ActorState& me) {
         d->AddRectFilled({x0, y0}, {x0 + w * k, y1}, hc, px(8));
         if (w * k > px(16)) d->AddRectFilled({x0 + px(5), y0 + px(3)}, {x0 + w * k - px(5), y0 + px(8)}, faded(white, 0.28f), px(3)); // a shine
     }
-    if (me.ward > 0) d->AddRectFilled({x0, y1 - px(7)}, {x0 + w * glm::clamp(me.ward / gd.wizard.health, 0.f, 1.f), y1}, of(Element::Shield), px(4));
-    const std::string health = std::format("{:.0f}", std::ceil(me.health)), ward = me.ward > 0 ? std::format("  +{:.0f}", me.ward) : "";
-    const float hw = wide(m_title, px(strong), health), all = hw + wide(m_title, px(strong), ward), hx = b.middle().x - all / 2, hy = b.middle().y - px(13);
-    text(d, m_title, px(strong), {hx, hy}, white, health);
-    if (!ward.empty()) text(d, m_title, px(strong), {hx + hw, hy}, goldLit, ward);
+    text(d, m_title, px(strong), {b.middle().x, b.middle().y - px(13)}, white, std::format("{:.0f}", std::ceil(me.health)), 0.5f);
 
     // Element queue
     const float cx = m_hud.queue.middle().x, qy = m_hud.queue.middle().y, s = m_hud.slot;

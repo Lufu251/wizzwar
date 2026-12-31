@@ -89,7 +89,7 @@ static const char* tipFor(const SpellName& s, bool frozen, bool wet) {
         const StructureKind k = shieldStructure(s.elems);
         if (k == StructureKind::Mine) return "Mines lie on the ground. Walk around them, or set them off with a spell cast around you: {area} and {cast}.";
         if (k == StructureKind::StormWall) return "Storm walls hurt whoever stands in them. Go around, or wait until they fade.";
-        return "Walls with other elements hurt whoever comes close to them.";
+        return "Walls with other elements burst when they break or their time is up. Do not stand close to them.";
     }
     if (frozen) return "A frozen wizard is an easy target. {fire} on yourself dries you before you freeze.";
     if (s.way == Way::Around || s.way == Way::Self) return "Bursts reach only a few steps. Keep your distance, and hit from further away.";
@@ -124,7 +124,7 @@ DeathStory deathStory(const GameEvent& e, u8 me, const std::function<std::string
         r.tip = star ? "The circles on the ground show where they fall. Lure the dead into them." : tipFor(spell, frozen, wet);
     } else if (!other) {
         r.how = e.flags & DeathReflected ? "Your own beam came back" : e.flags & DeathBurned ? (e.flags & DeathOwn ? "You burned in your own fire" : "You burned to death") : title.empty() ? "You defeated yourself" : "Your own " + title + " hit you";
-        r.tip = e.flags & DeathReflected ? "Barriers glow golden. Let go of {cast} before your beam touches one." : e.flags & DeathBurned ? "{water} or {cold} on yourself puts out the flames." : "Many spells hit their caster too. Keep some distance to where they land.";
+        r.tip = e.flags & DeathReflected ? "Barriers glow golden. Let go of {cast} before your beam touches one." : e.flags & DeathBurned ? "{water} on yourself puts out the flames." : "Many spells hit their caster too. Keep some distance to where they land.";
     } else if (e.flags & DeathOwn) {
         r.how = "hurt you" + with + ", your own spell did the rest";
         r.tip = "When you are nearly down, heal first: {life} on yourself with {self}.";
@@ -133,7 +133,7 @@ DeathStory deathStory(const GameEvent& e, u8 me, const std::function<std::string
         r.tip = "Beams bounce off golden barriers. Do not stand where they point.";
     } else if (e.flags & DeathBurned) {
         r.how = title.empty() ? "burned you down" : "burned you down" + with;
-        r.tip = "Flames go on after the hit. {water} or {cold} on yourself puts them out.";
+        r.tip = "Flames go on after the hit. {water} on yourself puts them out.";
     } else {
         r.how = "defeated you" + with;
         r.tip = spell.known ? tipFor(spell, frozen, wet) : "";

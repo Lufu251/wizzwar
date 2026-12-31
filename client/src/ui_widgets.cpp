@@ -440,7 +440,7 @@ float Ui::mix(ImDrawList* d, const ElementSet& s, glm::vec2 left, float r, float
 }
 
 void Ui::teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col) {
-    if (team == 0) { // a moon
+    if (look::side(team) == 0) { // a moon. The signs go with the colours
         constexpr int n = 14;
         ImVec2 p[2 * n];
         for (int i = 0; i < n; ++i) {
@@ -472,13 +472,8 @@ void Ui::effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r) {
             d->AddPolyline(p, 3, gold, 0, r * 0.32f);
         }
         break;
-    case Effect::Kind::Tired: // Life, crossed out
-        icon(d, Element::Life, c, r);
-        d->AddLine(P(-0.85f, 0.85f), P(0.85f, -0.85f), ink, r * 0.62f);
-        d->AddLine(P(-0.85f, 0.85f), P(0.85f, -0.85f), bad, r * 0.28f);
-        break;
     case Effect::Kind::Safe: // a bubble
-        d->AddCircle(im(c), r * 0.75f, team(0).text, 24, r * 0.2f);
+        d->AddCircle(im(c), r * 0.75f, team(side(0)).text, 24, r * 0.2f);
         d->PathArcTo(im(c), r * 0.42f, kPi, 1.5f * kPi, 10);
         d->PathStroke(white, 0, r * 0.16f);
         break;
@@ -539,7 +534,7 @@ void Ui::pingSign(ImDrawList* d, Signal s, glm::vec2 c, float r) {
 }
 
 // The caster at the left, what comes out to the right, or both in the middle
-void Ui::shapeSign(ImDrawList* d, SpellShape s, const ElementSet& set, glm::vec2 c, float r, bool around) {
+void Ui::shapeSign(ImDrawList* d, SpellShape s, const ElementSet& set, glm::vec2 c, float r, bool circle) {
     Element first = Element::None, second = Element::None; // the colours: what shapes the spell, and what comes along
     for (Element e : {Element::Earth, Element::Ice, Element::Arcane, Element::Life, Element::Lightning, Element::Fire, Element::Steam, Element::Water, Element::Cold})
         if (set.has(e)) (first == Element::None ? first : second) = e, second = second == Element::None && first != e ? e : second;
@@ -588,39 +583,32 @@ void Ui::shapeSign(ImDrawList* d, SpellShape s, const ElementSet& set, glm::vec2
         }
         break;
     case SpellShape::Barrier: case SpellShape::Wall: case SpellShape::StormWall: {
-        if (around) { // a closed ring
+        if (circle) {
             wizard(0);
-            if (s == SpellShape::Barrier) {
-                d->AddCircle(P(0, 0), r * 0.9f, faded(shield, 0.35f), 40, r * 0.3f);
-                d->AddCircle(P(0, 0), r * 0.9f, shield, 40, r * 0.12f);
-            } else
-                for (int i = 0; i < 12; ++i) {
-                    const glm::vec2 t = dirFromAngle(float(i) * kPi / 6) * 0.88f;
-                    if (s == SpellShape::Wall) d->AddNgonFilled(P(t.x, t.y), r * 0.25f, i % 2 ? mixed(a, night, 0.25f) : a, 6);
-                    else d->AddCircle(P(t.x, t.y), r * 0.17f, i % 2 ? b : a, 14, r * 0.09f);
-                }
+            d->AddCircle(P(0, 0), r * 0.9f, faded(shield, 0.35f), 40, r * 0.3f);
+            d->AddCircle(P(0, 0), r * 0.9f, shield, 40, r * 0.12f);
             break;
         }
-        wizard(-0.9f);
+        wizard(-0.6f);
         if (s == SpellShape::Barrier) {
-            d->PathArcTo(P(-0.9f, 0), r * 1.25f, -0.75f, 0.75f, 20);
-            d->PathStroke(faded(shield, 0.35f), 0, r * 0.32f);
-            d->PathArcTo(P(-0.9f, 0), r * 1.25f, -0.75f, 0.75f, 20);
-            d->PathStroke(shield, 0, r * 0.12f);
+            for (bool glow : {true, false}) {
+                d->PathArcTo(P(-0.6f, 0), r, -kPi / 2, kPi / 2, 24);
+                d->PathStroke(faded(shield, glow ? 0.35f : 1.f), 0, r * (glow ? 0.32f : 0.12f));
+            }
             const ImVec2 back[] = {P(1.6f, -0.6f), P(0.5f, 0), P(1.6f, 0.6f)};
             d->AddPolyline(back, 3, faded(of(Element::Arcane), 0.8f), 0, r * 0.07f);
         } else
             for (int i = -2; i <= 2; ++i) {
-                const float t = float(i) * 0.32f, x = -0.9f + 1.35f * std::cos(t), y = 1.35f * std::sin(t);
-                if (s == SpellShape::Wall) d->AddNgonFilled(P(x, y), r * 0.27f, i % 2 ? mixed(a, night, 0.25f) : a, 6);
-                else d->AddCircle(P(x, y), r * 0.2f, i % 2 ? b : a, 14, r * 0.1f);
+                const glm::vec2 t = dirFromAngle(float(i) * kPi / 5);
+                if (s == SpellShape::Wall) d->AddNgonFilled(P(-0.6f + t.x, t.y), r * 0.29f, i % 2 ? mixed(a, night, 0.25f) : a, 6);
+                else d->AddCircle(P(-0.6f + t.x, t.y), r * 0.2f, i % 2 ? b : a, 14, r * 0.1f);
             }
         break;
     }
     case SpellShape::Mines:
-        wizard(around ? 0 : -0.9f);
-        for (int i = 0; i < (around ? 7 : 4); ++i) {
-            const float t = around ? float(i) * 2 * kPi / 7 : (float(i) - 1.5f) * 0.42f, reach = around ? 0.88f : 1.4f, x = (around ? 0 : -0.9f) + reach * std::cos(t), y = reach * std::sin(t);
+        wizard(-0.6f);
+        for (int i = -2; i <= 2; ++i) {
+            const float x = -0.6f + std::cos(float(i) * kPi / 5), y = std::sin(float(i) * kPi / 5);
             d->AddCircleFilled(P(x, y), r * 0.21f, faded(b, 0.35f), 18);
             d->AddCircle(P(x, y), r * 0.21f, b, 18, r * 0.06f);
             d->AddCircleFilled(P(x, y), r * 0.08f, a, 12);

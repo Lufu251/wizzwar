@@ -1,5 +1,7 @@
 {
-  "wizard": { "health": 100, "moveSpeed": 6.6, "radius": 0.6, "turnRate": 16, "knockbackDecay": 5.0,
+  "wizard": { "health": 100, "moveSpeed": 6.6, "radius": 0.6, "knockbackDecay": 5.0,
+              "turnRate": 24,         // radians per second with empty hands: quick enough to put a wall behind you while running
+              "chargeTurnRate": 16,   // while charging a rock or ice shards. Beams and sprays have their own in forms.json
               "maxKnockback": 20, "spawnProtection": 1.5, "killCreditTime": 6,
               "accelTime": 0.08,      // seconds from standing to full speed
               "stopTime": 0.06,       // seconds from full speed to standing

@@ -35,7 +35,6 @@ Middle mouse           cast on yourself
 Space                  cast a magick, if the elements match one that you took along
 C                      clear all elements that are not cast yet
 Tab                    scoreboard
-Mouse wheel            zoom
 Esc, F3, F11           menu, network statistics, fullscreen
 
 Keep all files of this folder together, the game needs them. If the launcher has put

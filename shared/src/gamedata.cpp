@@ -83,7 +83,7 @@ GameData parseGameData(const std::string& text) {
         const json& f = child(root, "forms");
         section = "forms";
         d.castCooldown = num(f, "castCooldown", 0.05f, 10);
-        d.maxStructures = int(num(f, "maxStructuresPerWizard", 1, 16));
+        d.maxFields = int(num(f, "maxFieldsPerWizard", 0, 16));
         auto sec = [&](const json& parent, const char* prefix, const char* name) -> const json& {
             section = std::string(prefix) + "/" + name;
             return child(parent, name);
@@ -124,31 +124,35 @@ GameData parseGameData(const std::string& text) {
         }
         {
             const json& j = sec(f, "forms", "self");
-            d.self = {num(j, "damageScale", 0, 50), num(j, "healScale", 0, 50), num(j, "cooldown", 0.05f, 30),
-                      num(j, "burstRadius", 0, 2) * d.area.radius, num(j, "burstScale", 0, 5) * d.area.damageScale,
-                      num(j, "healReserve", 1, 10000), num(j, "healRecovery", 0.1f, 120)};
+            d.self = {num(j, "healShare", 0, 10), num(j, "cooldown", 0.05f, 30)};
         }
         {
             const json& j = sec(f, "forms", "ward");
-            d.ward = {num(j, "absorb", 0, 250), num(j, "duration", 0, T), num(j, "resistance", 0, 1), num(j, "resistanceDuration", 0, T),
+            d.ward = {num(j, "resistance", 0, 1), num(j, "resistanceDuration", 0, T),
                       num(j, "healPerSecondScale", 0, 50), num(j, "healDuration", 0, T)};
         }
         auto wall = [&](const char* name, const char* dmgKey) {
             const json& j = sec(f, "forms", name);
-            return GameData::StructureData{num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "distance", 0, 20),
-                                           num(j, "halfLength", 0.2f, 10), num(j, "halfThickness", 0.05f, 2), num(j, "ringRadius", 1, 20),
-                                           dmgKey ? num(j, dmgKey, 0, 50) : 0.f, j.contains("touchReach") ? num(j, "touchReach", 0, 5) : 0.f};
+            return GameData::StructureData{num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "radius", 1, 20), num(j, "halfThickness", 0.05f, 2),
+                                           dmgKey ? num(j, dmgKey, 0, 50) : 0.f};
         };
         d.barrier = wall("barrier", nullptr);
-        d.solidWall = wall("solidWall", "touchDamageScale");
+        d.solidWall = wall("solidWall", "breakDamageScale");
         d.stormWall = wall("stormWall", "damageScale");
-        d.barrier.frailty = num(sec(f, "forms", "barrier"), "beamScale", 0, 50);
-        d.solidWall.frailty = num(sec(f, "forms", "solidWall"), "otherDamage", 0, 50);
+        {
+            const json& j = sec(f, "forms", "barrier");
+            d.barrier.frailty = num(j, "beamScale", 0, 50);
+            d.barriers = {num(j, "circleRadius", 1, 20), num(j, "carriedHalfLength", 0.2f, 10)};
+        }
+        {
+            const json& j = sec(f, "forms", "solidWall");
+            d.solidWall.frailty = num(j, "otherDamage", 0, 50);
+            d.breaking = {num(j, "breakRadius", 0, 20), num(j, "breakHealScale", 0, 50)};
+        }
         {
             const json& j = sec(f, "forms", "mines");
-            d.mine = {num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "distance", 0, 20), 0.3f, 0.3f,
-                      num(j, "ringRadius", 1, 20), 0.f, 0.f};
-            d.mines = {int(num(j, "count", 1, 8)), num(j, "spacing", 0.1f, 10), num(j, "healScale", 0, 50)};
+            d.mine = {num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "radius", 1, 20), 0.3f};
+            d.mines = {int(num(j, "count", 1, 8)), num(j, "healScale", 0, 50)};
             const json& types = child(j, "types");
             for (Element e : {Element::Arcane, Element::Life, Element::Fire, Element::Steam, Element::Water, Element::Cold, Element::Lightning}) {
                 const json& t = sec(types, "forms/mines/types", elementName(e));
@@ -205,7 +209,7 @@ GameData parseGameData(const std::string& text) {
         const json& t = child(root, "match");
         {
             const json& j = sec(t, "match", "wizard");
-            d.wizard = {num(j, "health", 1, 250), num(j, "moveSpeed", 0.5f, 15), num(j, "radius", 0.2f, 1.5f), num(j, "turnRate", 1, 100),
+            d.wizard = {num(j, "health", 1, 250), num(j, "moveSpeed", 0.5f, 15), num(j, "radius", 0.2f, 1.5f), num(j, "turnRate", 1, 100), num(j, "chargeTurnRate", 1, 100),
                         num(j, "knockbackDecay", 0.5f, 50), num(j, "maxKnockback", 0, 25), num(j, "spawnProtection", 0, 30), num(j, "killCreditTime", 0, 60),
                         num(j, "accelTime", 0.01f, 1), num(j, "stopTime", 0.01f, 1), num(j, "slideBoost", 1, 5), num(j, "cornerAssist", 0, 20), num(j, "inputBuffer", 0, 1),
                         num(j, "fallPush", 0.5f, 25), num(j, "iceSlide", 1, 50), num(j, "iceKnockbackDecay", 0.05f, 1)};

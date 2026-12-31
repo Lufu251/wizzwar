@@ -37,7 +37,6 @@
   "cold":  { "flakes": 80, "frost": 5.5 },
   "steam": { "clouds": 40 },
   "beam":  { "width": 0.42, "pieces": 34, "sparks": 26, "bounceSize": 1.05, "fade": 2.6 }, // bounceSize: star where it comes off a barrier, fade: length of the end that frays out when nothing is hit
-  "self":  { "burst": 1.5, "circle": 1.0, "traceStay": 0.4 },  // amount of particles, seconds the circle stays, share of the usual life of ground marks
 
   "mines": {                       // when one goes off
     // light: of the flash, trauma: camera shake 0..1, thump: low-end sound, height: of what shoots up, pieces: amount of everything that flies
@@ -113,7 +112,6 @@
     "waterHit":    { "volume": 0.42, "vary": 0.12 },
     "beamBounce":  { "volume": 0.50, "vary": 0.03 },
     "bounceLoop":  { "volume": 0.13, "vary": 0 },
-    "selfBurst":   { "volume": 0.34, "vary": 0.05 },
     "coldLoop":    { "volume": 0.42, "vary": 0 },
     "steamLoop":   { "volume": 0.55, "vary": 0 },
     "steamHit":    { "volume": 0.38, "vary": 0.10 },

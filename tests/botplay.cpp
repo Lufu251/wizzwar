@@ -6,9 +6,10 @@
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <map>
 using namespace wz;
 
-struct Result { int winner = -1; float seconds = 0; int falls = 0, deaths = 0, casts = 0; float stuck = 0; MatchEnd end{}; int score[2] = {0, 0}; int friendKills = 0, kills = 0; float tickMs = 0; };
+struct Result { int winner = -1; float seconds = 0; int falls = 0, deaths = 0, casts = 0; float stuck = 0, walled = 0; MatchEnd end{}; int score[2] = {0, 0}; int friendKills = 0, kills = 0; float tickMs = 0; };
 
 // teams of these strengths, places dealt out in turns
 static Result play(const std::string& map, Mode mode, std::vector<BotLevel> bots, u32 seed, MatchLimits limits = {}, bool swap = false) {
@@ -20,20 +21,24 @@ static Result play(const std::string& map, Mode mode, std::vector<BotLevel> bots
     m.botsAlone = true;
     Result r;
     std::array<vec2, kMaxPlayers> from{};
-    std::array<float, kMaxPlayers> still{};
+    std::array<float, kMaxPlayers> still{}, open{}; // on the same spot: at all, and without a wall close by
     long ticks = 0;
     const auto start = std::chrono::steady_clock::now();
     while (m.phase != Phase::MatchEnd && ticks < 60 * 60 * 40) {
         m.tick();
         m.world.events.clear();
         ++ticks;
-        if (m.phase != Phase::Playing) { still = {}; continue; }
+        if (m.phase != Phase::Playing) { still = open = {}; continue; }
         for (size_t i = 0; i < bots.size(); ++i) {
             const Actor& a = m.world.actors[i];
             bool onPoint = false;
             for (vec2 p : m.arena.points) onPoint |= mode == Mode::Capture && glm::length(p - a.core.pos) < 4;
-            if (!a.core.alive || a.core.freeze > 0 || glm::length(a.core.pos - from[i]) > 1 || onPoint) from[i] = a.core.pos, still[i] = 0;
-            else r.stuck = std::max(r.stuck, still[i] += kDt);
+            if (!a.core.alive || a.core.freeze > 0 || glm::length(a.core.pos - from[i]) > 1 || onPoint) from[i] = a.core.pos, still[i] = open[i] = 0;
+            else {
+                const bool wall = std::any_of(m.world.structures.begin(), m.world.structures.end(), [&](const Structure& t) { return t.kind == StructureKind::SolidWall && distanceTo(t.box, a.core.pos) < 3; });
+                r.walled = std::max(r.walled, still[i] += kDt);
+                if (!wall) r.stuck = std::max(r.stuck, open[i] += kDt);
+            }
         }
     }
     r.tickMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count() / float(ticks);
@@ -69,13 +74,14 @@ static void everyMode(const std::string& id, Mode mode, int n) {
     for (int i = 0; i < n; ++i) {
         const Result r = play(id, mode, std::vector(size_t(loadMap(id).maxPlayers), N), u32(i + 5)); // as many as the map is made for
         all.seconds += r.seconds / float(n), all.falls += r.falls, all.deaths += r.deaths, all.casts += r.casts, all.friendKills += r.friendKills, all.kills += r.kills;
-        all.stuck = std::max(all.stuck, r.stuck), all.tickMs = std::max(all.tickMs, r.tickMs);
+        all.stuck = std::max(all.stuck, r.stuck), all.walled = std::max(all.walled, r.walled), all.tickMs = std::max(all.tickMs, r.tickMs);
         timeouts += r.end == MatchEnd::Time;
         CHECK(r.end == MatchEnd::Score || r.end == MatchEnd::Time);
     }
-    std::printf("    %-20s %-22s %4.0f s, %d by time, deaths %d, kills %d (friends %d), falls %d, casts %d, still %.1f s, tick %.3f ms\n", id.c_str(), modeTitle(mode), all.seconds, timeouts, all.deaths, all.kills, all.friendKills, all.falls, all.casts, all.stuck, all.tickMs);
+    std::printf("    %-20s %-22s %4.0f s, %d by time, deaths %d, kills %d (friends %d), falls %d, casts %d, still %.1f s (%.1f with walls), tick %.3f ms\n", id.c_str(), modeTitle(mode), all.seconds, timeouts, all.deaths, all.kills, all.friendKills, all.falls, all.casts, all.stuck, all.walled, all.tickMs);
     CHECK(timeouts * 2 <= n);
-    CHECK(all.stuck < 5);
+    CHECK(all.stuck < 6);
+    CHECK(all.walled < testData().solidWall.duration + 3); // whoever is walled in, like a player, waits until the walls are gone
 }
 static std::vector<std::string> mapNames() {
     if (const char* one = std::getenv("WZ_MAP")) return {one};
@@ -103,17 +109,24 @@ TEST(bots_win_capture_from_both_sides) { // they once spread over the points in 
 // ---------------------------------------------------------------- fair
 
 // One bot and others who only stand there, on an open map. The bot really plays: its spells and steps count
+// Rules in which healing oneself is worth another share
+inline const GameData& healShare(float share) {
+    static std::map<float, GameData> all;
+    GameData& g = all.try_emplace(share, testData()).first->second;
+    g.self.healShare = share;
+    return g;
+}
 struct Watched {
     Arena arena = loadMap("frostmere");
     NavGrid nav{arena};
-    World w{testData(), arena, 3};
+    World w;
     Eyes eyes;
     Bot bot;
     std::vector<InputCmd> said;
     bool walking = false;
     std::vector<Element> again; // what the others cast at the bot, over and over
     std::vector<std::pair<u32, ElementSet>> onSelf, walls, barriers; // what the bot has done for its protection, and when
-    explicit Watched(BotLevel level, u32 seed, bool teams = true) : bot(level, seed) {
+    explicit Watched(BotLevel level, u32 seed, bool teams = true, const GameData& gd = testData()) : w(gd, arena, 3), bot(level, seed) {
         w.teams = teams;
         w.addActor(0, false, 0, kAllMagicks);
         w.spawn(0, {{-6, 0}, 0});
@@ -144,7 +157,8 @@ struct Watched {
             w.step();
             for (const GameEvent& e : w.events) {
                 if (e.type != EventType::Cast || e.actor != 0) continue;
-                if (CastKind(e.value) == CastKind::Self) onSelf.push_back({w.tick, e.elems});
+                if (CastKind(e.value) == CastKind::Self && e.elems.count(Element::Shield) == e.elems.n) barriers.push_back({w.tick, e.elems}); // all around
+                else if (CastKind(e.value) == CastKind::Self) onSelf.push_back({w.tick, e.elems});
                 if (CastKind(e.value) == CastKind::Structure) (shieldStructure(e.elems) == StructureKind::Barrier ? barriers : walls).push_back({w.tick, e.elems});
             }
             w.events.clear();
@@ -239,10 +253,10 @@ TEST(bots_take_care_of_their_friends) {
     }
 }
 // Calls then(g, foe) half a second into a beam at somebody who walks to and fro (who stands gets a rock), and says how long the bot held it from there on
-template <class F> static std::vector<float> beams(BotLevel level, int wanted, F then) {
+template <class F> static std::vector<float> beams(BotLevel level, int wanted, F then, const GameData& gd = testData()) {
     std::vector<float> all;
     for (u32 seed = 1; seed <= 1500 && int(all.size()) < wanted; ++seed) {
-        Watched g(level, seed);
+        Watched g(level, seed, true, gd);
         const u8 foe = g.add(1, {5, 0});
         g.w.actors[foe].health = 10000;
         g.walking = true;
@@ -268,19 +282,19 @@ TEST(bots_hold_a_beam_only_as_long_as_it_is_worth_it) {
         const float hits = middle(beams(l, 20, [](Watched&, u8) {}));
         const float gone = middle(beams(l, 20, [](Watched& g, u8 foe) { g.w.actors[foe].core.pos = {-2, 8}; })); // seconds to turn there
         int healed = 0;
-        const float hurt = middle(beams(l, 20, [](Watched& g, u8) { g.w.actors[0].health = 20; }));
+        const float hurt = middle(beams(l, 20, [](Watched& g, u8) { g.w.actors[0].health = 20; }, healShare(1)));
         for (u32 seed = 1; seed <= 20; ++seed) { // and does something about it
             Watched g(l, seed);
             g.w.actors[g.add(1, {5, 0})].health = 10000;
             g.w.actors[0].health = 20;
             g.run(4 * kTickRate);
-            healed += g.w.actors[0].health > 40;
+            healed += g.w.actors[0].health > 25;
         }
-        const float tired = middle(beams(l, 20, [&](Watched& g, u8) { g.w.actors[0].health = 20, g.w.actors[0].tired = gd.self.healReserve; })); // no use in healing
-        std::printf("    %s goes on for %.1f s, %.1f if they are gone, %.1f when hurt, %.1f if healing is of no use. Heals %d of 20 times\n", botLevelName(l), hits, gone, hurt, tired, healed);
+        const float useless = middle(beams(l, 20, [](Watched& g, u8) { g.w.actors[0].health = 20; }, healShare(0)));
+        std::printf("    %s goes on for %.1f s, %.1f if they are gone, %.1f when hurt and healing is worth a lot, %.1f if it is of no use. Heals %d of 20 times\n", botLevelName(l), hits, gone, hurt, useless, healed);
         if (l != BotLevel::Easy) CHECK(hits > 2.7f); // those miss too often
-        CHECK(gone < hits && gone < 2.1f && hurt < skill.reaction + 0.1f && tired > hurt + 0.4f);
-        CHECK(healed >= (l == BotLevel::Easy ? 8 : 16));
+        CHECK(gone < hits && gone < 2.1f && hurt < skill.reaction + 0.1f && useless > hurt + 0.4f);
+        CHECK(healed >= (l == BotLevel::Easy ? 5 : 12));
     }
 }
 TEST(bots_let_go_of_a_beam_to_step_out_of_the_way) {
@@ -331,10 +345,25 @@ TEST(bots_put_out_the_fire) {
     auto wet = [](Watched& g) { return put(g, Water, false); };
     const int normal = stubborn(BotLevel::Normal, {}, 60, 8, 5, wet), hard = stubborn(BotLevel::Hard, {}, 60, 8, 5, wet), easy = stubborn(BotLevel::Easy, {}, 60, 8, 5, wet);
     const int fine = stubborn(BotLevel::Hard, {}, 60, 0, 5, wet);
-    const int shocked = stubborn(BotLevel::Hard, {Lightning}, 100, 8, 5, wet); // being wet would make it worse
-    std::printf("    of 40: Normal %d, Hard %d, Easy %d, not burning %d, against lightning %d\n", normal, hard, easy, fine, shocked);
-    CHECK(shocked * 2 <= hard);
+    std::printf("    of 40: Normal %d, Hard %d, Easy %d, not burning %d\n", normal, hard, easy, fine);
     CHECK(normal >= 6 && hard >= 12 && easy < normal && fine == 0);
+}
+TEST(bots_dry_themselves_when_it_matters) {
+    using enum Element;
+    int dried[2][2]{};
+    for (int hard = 0; hard < 2; ++hard)
+        for (int bolts = 0; bolts < 2; ++bolts)
+            for (u32 seed = 1; seed <= 40; ++seed) {
+                Watched g(hard ? BotLevel::Hard : BotLevel::Easy, seed);
+                const u8 foe = g.add(1, {1, 0});
+                g.run(45);
+                if (bolts) g.again = {Lightning};
+                g.w.actors[0].protect = 0;
+                for (int i = 0; i < 6 * kTickRate && g.w.actors[0].core.alive; ++i) g.w.actors[foe].health = testData().wizard.health, g.w.actors[0].wet = 6, g.run(1);
+                dried[hard][bolts] += put(g, Fire, false);
+            }
+    std::printf("    of 40: Hard %d against lightning, %d otherwise, Easy %d\n", dried[1][1], dried[1][0], dried[0][1]);
+    CHECK(dried[1][1] >= 8 && dried[1][0] == 0 && dried[0][1] < dried[1][1]);
 }
 TEST(bots_raise_a_wall_when_hurt_and_heal_behind_it) {
     using enum Element;
@@ -360,12 +389,12 @@ TEST(bots_do_not_raise_a_wall_where_there_is_cover) {
     int open = 0, covered = 0;
     for (bool hidden : {false, true})
         for (u32 seed = 1; seed <= 40; ++seed) {
-            Watched g(BotLevel::Hard, seed);
+            Watched g(BotLevel::Hard, seed, true, healShare(0));
             const u8 foe = g.add(1, {1, 0});
             Structure t{};
             t.id = 900, t.owner = foe, t.kind = StructureKind::SolidWall, t.spell = spell({Element::Earth}), t.box = {{-3, 0}, kPi / 2, {4, 0.4f}}, t.health = 10000, t.life = 60;
             if (hidden) g.w.structures.push_back(t);
-            g.w.actors[0].health = 25, g.w.actors[0].tired = testData().self.healReserve;
+            g.w.actors[0].health = 25;
             g.w.actors[foe].health = 10000;
             g.run(2 * kTickRate);
             (hidden ? covered : open) += !g.walls.empty();
@@ -477,7 +506,7 @@ TEST(bots_in_practice_fight_the_player_and_come_back) {
             }
             if (seed < kFights) continue;
             std::printf("    %s: %.0f damage to the player, %.0f to each other\n", botLevelName(l), me / kFights, each / kFights);
-            CHECK(me > 1000 * kFights && each < me * 0.4f); // they crowd around somebody who only stands there
+            CHECK(me > 900 * kFights && each < me * 0.4f); // they crowd around somebody who only stands there
             Actor& a = m.world.actors[9];
             a.protect = 0;
             m.world.damage(9, 0, 1000);

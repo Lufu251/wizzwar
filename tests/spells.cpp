@@ -241,8 +241,7 @@ TEST(your_own_lightning_hurts_you_like_any_other_element) {
             lost[wet] = hp() - s.a(0).health;
             CHECK(s.a(t).health < hp());
         }
-        if (button == BtnSelf) CHECK(lost[0] > 5 && lost[1] > lost[0] * 1.4f);
-        else CHECK(lost[0] == 0 && lost[1] == 0); // starts at their own body
+        CHECK(lost[0] == 0 && lost[1] == 0); // starts at their own body
     }
     Stage wall;
     wall.queue({Shield, Lightning});
@@ -348,50 +347,61 @@ TEST(area_cast_hits_all_around_but_not_the_caster) {
     CHECK(s.a(c).health == hp());
     CHECK(s.a(0).health == hp());
 }
-TEST(self_cast_heals_or_hurts) {
-    Stage s;
-    s.a(0).health = 50;
-    s.queue({Life, Life});
-    s.tick(BtnSelf);
-    CHECK(s.a(0).health > 70);
-    s.run(1);
-    float before = s.a(0).health;
-    s.queue({Arcane});
-    s.tick(BtnSelf);
-    CHECK(s.a(0).health < before);
-}
-TEST(self_cast_bursts_around_the_caster) {
+TEST(self_cast_never_hurts_and_heals_only_the_caster) {
     const GameData& gd = testData();
-    Stage s;
-    u8 near_ = s.add({1.6f, 0}, 0), out = s.add({gd.self.burstRadius + gd.wizard.radius + 0.3f, 1}, 1);
-    s.queue({Water});
-    s.tick(BtnSelf);
-    CHECK(s.a(0).wet > 0 && s.a(near_).wet > 0); // both get wet
-    CHECK(s.a(out).wet == 0 && s.a(out).health == hp());
+    for (int life = 1; life <= 3; ++life) {
+        Stage s;
+        const u8 t = s.add({1.5f, 0});
+        s.a(0).health = s.a(t).health = 30;
+        for (int i = 0; i < life; ++i) s.queue({Life});
+        s.tick(BtnSelf);
+        CHECK(std::abs(s.a(0).health - 30 - gd.elements[int(Life)].heal * gd.stack(life) * gd.self.healShare) < 0.01f);
+        CHECK(s.a(t).health == 30);
+    }
+    Stage around; // the other way round: Shift is for the others
+    const u8 t = around.add({1.5f, 0});
+    around.a(0).health = around.a(t).health = 30;
+    around.queue({Life});
+    around.tick(BtnArea);
+    CHECK(around.a(0).health == 30 && around.a(t).health > 35);
+    Stage mixed;
+    const u8 near_ = mixed.add({1.5f, 0});
+    mixed.a(0).health = mixed.a(near_).health = 30;
+    mixed.queue({Life, Fire});
+    mixed.tick(BtnSelf);
+    CHECK(mixed.a(0).health > 35 && mixed.a(0).burn == 0 && mixed.a(near_).health < 30 && mixed.a(near_).burn > 0);
 }
-TEST(self_burst_has_forty_percent_of_the_area_cast) {
-    for (auto spell : {std::initializer_list<Element>{Fire}, {Earth, Earth}, {Arcane, Fire}, {Water, Fire}, {Water, Cold}, {Lightning, Arcane}}) {
-        float loss[2];
-        for (int self = 0; self < 2; ++self) {
+TEST(self_cast_water_puts_out_the_fire_and_fire_dries) {
+    for (auto keys : {std::initializer_list<Element>{Water}, {Fire}, {Life, Water}, {Life, Fire}, {Cold}}) {
+        const bool water = std::count(keys.begin(), keys.end(), Water), fire = std::count(keys.begin(), keys.end(), Fire);
+        for (u8 button : {BtnSelf, BtnArea}) {
             Stage s;
-            u8 t = s.add({1.21f, 0});
-            s.queue(spell);
-            s.w.actors[t].burn = 0;
-            s.tick(self ? BtnSelf : BtnArea);
-            loss[self] = hp() - s.a(t).health;
+            s.a(0).burn = 4, s.a(0).wet = 6;
+            s.queue(keys);
+            s.tick(button);
+            CHECK((s.a(0).burn == 0) == (water && button == BtnSelf));
+            CHECK((s.a(0).wet == 0) == (fire && button == BtnSelf));
         }
-        CHECK(loss[0] > 3);
-        CHECK(std::abs(loss[1] / loss[0] - 0.4f) < 0.06f);
+        Stage clean; // and neither leaves anything behind
+        clean.queue(keys);
+        clean.tick(BtnSelf);
+        CHECK(clean.a(0).burn == 0 && clean.a(0).wet == 0 && clean.a(0).core.chill == 0 && clean.a(0).health == hp());
     }
 }
-TEST(self_life_heals_others_nearby_a_little) {
-    Stage s;
-    u8 t = s.add({1.5f, 0}, 1);
-    s.a(0).health = s.a(t).health = 30;
-    s.queue({Life});
-    s.tick(BtnSelf);
-    CHECK(s.a(t).health > 32);
-    CHECK(s.a(0).health - 30 > 2 * (s.a(t).health - 30));
+TEST(self_cast_strikes_the_others_like_a_cast_around_oneself) {
+    for (auto spell : {std::initializer_list<Element>{Fire}, {Earth, Earth}, {Arcane, Fire}, {Water, Fire}, {Water, Cold}, {Lightning, Arcane}, {Water}}) {
+        float loss[2], moved[2];
+        for (int self = 0; self < 2; ++self) {
+            Stage s;
+            u8 t = s.add({3, 0}), out = s.add({0, testData().area.radius + testData().wizard.radius + 0.3f});
+            s.queue(spell);
+            s.tick(self ? BtnSelf : BtnArea);
+            CHECK(s.a(0).health == hp() && s.a(out).health == hp());
+            s.run(0.2f);
+            loss[self] = hp() - s.a(t).health, moved[self] = s.a(t).core.pos.x;
+        }
+        CHECK(loss[0] > 1 && loss[0] == loss[1] && moved[0] == moved[1]);
+    }
 }
 TEST(self_casts_with_shield_do_not_burst) {
     Stage s;
@@ -409,17 +419,12 @@ TEST(walls_stop_the_self_burst) {
     s.tick(BtnSelf);
     CHECK(s.a(t).health == hp());
 }
-TEST(self_shield_absorbs_or_grants_resistance) {
+TEST(self_shield_with_an_element_grants_resistance) {
     Stage s;
     u8 t = s.add({4, 0});
-    s.queue({Shield});
-    s.tick(BtnSelf);
-    s.w.damage(0, t, 10);
-    CHECK(s.a(0).health == hp());
-    s.run(1);
     s.queue({Shield, Fire});
     s.tick(BtnSelf);
-    s.a(0).ward = 0;
+    CHECK(s.w.structures.empty());
     CHECK(s.a(0).resistMask == 1 << int(Fire));
     auto fire = s.w.payload(spell({Fire})), arcane = s.w.payload(spell({Arcane}));
     s.w.hit(0, t, fire, 1, {1, 0}, 0);
@@ -429,13 +434,41 @@ TEST(self_shield_absorbs_or_grants_resistance) {
     s.w.hit(0, t, arcane, 1, {1, 0}, 0);
     CHECK(std::abs(hp() - fireLoss - testData().elements[int(Arcane)].damage - s.a(0).health) < 0.01f);
 }
+TEST(plain_shield_on_oneself_is_a_barrier_all_around) {
+    const GameData& gd = testData();
+    Stage s;
+    s.queue({Shield});
+    s.tick(BtnSelf);
+    CHECK(s.w.structures.size() == 8);
+    for (const Structure& x : s.w.structures) CHECK(x.kind == StructureKind::Barrier && std::abs(glm::length(x.box.pos) - gd.barriers.circleRadius) < 0.01f);
+    for (int k = 0; k < 24; ++k) { // no beam gets in from anywhere
+        Stage b;
+        b.queue({Shield});
+        b.tick(BtnSelf);
+        const vec2 from = dirFromAngle(float(k) * kPi / 12) * 7.f;
+        const u8 foe = b.add(from, 1);
+        b.a(foe).core.queue = spell({Arcane});
+        b.a(foe).core.castHeld = false;
+        InputCmd in;
+        in.buttons = BtnCast;
+        for (int i = 0; i < 90; ++i) {
+            in.seq = u32(i + 1);
+            b.a(foe).core.facing = angleOf(-from);
+            in.aim = {0, 0};
+            b.w.applyInput(foe, in);
+            b.w.step();
+        }
+        CHECK(b.a(0).health == hp() && b.a(foe).core.castSeq > 0);
+    }
+}
 TEST(structures_block_movement_and_break) {
     Stage s;
     s.queue({Shield, Earth});
     s.tick(BtnCast);
-    CHECK(s.w.structures.size() == 1);
+    CHECK(s.w.structures.size() == 5);
     s.run(1.5f, BtnMove);
-    CHECK(s.a(0).core.pos.x < testData().solidWall.distance);
+    CHECK(s.a(0).core.pos.x < testData().solidWall.radius);
+    s.w.structures = {s.w.structures[2]}; // the one in the middle
     s.w.structures[0].health = 5;
     s.queue({Earth});
     s.run(1, BtnCast);
@@ -447,16 +480,16 @@ TEST(barriers_stop_beams_and_nothing_else) {
         Stage s;
         s.queue({Shield});
         s.tick(BtnCast);
-        CHECK(s.w.structures.size() == 1 && s.w.structures[0].kind == StructureKind::Barrier);
+        CHECK(s.w.structures.size() == 5 && s.w.structures[0].kind == StructureKind::Barrier);
         s.run(1.5f, BtnMove);
-        CHECK(s.a(0).core.pos.x > testData().barrier.distance + 3);
+        CHECK(s.a(0).core.pos.x > testData().barrier.radius + 3);
     }
     {
-        Stage s; // the ring does not hold anyone either
+        Stage s; // the circle does not hold anyone either
         s.queue({Shield});
-        s.tick(BtnArea);
+        s.tick(BtnSelf);
         s.run(1.5f, BtnMove, {-20, 3});
-        CHECK(glm::length(s.a(0).core.pos) > testData().barrier.ringRadius + 3);
+        CHECK(glm::length(s.a(0).core.pos) > testData().barriers.circleRadius + 3);
     }
     struct { std::initializer_list<Element> keys; u8 button; bool passes; } cases[] = {
         {{Fire}, BtnCast, true}, {{Lightning}, BtnCast, true}, {{Fire}, BtnArea, true}, {{Arcane}, BtnCast, false}};
@@ -469,24 +502,78 @@ TEST(barriers_stop_beams_and_nothing_else) {
         CHECK((s.a(t).health < hp()) == c.passes);
     }
 }
-TEST(elements_in_a_solid_wall_reach_a_little_further_than_the_wall) {
-    const auto& w = testData().solidWall;
-    const float r = testData().wizard.radius;
-    for (float off : {-0.05f, 0.05f}) {
+static Structure hotWall(vec2 at, std::initializer_list<Element> keys, u8 owner = 0, float life = 30, u32 cast = 7) {
+    Structure w{};
+    w.id = 99, w.owner = owner, w.kind = StructureKind::SolidWall, w.spell = spell(keys), w.box = {at, kPi / 2, {1, 0.4f}}, w.health = 100, w.life = life;
+    w.cause.id = cast, w.cause.by = owner, w.cause.spell = spell(keys);
+    return w;
+}
+TEST(elements_in_a_solid_wall_burst_out_when_it_breaks) {
+    const GameData& gd = testData();
+    const float r = gd.wizard.radius;
+    for (bool expires : {false, true}) {
         Stage s;
-        u8 t = s.add({10, 0});
-        s.w.structures.push_back({99, 0, StructureKind::SolidWall, spell({Earth, Fire}), {{10, r + w.touchReach + w.halfThickness + off}, 0, {2, w.halfThickness}}, 1000, 30});
-        s.run(0.2f);
-        CHECK((s.a(t).burn > 0) == (off < 0));
+        const u8 t = s.add({5.1f, 0}, 1), out = s.add({4 + 0.4f + r + gd.breaking.radius + 0.1f, 0}, 1);
+        s.a(0).core.pos = {2.9f, 0};
+        s.w.structures.push_back(hotWall({4, 0}, {Earth, Fire}, 0, expires ? 1.5f : 30));
+        s.run(1);
+        CHECK(s.a(t).health == hp() && s.a(t).burn == 0); // nothing while it stands
+        s.w.events.clear();
+        if (!expires) s.w.structures[0].health = 0;
+        s.run(expires ? 0.6f : 0.05f);
+        CHECK(s.w.structures.empty());
+        CHECK(s.a(t).burn > 0 && s.a(t).health < hp() - 10 && s.a(0).burn > 0 && s.a(0).health < hp() - 10); // its owner too
+        CHECK(s.a(out).health == hp() && s.a(out).burn == 0);
+        CHECK(std::any_of(s.w.events.begin(), s.w.events.end(), [](const GameEvent& e) { return e.type == EventType::StructureBreak && e.flags & BreakBursts; }));
     }
-    CHECK(w.touchReach > 0.4f);
-    for (u8 button : {BtnCast, BtnArea}) { // and yet they never hurt a caster who stands still
+    { // heals friend and enemy, oneself less
+        Stage s;
+        const u8 t = s.add({5.1f, 0}, 1);
+        s.a(0).core.pos = {2.9f, 0};
+        s.a(0).health = s.a(t).health = 20;
+        s.w.structures.push_back(hotWall({4, 0}, {Earth, Life}, 0, 0.05f));
+        s.run(0.2f);
+        CHECK(s.a(t).health > 35 && std::abs((s.a(0).health - 20) - (s.a(t).health - 20) * gd.self.healShare) < 0.05f);
+    }
+    { // many pieces at once are one blow
+        float loss[2];
+        for (int n : {1, 3}) {
+            Stage s;
+            const u8 t = s.add({5.5f, 0}, 1);
+            s.a(0).core.pos = {-20, 0};
+            for (int i = 0; i < n; ++i) s.w.structures.push_back(hotWall({4, float(i) * 1.1f}, {Earth, Lightning}, 0, 0.05f));
+            s.run(0.2f);
+            loss[n > 1] = hp() - s.a(t).health;
+        }
+        CHECK(loss[0] > 10 && loss[0] == loss[1]);
+    }
+    { // plain stone and ice just fall apart
+        for (auto keys : {std::initializer_list<Element>{Earth}, {Ice}, {Earth, Ice}}) {
+            Stage s;
+            s.a(0).core.pos = {2.9f, 0};
+            s.w.structures.push_back(hotWall({4, 0}, keys));
+            s.w.structures[0].health = 0;
+            s.run(0.1f);
+            CHECK(s.w.structures.empty() && s.a(0).health == hp() && s.a(0).core.chill == 0);
+        }
+    }
+    { // and nothing bursts that is replaced
         Stage s;
         s.queue({Shield, Earth, Fire});
-        s.tick(button);
+        s.tick(BtnCast);
         s.run(1);
-        CHECK(s.a(0).health == hp() && s.a(0).burn == 0);
+        s.queue({Shield});
+        s.tick(BtnCast);
+        s.run(0.2f);
+        CHECK(s.w.structures.size() == 5 && s.a(0).health == hp() && s.a(0).burn == 0);
     }
+    Stage chain; // one can set off the next one
+    chain.a(0).core.pos = {-20, 0};
+    chain.w.structures.push_back(hotWall({4, 0}, {Earth, Fire}, 0, 0.05f, 7));
+    chain.w.structures.push_back(hotWall({5.5f, 0}, {Earth, Arcane}, 0, 30, 8));
+    chain.w.structures[1].health = 1;
+    chain.run(0.2f);
+    CHECK(chain.w.structures.empty());
 }
 TEST(only_rocks_are_hard_on_stone_and_barriers_outlast_a_beam) {
     const GameData& gd = testData();
@@ -510,43 +597,60 @@ TEST(only_rocks_are_hard_on_stone_and_barriers_outlast_a_beam) {
 TEST(nobody_can_heal_themselves_for_ever) {
     const GameData& gd = testData();
     struct { std::initializer_list<Element> keys; float worst; } attacks[] = {{{Arcane}, 45}, {{Arcane, Fire}, 14}, {{Arcane, Arcane, Arcane}, 9}};
+    struct How { const char* name; std::vector<std::vector<Element>> spells; u8 button; bool steps; }; // steps: onto the mines
+    const How ways[] = {{"Life", {{Life}}, BtnSelf, false}, {"Life x2", {{Life, Life}}, BtnSelf, false}, {"Life x3", {{Life, Life, Life}}, BtnSelf, false},
+                        {"heal shield and Life x3", {{Shield, Life, Life}, {Life, Life, Life}, {Life, Life, Life}, {Life, Life, Life}, {Life, Life, Life}}, BtnSelf, false},
+                        {"heal shield alone", {{Shield, Life, Life}}, BtnSelf, false},
+                        {"Life walls", {{Shield, Earth, Life}}, BtnCast, false}, {"Life mines", {{Shield, Life}}, BtnCast, true}, {"Life mines x2", {{Shield, Life, Life}}, BtnCast, true}};
     for (auto& attack : attacks) // the caster holds a beam, the victim heals as often as it can
-        for (int life = 1; life <= 3; ++life) {
+        for (const How& how : ways) {
             Stage s;
             const u8 v = s.add({5, 0}, 1);
             float t = 0;
+            size_t next = 0;
+            int typed = 0;
             for (; t < 60 && s.a(v).core.alive; t += kDt) {
                 const auto p = s.w.payload(spell(attack.keys));
                 s.w.hit(v, 0, p, gd.beam.damageScale, {1, 0}, 0, kDt);
                 InputCmd in;
                 in.seq = u32(t / kDt) + 1000;
-                in.aim = {0, 0};
-                if (s.a(v).core.queue.n < life) in.presses[in.pressCount++] = Life;
-                else if (int(t / kDt) % 2) in.buttons = BtnSelf;
+                const auto& keys = how.spells[next % how.spells.size()];
+                in.aim = s.a(v).core.pos + dirFromAngle(t * 2) * 3.f; // in turns to all sides, where the mines are
+                if (how.steps) in.buttons = BtnMove;
+                const int step = int(t / kDt) % 6; // ten keys per second
+                if (step == 0 && typed < int(keys.size())) in.presses[in.pressCount++] = keys[size_t(typed++)];
+                else if (step == 3 && typed == int(keys.size())) in.buttons |= how.button;
+                const u32 before = s.a(v).core.castSeq;
                 s.w.applyInput(v, in);
+                if (s.a(v).core.castSeq != before) ++next, typed = 0;
                 s.w.step();
             }
+            if (t >= attack.worst) std::printf("    %s lasts %.0f s against Arcane %d\n", how.name, t, int(attack.keys.size()));
             CHECK(t < attack.worst);
+            CHECK(next > 0);
         }
-    Stage s; // one healing after a rest works as ever
-    s.a(0).health = 20;
-    s.queue({Life, Life, Life});
-    s.tick(BtnSelf);
-    const float first = s.a(0).health - 20;
-    CHECK(first > 48);
-    s.run(1);
-    s.a(0).health = 20;
-    s.queue({Life, Life, Life});
-    s.tick(BtnSelf);
-    CHECK(s.a(0).health - 20 < first * 0.6f);
-    s.run(gd.self.healRecovery);
-    CHECK(s.a(0).tired == 0);
-    s.a(0).tired = gd.self.healReserve; // friends heal as well as ever
+    // A beam of Life that comes back is no better than the cast that is made for it
+    Stage s;
+    barrier(s.w, {4, 0}, kPi / 2, 0);
+    s.a(0).health = 10;
+    s.queue({Life});
+    s.run(1, BtnCast);
+    CHECK(s.a(0).health > 14 && std::abs(s.a(0).health - 10 - gd.elements[int(Life)].heal * gd.beam.healScale * gd.self.healShare) < 1.5f);
+    // Healing again and again is worth the same every time, and friends always heal in full
+    float worth[2];
+    for (float& w : worth) {
+        s.run(2);
+        s.a(0).health = 20;
+        s.queue({Life, Life, Life});
+        s.tick(BtnSelf);
+        w = s.a(0).health - 20;
+    }
+    CHECK(worth[0] == worth[1]);
     s.a(0).health = 20;
     s.w.hit(0, s.add({5, 5}), s.w.payload(spell({Life})), 1, {1, 0}, 0);
-    CHECK(s.a(0).health > 20 + gd.elements[int(Life)].heal - 0.1f);
+    CHECK(std::abs(s.a(0).health - 20 - gd.elements[int(Life)].heal) < 0.1f);
 }
-TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
+TEST(heal_shield_heals_bit_by_bit) {
     const auto& gd = testData();
     float healed[2];
     for (int two = 0; two < 2; ++two) {
@@ -557,17 +661,16 @@ TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
         else s.queue({Shield, Life});
         s.tick(BtnSelf);
         CHECK(s.a(0).health < 21); // not at once
-        CHECK(s.a(0).ward == 0);
         s.w.damage(0, t, 5);
         CHECK(s.a(0).health < 16);
         s.run(gd.ward.healDuration / 2);
         float half = s.a(0).health - 15;
         s.run(gd.ward.healDuration / 2 + 1);
         healed[two] = s.a(0).health - 15;
-        CHECK(std::abs(half - healed[two] / 2) < (two ? 3 : 1)); // two Life tire a little
+        CHECK(std::abs(half - healed[two] / 2) < 1);
         CHECK(s.a(0).regenTime == 0);
     }
-    CHECK(healed[0] > 38 && healed[0] < 42);
+    CHECK(std::abs(healed[0] - gd.elements[int(Life)].heal * gd.ward.healPerSecondScale * gd.ward.healDuration) < 0.5f && healed[0] > 12);
     CHECK(healed[1] > healed[0] * 1.6f);
 
     Stage both; // a third element still gives its resistance
@@ -576,7 +679,7 @@ TEST(heal_shield_heals_bit_by_bit_and_absorbs_nothing) {
     both.tick(BtnSelf);
     both.run(1);
     CHECK(both.a(0).resistMask == 1 << int(Fire));
-    CHECK(both.a(0).health > 53);
+    CHECK(both.a(0).health > 51.5f);
     both.w.damage(0, kNoActor, 500);
     CHECK(!both.a(0).core.alive && both.a(0).regenTime == 0);
 }
@@ -611,17 +714,25 @@ TEST(walls_are_cut_to_fit_between_obstacles) {
     Obstacle o;
     o.box = {{4, 0}, 0, {2, 9}}; // a building right of the caster, its front at x = 2
     a.obstacles.push_back(o);
-    auto ring = planStructure(spell({Shield, Earth}), {0, 0}, 0, true, gd, a);
-    float left = 0;
-    for (const Obb& b : ring.boxes) {
-        CHECK(b.half.x >= 0.29f);
-        left += b.half.x * 2;
-        for (float t : {-1.f, 0.f, 1.f}) CHECK((b.pos + dirFromAngle(b.angle) * b.half.x * t).x <= 2.001f);
-    }
-    CHECK(left > 12 && left < 18); // of 19.5 all around
-    auto front = planStructure(spell({Shield, Earth}), {0, 0}, 0, false, gd, a); // would stand inside: comes closer instead
-    CHECK(front.boxes.size() == 1 && front.boxes[0].pos.x < 2 && front.boxes[0].pos.x > 1);
-    CHECK(planStructure(spell({Shield, Earth}), {0, 0}, kPi, false, gd, a).boxes[0].half.x > gd.solidWall.halfLength - 0.03f); // free ground: as ever
+    auto length = [](const StructurePlan& p) {
+        float l = 0;
+        for (const Obb& b : p.boxes) l += b.half.x * 2;
+        return l;
+    };
+    auto fits = [&](const StructurePlan& p) {
+        for (const Obb& b : p.boxes) {
+            CHECK(b.half.x >= 0.29f);
+            for (float t : {-1.f, 0.f, 1.f}) CHECK((b.pos + dirFromAngle(b.angle) * b.half.x * t).x <= 2.001f);
+        }
+    };
+    const StructurePlan circle = planStructure(spell({Shield}), {0, 0}, 0, true, gd, a), whole = planStructure(spell({Shield}), {-20, 0}, 0, true, gd, a);
+    fits(circle);
+    CHECK(length(circle) > length(whole) * 0.6f && length(circle) < length(whole) * 0.95f);
+    const StructurePlan front = planStructure(spell({Shield, Earth}), {0, 0}, 0, false, gd, a), free = planStructure(spell({Shield, Earth}), {0, 0}, kPi, false, gd, a); // would stand inside: comes closer instead
+    fits(front);
+    REQUIRE(front.boxes.size() == 5 && free.boxes.size() == 5);
+    CHECK(front.boxes[2].pos.x < 2 && front.boxes[2].pos.x > 1);
+    CHECK(std::abs(glm::length(free.boxes[2].pos) - gd.solidWall.radius) < 0.01f); // free ground
 }
 TEST(clearing_forgets_everything_that_is_not_cast_yet) {
     Stage s;
@@ -668,6 +779,42 @@ TEST(rings_look_the_same_to_everyone_in_every_direction) { // a wall's angle onc
                     CHECK(std::abs(wrapAngle(back->structures[0].box.angle - b.angle)) < 0.001f);
                 }
 }
+TEST(walls_and_mines_stand_in_a_half_circle_towards_the_cursor) {
+    const GameData& gd = testData();
+    for (auto keys : {std::initializer_list<Element>{Shield}, {Shield, Earth}, {Shield, Water, Cold}, {Shield, Fire}, {Shield, Arcane}, {Shield, Life, Cold}})
+        for (u8 button : {BtnCast, BtnArea}) // Shift makes no difference
+            for (int k = 0; k < 8; ++k) {
+                Stage s;
+                const vec2 to = dirFromAngle(float(k) * kPi / 4 + 0.1f);
+                s.a(0).core.facing = angleOf(to);
+                s.tick(0, to * 9.f, keys);
+                s.tick(button, to * 9.f);
+                CHECK(s.w.structures.size() == 5);
+                const float want = gd.structure(shieldStructure(s.w.structures[0].cause.spell)).radius;
+                float widest = 0;
+                for (const Structure& x : s.w.structures) {
+                    CHECK(std::abs(glm::length(x.box.pos) - want) < 0.01f);
+                    const float off = std::abs(wrapAngle(angleOf(x.box.pos) - angleOf(to)));
+                    CHECK(off < kPi / 2);
+                    widest = std::max(widest, off);
+                }
+                CHECK(widest > 1.1f);
+                s.run(1.5f, BtnMove, -to * 20.f); // the way back is free
+                CHECK(glm::length(s.a(0).core.pos) > 5 && s.a(0).health == hp());
+            }
+    // A beam from the front goes back to whoever sent it
+    Stage s;
+    s.queue({Shield});
+    s.tick(BtnCast);
+    const u8 foe = s.add({8, 0}, 1);
+    s.a(foe).core.facing = kPi;
+    s.a(foe).core.queue = spell({Arcane});
+    s.a(foe).core.castHeld = false;
+    InputCmd in;
+    in.buttons = BtnCast, in.aim = {0, 0};
+    for (int i = 0; i < 60; ++i) in.seq = u32(i + 1), s.w.applyInput(foe, in), s.w.step();
+    CHECK(s.a(0).health == hp() && s.a(foe).health < hp() - 5);
+}
 TEST(only_the_newest_shield_of_a_wizard_stands) {
     Stage s;
     u8 other = s.add({0, 9});
@@ -681,15 +828,31 @@ TEST(only_the_newest_shield_of_a_wizard_stands) {
     s.queue({Shield, Earth});
     s.tick(BtnArea);
     s.run(1.2f);
-    CHECK(count(0, StructureKind::SolidWall) == 8); // a whole ring is one shield
+    CHECK(count(0, StructureKind::SolidWall) == 5); // all its pieces are one shield
     s.queue({Shield, Fire});
     s.tick(BtnCast);
-    CHECK(count(0, StructureKind::SolidWall) == 0 && count(0, StructureKind::StormWall) == 1);
+    CHECK(count(0, StructureKind::SolidWall) == 0 && count(0, StructureKind::StormWall) == 5);
     s.run(1);
     s.queue({Shield});
     s.tick(BtnCast);
-    CHECK(count(0, StructureKind::StormWall) == 0 && count(0, StructureKind::Barrier) == 1);
+    CHECK(count(0, StructureKind::StormWall) == 0 && count(0, StructureKind::Barrier) == 5);
+    s.run(1.2f);
+    s.queue({Shield});
+    s.tick(BtnSelf); // the circle too
+    CHECK(count(0, StructureKind::Barrier) == 8);
+    s.run(1.2f);
+    s.queue({Shield, Earth});
+    s.tick(BtnCast);
+    CHECK(count(0, StructureKind::Barrier) == 0 && count(0, StructureKind::SolidWall) == 5);
     CHECK(count(0, StructureKind::Mine) == mines); // mines are no shields
+    s.run(1);
+    s.a(0).health = hp();
+    s.w.events.clear();
+    s.queue({Shield, Life});
+    s.tick(BtnCast); // but there is only one set of them either, and the old ones do not go off
+    CHECK(count(0, StructureKind::Mine) == testData().mines.count && count(0, StructureKind::SolidWall) == 5);
+    CHECK(std::all_of(s.w.structures.begin(), s.w.structures.end(), [](auto& x) { return x.kind != StructureKind::Mine || x.spell.has(Life); }));
+    CHECK(std::none_of(s.w.events.begin(), s.w.events.end(), [](const GameEvent& e) { return e.type == EventType::MineBlast; }));
     CHECK(count(other, StructureKind::Barrier) == 1); // nor are those of the others
 }
 TEST(rocks_hurt_frozen_wizards_more) {
@@ -726,14 +889,6 @@ TEST(mines_arm_then_explode_even_for_their_owner) {
     s.run(0.7f, BtnMove);
     CHECK(s.w.structures.size() < n);
     CHECK(s.a(0).health < hp());
-}
-TEST(ring_of_walls_surrounds_the_caster) {
-    Stage s;
-    s.queue({Shield, Earth});
-    s.tick(BtnArea);
-    CHECK(s.w.structures.size() == 8);
-    for (vec2 aim : {vec2(20, 0), vec2(-20, 3), vec2(4, 20), vec2(-7, -20)}) s.run(1, BtnMove, aim);
-    CHECK(glm::length(s.a(0).core.pos) < testData().solidWall.ringRadius);
 }
 TEST(teleport_respects_range_walls_and_cooldown) {
     Arena a = emptyArena();
@@ -941,13 +1096,13 @@ TEST(nullify_ends_all_magic_around_the_caster) {
     mine.add(Shield), mine.add(Arcane);
     s.w.structures.push_back({97, t, StructureKind::Mine, mine, {{0, -3}, 0, {0.3f, 0.3f}}, 10, 30});
     cast(s, Magick::Blizzard, {4, 0});
-    for (u8 i : {t, out}) s.a(i).ward = 30, s.a(i).wardTime = 10, s.a(i).burn = 3, s.a(i).core.haste = 3;
+    for (u8 i : {t, out}) s.a(i).burn = 3, s.a(i).core.haste = 3;
     s.a(0).wet = 5, s.a(0).core.chill = 3;
     const float before = s.a(t).health;
     cast(s, Magick::Nullify);
     CHECK(s.w.storms.empty() && structures(s, StructureKind::Mine) == 0 && structures(s, StructureKind::Barrier) == 1);
-    CHECK(s.a(t).ward == 0 && s.a(t).burn == 0 && s.a(t).core.haste == 0 && s.a(0).wet == 0 && s.a(0).core.chill == 0);
-    CHECK(s.a(out).ward > 0 && s.a(out).burn > 0 && s.a(out).core.haste > 0);
+    CHECK(s.a(t).burn == 0 && s.a(t).core.haste == 0 && s.a(0).wet == 0 && s.a(0).core.chill == 0);
+    CHECK(s.a(out).burn > 0 && s.a(out).core.haste > 0);
     s.run(1);
     CHECK(s.a(t).health > before - 1); // the mine did not go off
 }
@@ -1155,7 +1310,10 @@ static ElementSet elements(std::initializer_list<Element> keys) {
 }
 
 TEST(what_you_place_treats_everyone_alike) {
-    auto check = [](const Losses& l) { CHECK(!same(l[0], 0) && same(l[0], l[1]) && same(l[1], l[2])); };
+    auto check = [](const Losses& l, bool heals = false) { // healing oneself is worth less
+        CHECK(!same(l[0], 0) && same(l[1], l[2]));
+        CHECK(heals ? l[0] > l[1] + 0.5f : same(l[0], l[1]));
+    };
     struct Placed { StructureKind kind; std::initializer_list<Element> keys; };
     for (const Placed& p : {Placed{StructureKind::StormWall, {Water}}, {StructureKind::StormWall, {Fire}}, {StructureKind::StormWall, {Cold}}, {StructureKind::StormWall, {Lightning}}, {StructureKind::StormWall, {Steam}},
                             {StructureKind::StormWall, {Lightning, Fire}}, {StructureKind::SolidWall, {Earth, Fire}}, {StructureKind::SolidWall, {Earth, Arcane}}, {StructureKind::SolidWall, {Earth, Life}},
@@ -1165,10 +1323,10 @@ TEST(what_you_place_treats_everyone_alike) {
         for (float seconds : {0.05f, 1.5f}) // the hit, and what stays on the ground
             check(losses([&](Stage& s, u8 id) {
                 const float side = p.kind == StructureKind::SolidWall ? 1.2f : 0.3f;
-                s.w.structures.push_back({99, 0, p.kind, elements(p.keys), {{4, 0}, 0, {1, 0.3f}}, 1, 10, 5});
+                s.w.structures.push_back({99, 0, p.kind, elements(p.keys), {{4, 0}, 0, {1, 0.3f}}, p.kind == StructureKind::SolidWall ? 0.f : 1.f, 10, 5}); // a wall that breaks now
                 place(s, id, {4, side});
                 s.run(seconds);
-            }));
+            }), std::count(p.keys.begin(), p.keys.end(), Life) > 0);
     for (Magick m : {Magick::Thunderbolt, Magick::Blizzard, Magick::Vortex, Magick::MeteorStorm})
         check(losses([&](Stage& s, u8 id) {
             cast(s, m, {9, 0});
@@ -1189,13 +1347,15 @@ TEST(what_you_place_treats_everyone_alike) {
 TEST(what_starts_at_your_body_spares_only_you) {
     auto check = [](const Losses& l) { CHECK(l[0] == 0 && !same(l[1], 0) && same(l[1], l[2])); };
     for (auto keys : {std::initializer_list<Element>{Water}, {Fire}, {Cold}, {Lightning}, {Arcane}, {Life}, {Earth}, {Water, Fire}, {Water, Cold}, {Earth, Fire}, {Arcane, Lightning}})
-        for (u8 button : {BtnCast, BtnArea})
+        for (u8 button : {BtnCast, BtnArea, BtnSelf}) {
+            if (button == BtnSelf && *keys.begin() == Life) continue; // that is for the caster alone
             check(losses([&](Stage& s, u8 id) {
                 if (id) s.a(id).core.pos = {3.5f, 0};
                 s.queue(keys);
                 s.run(0.3f, button);
                 s.run(0.5f);
             }));
+        }
     for (Magick m : {Magick::FrostNova, Magick::Earthquake})
         check(losses([&](Stage& s, u8 id) {
             if (id) s.a(id).core.pos = {3.5f, 0};

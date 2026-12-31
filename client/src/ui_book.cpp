@@ -141,14 +141,14 @@ void Ui::spellbook() {
 }
 
 // One way to cast the mix: a drawing, a name and what it does
-void Ui::outcomeCard(const Outcome& r, const ElementSet& s, const char* how, glm::vec2 size, bool around) {
+void Ui::outcomeCard(const Outcome& r, const ElementSet& s, const char* how, glm::vec2 size) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float w = px(size.x), h = px(size.y), pad = px(inside);
     plate(d, {o.x, o.y, o.x + w, o.y + h}, look::card, lineSoft);
     keyText(d, {o.x + pad, o.y + px(12)}, px(small), w - 2 * pad, soft, how);
     d->AddRectFilled({o.x + pad, o.y + px(50)}, {o.x + w - pad, o.y + px(160)}, ink, px(cornerSmall));
-    shapeSign(d, r.shape, s, {o.x + w / 2, o.y + px(105)}, px(48), around);
+    shapeSign(d, r.shape, s, {o.x + w / 2, o.y + px(105)}, px(48), r.circle);
     text(d, m_title, px(strong), {o.x + pad, o.y + px(170)}, gold, fit(m_title, px(strong), r.name, w - 2 * pad), 0, false);
     float y = o.y + px(205);
     const size_t numbers = size_t(r.damage >= 0.5f) + size_t(r.healing >= 0.5f); // these come first
@@ -220,7 +220,7 @@ void Ui::bookMix(const GameData& gd) {
     const float w = (full - 2 * gap) / 3, h = 400;
     outcomeCard(castForward(m_bookMix, gd), m_bookMix, "Forward: {cast}", {w, h});
     ImGui::SameLine(0, px(gap));
-    outcomeCard(castAround(m_bookMix, gd), m_bookMix, "Around you: {area} + {cast}", {w, h}, true);
+    outcomeCard(castAround(m_bookMix, gd), m_bookMix, "Around you: {area} + {cast}", {w, h});
     ImGui::SameLine(0, px(gap));
     outcomeCard(castOnSelf(m_bookMix, gd), m_bookMix, "On yourself: {self}", {w, h});
     // Magicks: this one, or those that are not far
@@ -349,7 +349,7 @@ void Ui::bookEffects(const GameData& gd) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(gap), px(5)});
     for (int i = 0; i < kEffects; ++i) {
         const Effect::Kind k = Effect::Kind(i);
-        const float seconds[] = {gd.wet.duration, gd.burning.duration, 0, 0, gd.self.healRecovery, gd.haste.duration, gd.ward.duration, gd.ward.resistanceDuration, gd.ward.healDuration, 0};
+        const float seconds[] = {gd.wet.duration, gd.burning.duration, 0, 0, gd.haste.duration, gd.ward.resistanceDuration, gd.ward.healDuration, 0};
         static_assert(std::size(seconds) == kEffects);
         const ImVec2 o = ImGui::GetCursorScreenPos();
         const float h = px(61);
@@ -359,7 +359,7 @@ void Ui::bookEffects(const GameData& gd) {
         ring(d, c, px(25), 0.7f, k == Effect::Kind::Haste ? gold : k == Effect::Kind::Safe ? bright : of(effectElement(k)), px(4));
         effectSign(d, {k, 1, 1, u16(k == Effect::Kind::Resist ? 1 << int(Fire) : 0)}, c, px(15));
         text(d, m_title, px(strong), {o.x + px(84), o.y + px(seconds[i] > 0 ? 7 : 18)}, white, effectName(k), 0, false);
-        if (seconds[i] > 0) text(d, m_body, px(small), {o.x + px(84), o.y + px(36)}, soft, std::format("{}{:.0f} seconds", k == Effect::Kind::Tired ? "up to " : "", seconds[i]), 0, false);
+        if (seconds[i] > 0) text(d, m_body, px(small), {o.x + px(84), o.y + px(36)}, soft, std::format("{:.0f} seconds", seconds[i]), 0, false);
         const float x = o.x + px(230), room = o.x + full - x - px(inside), tall = keyText(nullptr, {}, px(small), room, bright, effectText(k));
         keyText(d, {x, o.y + (h - tall) / 2 + px(5)}, px(small), room, bright, effectText(k));
         ImGui::Dummy({full, h});
@@ -374,15 +374,15 @@ void Ui::bookBasics() {
     keyNote("1.  Queue up to three elements.   2.  Aim with the cursor; {move} walks towards it.   3.  Cast in one of four ways:", bright);
     auto line = [&](const char* t) { keyNote(t, bright); };
     line("{cast}: forward. Hold it to charge rocks and shards, or to keep a beam or spray going.");
-    line("{area} + {cast}: a burst all around you.");
-    line("{self}: on yourself. Life heals, Shield protects, everything else hurts.");
+    line("{area} + {cast}: a burst all around you, over everyone but you.");
+    line("{self}: on yourself. Never hurts you: Life heals only you, Water puts out your flames, Fire dries you, Shield protects. Everything else bursts around you.");
     line("{magick}: a magick, if the elements are one that you took along.");
-    note("Friends are hurt like enemies, and so are you: by your own walls, mines, storms and beams that come back. Only what starts at your own body spares you: spells cast forward or around you. A rock with other elements bursts where it lands, and then you are no exception.");
+    note("Friends are hurt like enemies, and so are you: by your own mines, storms, walls that burst and beams that come back. Only what starts at your own body spares you: spells cast forward, around you or on yourself. A rock with other elements bursts where it lands, and then you are no exception.");
     ImGui::Spacing();
     this->heading("The strongest element decides what flies");
     struct Row { std::vector<Element> elements; SpellShape shape; const char* text; };
     static const Row rows[] = {
-        {{Shield}, SpellShape::Barrier, "Barrier: sends beams back. With Earth or Ice a solid wall, with Arcane or Life mines, otherwise a storm wall. Only your newest shield stands; mines do not count."},
+        {{Shield}, SpellShape::Barrier, "Barrier: sends beams back. With Earth or Ice a solid wall, with Arcane or Life mines, otherwise a storm wall. All in a half circle. You have one set of walls and one of mines: new ones replace the old ones."},
         {{Earth, Ice}, SpellShape::Rock, "One heavy rock, or a spread of ice shards. The longer you hold it, the harder."},
         {{Arcane, Life}, SpellShape::Beam, "A long beam. Arcane hurts, Life heals. Barriers send it back, also at you."},
         {{Lightning}, SpellShape::Lightning, "Never misses, and jumps on to others close by, friends too. A longer pause after it."},

@@ -610,16 +610,6 @@ void Fx::lightningBolt(vec2 from, vec2 to, const ElementSet& s, float shine) {
 }
 
 void Fx::areaBurst(vec2 pos, const ElementSet& s, float radius) {
-    if (s.has(Element::Shield)) { // walls or mines spring up in a ring
-        ring(pos, radius, glm::vec3(1.5f, 0.95f, 0.22f), 0.35f);
-        for (int i = 0; i < 16; ++i) {
-            vec2 d = dirFromAngle(float(i) * 0.3927f);
-            emit(Element::Shield, at(pos + d * radius * 0.8f, 0.3f), at(d * 1.2f, rnd(2, 4)), 0.3f, 0.6f);
-        }
-        flash(at(pos, 1.6f), elementColor(Element::Shield), 14, radius * 2, 0.3f);
-        sound("shieldUp", Sound::ShieldUp, pos);
-        return;
-    }
     ElementSet kinds;
     glm::vec3 mix{0};
     for (int i = 0; i < s.n; ++i) {
@@ -652,7 +642,19 @@ void Fx::areaSound(Element e, vec2 pos) {
     }
 }
 
-void Fx::self(vec2 pos, const ElementSet& s) { // spirals up around the body
+// Shield on oneself: a barrier all around, or a ward that spirals up around the body
+void Fx::self(vec2 pos, const ElementSet& s) {
+    if (s.count(Element::Shield) == s.n) {
+        const float radius = m_gd ? m_gd->barriers.circleRadius : 2.6f;
+        ring(pos, radius, glm::vec3(1.5f, 0.95f, 0.22f), 0.35f);
+        for (int i = 0; i < 16; ++i) {
+            vec2 d = dirFromAngle(float(i) * 0.3927f);
+            emit(Element::Shield, at(pos + d * radius * 0.8f, 0.3f), at(d * 1.2f, rnd(2, 4)), 0.3f, 0.6f);
+        }
+        flash(at(pos, 1.6f), elementColor(Element::Shield), 14, radius * 2, 0.3f);
+        sound("shieldUp", Sound::ShieldUp, pos);
+        return;
+    }
     glm::vec3 mix{0};
     ElementSet heard;
     for (int k = 0; k < s.n; ++k) {
@@ -671,21 +673,9 @@ void Fx::self(vec2 pos, const ElementSet& s) { // spirals up around the body
             else areaSound(e, pos);
         }
     }
-    if (s.has(Element::Shield)) column(pos, 1.0f, 2.4f, {1.3f, 0.8f, 0.18f}, 0.35f);
+    column(pos, 1.0f, 2.4f, {1.3f, 0.8f, 0.18f}, 0.35f);
     if (s.has(Element::Life)) rune(pos, 1.25f, 0.9f, {0.25f, 1.2f, 0.25f});
     flash(at(pos, 1.8f), mix, 13, 6, 0.4f);
-    if (s.has(Element::Shield)) return;
-    // The rest bursts out over everyone close. A circle of runes, which area casts do not have, stays at its true reach
-    float radius = m_gd ? m_gd->self.burstRadius : 2.3f, stay = tune("self.traceStay");
-    m_markStay = stay;
-    for (int k = 0; k < heard.n; ++k) {
-        Element e = heard.e[size_t(k)];
-        burst(e, pos, radius, tune("self.burst") * (0.7f + 0.2f * float(s.count(e))) * (heard.n > 1 ? 0.75f : 1.f));
-    }
-    m_markStay = 1;
-    rune(pos, radius / 0.95f, tune("self.circle"), mix * 1.5f);
-    ring(pos, radius, mix * 1.5f, 0.24f);
-    sound("selfBurst", Sound::Area, pos, 1, 1.45f);
 }
 
 // ---------------------------------------------------------------- the magicks
@@ -1081,29 +1071,6 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
     case StructureKind::SolidWall: {
         bool ice = !s.spell.has(Element::Earth);
         int n = std::max(3, int(len / 0.55f));
-        ElementSet extra;
-        for (int k = 0; k < s.spell.n; ++k)
-            if (Element e = s.spell.e[size_t(k)]; e != Element::Earth && e != Element::Ice) extra.add(e);
-        if (!extra.empty() && m_gd) { // a glowing hem shows how far the other elements reach
-            const float reach = m_gd->solidWall.touchReach * grow, w = s.box.half.y;
-            constexpr int kCorner = 6;
-            std::vector<std::pair<vec2, vec2>> hem; // on the wall, at the outer end
-            for (int c = 0; c < 4; ++c) {
-                vec2 corner = s.box.pos + along * (c == 0 || c == 3 ? s.box.half.x : -s.box.half.x) + across * (c < 2 ? w : -w);
-                for (int i = 0; i <= kCorner; ++i) {
-                    float turn = (float(c) + float(i) / kCorner) * kPi / 2;
-                    hem.push_back({corner, corner + (along * std::cos(turn) + across * std::sin(turn)) * reach});
-                }
-            }
-            for (size_t i = 0; i < hem.size(); ++i) {
-                auto [a0, b0] = hem[i];
-                auto [a1, b1] = hem[(i + 1) % hem.size()];
-                Element e = extra.e[(i / (kCorner + 1)) % size_t(extra.n)];
-                glm::vec3 c = lightColor(e) * (1.15f + 0.2f * std::sin(time * 3 + float(s.id)));
-                fxQuad(f, at(a0, 0.074f), at(a1, 0.074f), at(b1, 0.074f), at(b0, 0.074f), 11 + kLying, {0, 0.05f}, {1, 0.75f}, glm::vec4(c, 0.75f * grow));
-                fxQuad(f, at(glm::mix(a0, b0, 0.92f), 0.076f), at(glm::mix(a1, b1, 0.92f), 0.076f), at(b1, 0.076f), at(b0, 0.076f), 4 + kLying, {0, 0}, {1, 1}, glm::vec4(c, 0.5f * grow));
-            }
-        }
         if (s.age < 0.15f && count(90, dt)) ice ? scatter(Element::Cold, at(glm::mix(a, b, rnd()), 0.3f), {0, 0}, 1, 2.5f, 0.5f, 0.6f) : dust(glm::mix(a, b, rnd()), 1, 2.2f, 0.7f, 0.7f);
         fxDecal(f, s.box.pos, len * 0.58f, s.box.angle, ice ? 15.f : 9.f, glm::vec4(ice ? len * 0.58f : 0.f, (float(s.id % 97) + 0.5f) / 97.f, grow, 0.75f), 0.068f);
         for (int i = 0; i < n; ++i) {
@@ -1323,7 +1290,28 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
         light(f, at(pos, 1.4f), color, 2.6f * share, 3.4f, 0.7f, false);
     }
 }
-void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s) {
+// bursts: the other elements of a wall come out, over everyone close
+void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts) {
+    if (bursts) {
+        const float radius = m_gd ? m_gd->breaking.radius : 2.5f;
+        // Pieces that break together are one burst to the eye and the ear
+        int together = 0;
+        for (const auto& [where, when] : m_wallBursts) together += time - when < 0.15f && glm::length(where - pos) < 6;
+        std::erase_if(m_wallBursts, [&](const auto& b) { return time - b.second > 1 || time < b.second; });
+        m_wallBursts.push_back({pos, time});
+        const ElementSet extra = wallExtras(s);
+        glm::vec3 mix{0};
+        for (int i = 0; i < extra.n; ++i) {
+            const Element e = extra.e[size_t(i)];
+            mix += lightColor(e) / float(extra.n);
+            if (i > 0 && e == extra.e[size_t(i - 1)]) continue;
+            burst(e, pos, radius, (0.6f + 0.2f * float(extra.count(e))) / (1 + 0.5f * float(together)));
+            if (together == 0) areaSound(e, pos);
+        }
+        ring(pos, radius, mix * 1.5f, 0.35f);
+        flash(at(pos, 1.2f), mix, 16 / float(1 + together), radius * 2, 0.25f);
+        if (together == 0) addTrauma(pos, 0.12f);
+    }
     if (kind == StructureKind::Mine || kind == StructureKind::Field) { // ended by a Nullify, not gone off
         scatter(Element::Arcane, at(pos, 0.3f), {0, 0}, 8, 2.5f, 0.26f, 0.5f);
     } else if (kind == StructureKind::Barrier) {

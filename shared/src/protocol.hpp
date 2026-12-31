@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 19; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 20; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -360,7 +360,7 @@ template <class A> void serializeAngle(A& a, float& v) { // any number of turns:
 struct ActorState {
     u8 id = 0, status = 0;
     vec2 pos{0};
-    float facing = 0, health = 0, ward = 0;
+    float facing = 0, health = 0;
     ElementSet queue, spell;
     CastState cast = CastState::None;
     float castTime = 0;
@@ -384,7 +384,6 @@ struct ActorState {
         serializePos(a, pos);
         serializeAngle(a, facing);
         if (foe == Foe::None) a.quant(health, 100);
-        a.quant(ward, 100);
         serializeElements(a, queue);
         serializeElements(a, spell);
         a.en(cast, 4);
@@ -438,9 +437,9 @@ struct StructureState {
 };
 
 struct OwnTimes { // seconds left of what is on our wizard. Haste, chill and freeze are part of PlayerCore
-    float wet = 0, burn = 0, ward = 0, resist = 0, regen = 0, protect = 0, tired = 0;
+    float wet = 0, burn = 0, resist = 0, regen = 0, protect = 0;
     template <class A> void serialize(A& a) {
-        for (float* v : {&wet, &burn, &ward, &resist, &regen, &protect, &tired}) a.quant(*v, 100);
+        for (float* v : {&wet, &burn, &resist, &regen, &protect}) a.quant(*v, 100);
     }
 };
 

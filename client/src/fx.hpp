@@ -116,7 +116,6 @@ public:
     std::map<u8, GapFill> fallen; // who was just pushed over an edge, and into what
     u32 wizards = (1u << kMaxPlayers) - 1; // one bit for each. All others fall apart like a skeleton
     bool isWizard(u8 id) const { return id < kMaxActors && (wizards >> id & 1); }
-    std::map<u8, float> wardHit; // when the ward of a wizard was last struck
     struct FallingMeteor { vec2 pos; float left, total; };
     std::vector<FallingMeteor> meteors;
     std::vector<FloatText> texts;
@@ -170,7 +169,7 @@ private:
     void blastStage(const Blast& b, int stage);
     void stepBlasts(float dt);
     void drawBlasts(SceneFrame& f) const;
-    void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s);
+    void structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts);
     void drawChunk(SceneFrame& f, const Chunk& c, float t) const;
     void updateShapes(float dt);
     void drawShapes(SceneFrame& f) const;
@@ -214,6 +213,7 @@ private:
     std::vector<Spike> m_spikes;
     std::vector<Storm> m_storms;
     std::vector<Blast> m_blasts;
+    std::vector<std::pair<vec2, float>> m_wallBursts; // where and when pieces of walls burst lately
     std::map<u32, StructureLook> m_structures;
     std::map<u8, std::vector<glm::vec3>> m_trails; // x, z, age
     vec2 m_lastImpact{0};

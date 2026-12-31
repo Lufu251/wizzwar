@@ -567,25 +567,13 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         glm::vec3 tip = at(a.pos + dir * 1.55f, 0.08f), l1 = at(a.pos + dir * 1.10f + side * 0.28f, 0.08f), r1 = at(a.pos + dir * 1.10f - side * 0.28f, 0.08f);
         for (glm::vec3 p : {tip, l1, r1}) frame.fx.push_back({p, 4, {0, 0}, glm::vec4(mark, 0.95f)});
     }
-    if (a.ward > 0 && !(a.status & StProtected)) { // a golden circle on the ground tells a ward from afar
-        glm::vec3 tint = elementColor(Element::Shield);
-        float pulse = 0.85f + 0.15f * std::sin(m_time * 4);
-        fxRing(frame, a.pos, 1.18f, 1.30f, 4, glm::vec4(tint * 1.5f * pulse, 0.9f), 0.072f, true);
-        fxRing(frame, a.pos, 1.30f, 1.80f, 11, glm::vec4(tint * 1.2f * pulse, 0.55f), 0.066f, true);
-        fx.light(frame, at(a.pos, 1.4f), tint, 3.2f * pulse, 3.6f, 0.7f, false);
-    }
     fx.selfShields(frame, a.id, a.pos, a.resistMask, dt);
-    if (a.ward > 0 || (a.status & StProtected)) { // bubble made of upright rings
-        glm::vec4 k = a.status & StProtected ? glm::vec4(0.45f, 0.55f, 0.8f, 0.35f) : glm::vec4(elementColor(Element::Shield) * 1.3f, 0.35f + 0.5f * a.ward / 30.f);
-        int n = 14;
-        bool ward = !(a.status & StProtected);
-        float since = 1;
-        if (auto w = fx.wardHit.find(a.id); w != fx.wardHit.end()) since = std::min(1.f, fx.time - w->second);
-        if (ward) k = glm::vec4(kPi, 1.1f, since, 0.35f + 0.5f * a.ward / 30.f);
+    if (a.status & StProtected) { // bubble made of upright rings
+        const int n = 14;
         for (int i = 0; i < n; ++i) {
             float a0 = 2 * kPi * float(i) / float(n), a1 = 2 * kPi * float(i + 1) / float(n);
             vec2 p = a.pos + dirFromAngle(a0) * size, q = a.pos + dirFromAngle(a1) * size;
-            fxQuad(frame, at(p, 0.1f), at(q, 0.1f), at(q, 2.1f * size), at(p, 2.1f * size), ward ? 17.f : 2.f, {a0, 0}, {a1, 2}, k);
+            fxQuad(frame, at(p, 0.1f), at(q, 0.1f), at(q, 2.1f * size), at(p, 2.1f * size), 2.f, {a0, 0}, {a1, 2}, glm::vec4(0.45f, 0.55f, 0.8f, 0.35f));
         }
     }
     // Queued elements circle the wizard as small glowing shapes that everyone can see

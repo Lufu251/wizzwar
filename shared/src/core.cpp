@@ -173,7 +173,10 @@ static void move(PlayerCore& p, const InputCmd& in, const StepEnv& env) {
     float dist = glm::length(toAim);
 
     if (dist > 0.05f) {
-        float rate = std::min(env.turn * w.turnRate, p.cast == CastState::Beam ? env.gd.beam.turnRate : p.cast == CastState::Spray ? env.gd.spray.turnRate : w.turnRate);
+        float rate = env.turn * w.turnRate;
+        if (p.cast == CastState::Beam) rate = std::min(rate, env.gd.beam.turnRate);
+        if (p.cast == CastState::Spray) rate = std::min(rate, env.gd.spray.turnRate);
+        if (p.cast == CastState::Charging) rate = std::min(rate, w.chargeTurnRate);
         float diff = wrapAngle(angleOf(toAim) - p.facing);
         p.facing = wrapAngle(p.facing + glm::clamp(diff, -rate * kDt, rate * kDt));
     }
@@ -368,7 +371,7 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
             emit(CastKind::Self, p.queue);
             p.queue.clear();
             p.cooldown = gd.self.cooldown;
-        } else if (p.wantButton == BtnArea) {
+        } else if (p.wantButton == BtnArea && !p.queue.has(Element::Shield)) { // walls and mines always stand towards the cursor
             ++p.castSeq;
             emit(CastKind::Area, p.queue);
             p.queue.clear();
@@ -396,7 +399,7 @@ void stepCore(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::vector
     if (p.noCooldowns) p.cooldown = 0, p.magickCd = {};
 }
 
-StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, bool ring, const GameData& gd, const Arena& arena, bool capture) {
+StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, bool circle, const GameData& gd, const Arena& arena, bool capture) {
     StructurePlan plan{shieldStructure(spell), withoutShield(spell), {}};
     const auto& d = gd.structure(plan.kind);
     bool mines = plan.kind == StructureKind::Mine;
@@ -428,22 +431,18 @@ StructurePlan planStructure(const ElementSet& spell, vec2 pos, float facing, boo
             if (b - a >= std::min(kShortest, 2 * halfLen - kGrain) && plan.boxes.size() < 16) plan.boxes.push_back({at + along * ((a + b) / 2), angle, {(b - a) / 2, d.halfThickness}});
         }
     };
-    if (ring) {
-        int n = mines ? 7 : 8;
-        float r = d.ringRadius, half = r * std::tan(kPi / n) * 0.98f;
-        for (int i = 0; i < n; ++i) {
-            float a = facing + 2 * kPi * i / n;
-            place(pos + dirFromAngle(a) * r, wrapAngle(a + kPi / 2), mines ? d.halfLength : half); // wrapped: snapshots hold no more than one turn
-        }
-        return plan;
+    float r = circle ? gd.barriers.circleRadius : d.radius;
+    if (!circle && !mines) { // something is in the way: closer to the caster
+        float closer = r;
+        while (closer - 0.1f > kClosestWall && !room(pos + dirFromAngle(facing) * closer)) closer -= 0.1f;
+        if (room(pos + dirFromAngle(facing) * closer)) r = closer; // otherwise only the sides can stand
     }
-    vec2 f = dirFromAngle(facing), side{-f.y, f.x};
-    if (mines)
-        for (int i = 0; i < gd.mines.count; ++i) place(pos + f * d.distance + side * (gd.mines.spacing * (i - (gd.mines.count - 1) * 0.5f)), facing, d.halfLength);
-    else {
-        float dist = d.distance; // something is in the way: closer to the caster
-        while (dist - 0.1f > kClosestWall && !room(pos + f * dist)) dist -= 0.1f;
-        place(pos + f * dist, wrapAngle(facing + kPi / 2), d.halfLength);
+    // An odd number for the half circle: one piece faces the cursor squarely, so a beam from there goes back to where it came from
+    const int n = circle ? 8 : mines ? gd.mines.count : 5;
+    const float step = (circle ? 2 * kPi : kPi) / float(n), half = mines ? d.halfThickness : r * std::tan(step / 2) * 0.98f;
+    for (int i = 0; i < n; ++i) {
+        const float a = facing + step * (circle ? float(i) : float(i) - float(n - 1) * 0.5f);
+        place(pos + dirFromAngle(a) * r, wrapAngle(a + kPi / 2), half); // wrapped: snapshots hold no more than one turn
     }
     return plan;
 }

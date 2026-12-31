@@ -3,6 +3,7 @@
 #include "types.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace wz::look {
 
@@ -65,7 +66,12 @@ inline const TeamColours teamColours[kTeamColours] = {
       {"Yellow", rgba(250, 230, 96), rgba(132, 108, 0), {{1.0f, 0.74f, 0.03f}, {1.0f, 0.90f, 0.12f}}, {1.6f, 1.25f, 0.10f}}}},
 };
 inline int chosenTeamColours = 0; // from the settings. Only the main thread draws
-inline const Team& team(int t) { return teamColours[size_t(glm::clamp(chosenTeamColours, 0, kTeamColours - 1))].team[t & 1]; }
+// In a match we are always the first colour and the enemy the second one, whichever team we are in. -1 = no match: the teams have their own colours
+inline int ownTeam = -1, ownSlot = -1;
+inline int side(int t) { return ownTeam < 0 ? t & 1 : (t & 1) != ownTeam; }
+inline const Team& team(int t) { return teamColours[size_t(glm::clamp(chosenTeamColours, 0, kTeamColours - 1))].team[side(t)]; }
+inline std::string teamTitle(int t) { return ownTeam < 0 ? std::string(team(t).name) + " team" : side(t) ? "Enemy team" : "Your team"; } // the name of a colour would be wrong for one half of the players
+inline int colourPlace(int slot) { return ownSlot < 0 ? slot : slot == ownSlot ? 0 : slot == 0 ? ownSlot : slot; } // everyone for themselves: we have the first colour, blue, and whoever it belongs to gets ours
 
 // ---- how well something can be read: the contrast of the W3C, 1 to 21. 4.5 is enough for text, 3 for large text and symbols
 inline float brightness(Colour c) {

@@ -76,8 +76,6 @@ TEST(a_strong_push_carries_over_the_edge_and_the_pusher_gets_the_kill) {
         w.spawn(id, {{4.2f, 0}, 0});
         w.spawn(by, {{-10, 0}, 0});
         w.actors[id].protect = 0;
-        w.actors[id].ward = 200; // a ward saves nobody from falling
-        w.actors[id].wardTime = 100;
         float wanted = strong ? 12.f : gd.wizard.fallPush - 0.3f;
         w.hit(id, by, w.payload(spell({Earth})), 0.1f, {1, 0}, wanted / gd.elements[int(Earth)].knockback);
         w.events.clear();
@@ -269,7 +267,7 @@ TEST(no_mines_on_the_points_in_capture) {
     ElementSet s = spell({Shield, Arcane});
     auto onPoint = [&](bool capture) {
         int n = 0;
-        for (const Obb& b : planStructure(s, {-3, 0}, 0, true, testData(), a, capture).boxes) n += glm::length(b.pos) < testData().capture.radius;
+        for (const Obb& b : planStructure(s, {-3, 0}, 0, false, testData(), a, capture).boxes) n += glm::length(b.pos) < testData().capture.radius;
         return n;
     };
     CHECK(onPoint(false) > 0 && onPoint(true) == 0);

@@ -28,6 +28,7 @@ Element mineElement(const ElementSet& s);
 
 // The spell without its Shield elements.
 ElementSet withoutShield(const ElementSet& s);
+ElementSet wallExtras(const ElementSet& s); // what bursts out of a wall of Earth or Ice when it breaks: all that is neither
 
 // Order-independent comparison.
 bool sameElements(const ElementSet& a, const ElementSet& b);

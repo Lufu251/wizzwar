@@ -16,6 +16,7 @@ struct Outcome {
     float damage = 0, damageMost = 0; // to one wizard who is neither wet nor frozen. Per second if "sustained"
     float healing = 0;                // the same way
     bool sustained = false;
+    bool circle = false; // a barrier all around instead of half around
 };
 
 Outcome castForward(const ElementSet& s, const GameData& gd);

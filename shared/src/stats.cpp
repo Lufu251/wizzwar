@@ -16,7 +16,7 @@ std::string spellGroup(const SpellKey& k) {
         if (e != Element::None) s.add(e);
     const bool shield = s.has(Element::Shield);
     if (k.way == Way::Magick) return magickName(k.magick);
-    if (k.way == Way::Self) return shield ? "Shield on oneself" : "On oneself";
+    if (k.way == Way::Self) return shield ? "Shield on oneself" : s.has(Element::Life) ? "On oneself" : "Burst"; // the same as around oneself
     if (shield) {
         static constexpr const char* n[] = {"Barrier", "Wall", "Storm wall", "Mines"};
         return n[size_t(shieldStructure(s))];
@@ -49,7 +49,7 @@ std::string spellTitle(const SpellName& s) {
         const StructureKind k = shieldStructure(s.elems);
         return k == StructureKind::Mine ? mines[size_t(mineElement(s.elems))] : n[size_t(k)];
     }
-    if (s.way == Way::Self) return "Burst"; // casting on oneself also strikes whoever is close
+    if (s.way == Way::Self) return "Burst"; // strikes everyone close, like a cast around oneself
     Cause c;
     c.way = s.way;
     c.spell = s.elems;

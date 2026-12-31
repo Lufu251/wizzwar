@@ -81,10 +81,12 @@ TEST(stats_friends_and_oneself_are_kept_apart) {
     f.cast(0, {Fire, Fire}, BtnCast, a + dir * 9.f, 20);
     const SpellStats& s = f.of(key(Way::Forward, {Fire, Fire}));
     CHECK(s.hits == 0 && s.friendHits == 1 && s.damage == 0 && s.friendDamage > 1);
+    f.run(1);
+    f.cast(0, {Shield, Earth, Arcane}, BtnCast, a + dir * 9.f);
     f.m.world.actors[0].health = 1;
-    f.cast(0, {Arcane, Arcane}, BtnSelf, a);
+    for (Structure& w : f.m.world.structures) w.health = 0; // a wall that bursts
     f.run(0.1f);
-    const SpellStats& own = f.of(key(Way::Self, {Arcane, Arcane}));
+    const SpellStats& own = f.of(key(Way::Forward, {Shield, Earth, Arcane}));
     CHECK(own.selfHits == 1 && own.selfKills == 1 && own.kills == 0 && own.selfDamage <= 1.01f); // no more than there was to take
     CHECK(f.m.record.player(0)->selfKills == 1);
 }
@@ -139,7 +141,7 @@ TEST(stats_know_whose_barrier_sent_a_beam_back) {
     f.place(1, a + dir * 6.f);
     f.m.world.actors[1].core.facing = angleOf(-dir);
     f.cast(1, {Shield}, BtnCast, a);
-    REQUIRE(f.m.world.structures.size() == 1);
+    REQUIRE(f.m.world.structures.size() == 5);
     f.m.world.actors[0].health = 1;
     f.cast(0, {Arcane, Arcane}, BtnCast, a + dir * 9.f, 30);
     const SpellStats& s = f.of(key(Way::Forward, {Arcane, Arcane}));

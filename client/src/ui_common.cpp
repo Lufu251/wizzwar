@@ -82,6 +82,12 @@ void Ui::begin(SDL_Window* window, glm::vec2 size, float dt) {
     ImGuiIO& io = ImGui::GetIO();
     m_size = glm::max(size, glm::vec2(1));
     look::chosenTeamColours = m_settings.teamColours;
+    { // who we are in the match on the screen
+        const bool match = (m_session.state == Session::State::Match || m_session.state == Session::State::Lost) && m_session.arena;
+        const RosterEntry* me = match ? m_session.known(m_session.slot) : nullptr;
+        look::ownSlot = me ? me->slot : -1;
+        look::ownTeam = me && isTeamMode(m_session.matchInfo.mode) ? me->team & 1 : -1;
+    }
     m_scale = std::min(m_size.y / 1080, m_size.x / 1500) * m_settings.uiScale;
     m_scale = std::max(m_scale, 0.4f);
     io.DisplaySize = {m_size.x, m_size.y};

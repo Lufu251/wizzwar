@@ -15,13 +15,13 @@ struct Sight {
         bool here = false; // alive
         u8 team = 0;
         vec2 pos{0}, vel{0};
-        float facing = 0, health = 0, ward = 0, castTime = 0;
+        float facing = 0, health = 0, castTime = 0;
         u16 resist = 0;
         bool wet = false, frozen = false, chilled = false, burning = false, safe = false; // safe: just returned, nothing can hurt them
         CastState cast = CastState::None;
         ElementSet queue, spell;
     };
-    struct Thing { StructureKind kind; ElementSet spell; Obb box; u8 owner; };
+    struct Thing { StructureKind kind; ElementSet spell; Obb box; u8 owner; bool breaking; }; // breaking: a wall that is about to
     struct Shot { u16 id; u8 owner; vec2 pos, vel; float radius; };
     struct Zone { Magick kind; vec2 pos; float radius; u8 owner; }; // a magick that stays, or a meteor about to land
     u32 tick = 0;
@@ -110,7 +110,7 @@ private:
     void attacks(const Scene& c, Plan& best);
     void magicks(const Scene& c, Plan& best);
     void help(const Scene& c, Plan& best);
-    void protect(const Scene& c, Plan& best);                 // against what is happening to them: wards, water, walls
+    void protect(const Scene& c, Plan& best);                 // against what is happening to them: wards, water and fire, barriers, walls
     void notice(const Scene& c);                              // what is being cast at them, and what it does
     float cover(const Scene& c) const;                        // how much they want to be out of sight, 0..1
     float shelter(const Scene& c, const ElementSet& wall, u8 from) const; // share of the free lines to them that a wall here would close
@@ -146,7 +146,9 @@ private:
     bool m_dodgeShot = false; // a rock or shard, not a beam
     std::array<u32, 8> m_judged{}; // the last things it decided about whether to dodge: several can come at once
     u32 m_nextJudged = 0;
-    float m_beamed = 0; // hit by a beam
+    float m_beamed = 0;       // hit by a beam
+    vec2 m_beamFrom{0};       // and from where
+    float m_crossed = 0;      // by several, from more than one side
     std::array<float, kElementCount> m_cast{}; // what enemies in sight have cast lately, by element. Fades
     float m_lost = 0, m_health = 0;            // health lost lately, which fades too, and the health a tick ago
     float m_walled = 0;                        // seconds until they think of another wall

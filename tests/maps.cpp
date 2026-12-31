@@ -380,7 +380,7 @@ TEST(maps_walls_never_stand_in_the_wrong_place) {
         for (int k = 0; k < 20000 && casts < 1200; ++k) {
             vec2 at = vec2(u(r), u(r)) * a.half;
             if (a.blocked(at, gd.wizard.radius)) continue;
-            const bool ring = casts % 2, solid = casts % 4 < 2;
+            const bool ring = casts % 2, solid = !ring && casts % 4 < 2; // only barriers stand all around
             StructurePlan plan = planStructure(solid ? spell({Shield, Earth}) : spell({Shield}), at, u(r) * kPi, ring, gd, a);
             ++casts;
             none += plan.boxes.empty();
@@ -394,7 +394,7 @@ TEST(maps_walls_never_stand_in_the_wrong_place) {
                     wrong += glm::length(p - q) > 0.06f || a.overGap(p) || (solid ? a.blocked(p, 0) : a.hitsTall(p, 0)) || !a.lineOfSight(at, p);
                 }
             }
-            cut += length < (ring ? 15.f : 3.6f);
+            cut += length < (ring ? 15.f : 6.f);
             if (solid) { // whoever cast it is not caught in the stone
                 PlayerCore p;
                 p.alive = true;

@@ -10,13 +10,13 @@
   // "lead": how well they aim at where somebody is going to be, 0..1. The aim is fixed a moment before a rock leaves: a late step aside always helps
   // Their spells do exactly what the same spells of a wizard do.
   "enemies": {
-    "thrower":     { "health": 65,  "speed": 0.62, "turn": 0.6,  "size": 1.0,  "warning": 0.8, "pause": [1.0, 1.9], "lead": 0.9 },
-    "frostbinder": { "health": 70,  "speed": 0.80, "turn": 0.8,  "size": 1.0,  "warning": 0.9, "pause": [0.6, 1.4], "lead": 0.7 },
-    "bulwark":     { "health": 140, "speed": 0.60, "turn": 0.05, "size": 1.25, "warning": 1.0, "pause": [1.2, 2.0], "lead": 0.0 },
-    "sapper":      { "health": 45,  "speed": 0.95, "turn": 1.0,  "size": 0.85, "warning": 0.8, "pause": [2.0, 3.2], "lead": 0.7 },
-    "mender":      { "health": 60,  "speed": 0.80, "turn": 0.9,  "size": 1.0,  "warning": 0.7, "pause": [0.9, 1.6], "lead": 0.0 },
-    "rusher":      { "health": 80,  "speed": 0.72, "turn": 1.0,  "size": 1.08, "warning": 0.85, "pause": [1.4, 2.4], "lead": 0.4 },
-    "lich":        { "health": 720, "speed": 0.70, "turn": 0.8,  "size": 1.4,  "warning": 1.1, "pause": [0.7, 1.5], "lead": 0.7 }
+    "thrower":     { "health": 65,  "speed": 0.62, "turn": 0.4,   "size": 1.0,  "warning": 0.8, "pause": [1.0, 1.9], "lead": 0.9 },
+    "frostbinder": { "health": 70,  "speed": 0.80, "turn": 0.533, "size": 1.0,  "warning": 0.9, "pause": [0.6, 1.4], "lead": 0.7 },
+    "bulwark":     { "health": 140, "speed": 0.60, "turn": 0.033, "size": 1.25, "warning": 1.0, "pause": [1.2, 2.0], "lead": 0.0 },
+    "sapper":      { "health": 45,  "speed": 0.95, "turn": 0.667, "size": 0.85, "warning": 0.8, "pause": [2.0, 3.2], "lead": 0.7 },
+    "mender":      { "health": 60,  "speed": 0.80, "turn": 0.6,   "size": 1.0,  "warning": 0.7, "pause": [0.9, 1.6], "lead": 0.0 },
+    "rusher":      { "health": 80,  "speed": 0.72, "turn": 0.667, "size": 1.08, "warning": 0.85, "pause": [1.4, 2.4], "lead": 0.4 },
+    "lich":        { "health": 720, "speed": 0.70, "turn": 0.533, "size": 1.4,  "warning": 1.1, "pause": [0.7, 1.5], "lead": 0.7 }
   },
   "lich": {
     "healthMore": 0.85,  // for each further wizard, as a share of the health above. The only enemy that grows

@@ -714,11 +714,7 @@ void Fx::hitEffects(const GameEvent& e, u8 me) {
     float weight = mine ? 1.f : byMe ? 0.7f : 0.45f;
     addTrauma(e.pos, r.trauma * weight);
     addKick(e.pos, dir, r.kick * weight);
-    if (e.flags & HitWarded) { // the ward took it
-        wardHit[e.actor] = time;
-        scatter(Element::Shield, body, dir, sustained ? 3 : 10, 4, 0.24f, 0.5f);
-        hitSound(Element::Shield, e.pos, sustained ? 0.4f : 1.f);
-    } else for (int i = 0; i < e.elems.n; ++i)
+    for (int i = 0; i < e.elems.n; ++i)
         if (Element el = e.elems.e[size_t(i)]; el != Element::Earth && (i == 0 || el != e.elems.e[size_t(i - 1)])) hitSound(el, e.pos, sustained ? 0.55f : 1.f);
     if (!sustained || r.level == HitLevel::Lethal) sound("bodyHit", Sound::BodyHit, e.pos, 0.45f + 0.18f * float(r.level), 1.25f - 0.16f * float(r.level));
     if (r.thump > 0.2f) sound("thump", Sound::Thump, e.pos, r.thump * (mine || byMe ? 1.f : 0.6f), 1.15f - 0.1f * float(r.level));

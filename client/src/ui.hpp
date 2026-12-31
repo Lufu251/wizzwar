@@ -143,7 +143,7 @@ private:
     void teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col); // a moon or a sun
     void effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r);
     void pingSign(ImDrawList* d, Signal s, glm::vec2 c, float r);
-    void shapeSign(ImDrawList* d, SpellShape s, const ElementSet& e, glm::vec2 c, float r, bool around = false); // how a spell looks, as a small drawing
+    void shapeSign(ImDrawList* d, SpellShape s, const ElementSet& e, glm::vec2 c, float r, bool circle = false); // how a spell looks, as a small drawing
     // ui_match.cpp
     void scoreboard(const WorldView& v);
     void summary(const WorldView& v);
@@ -179,7 +179,7 @@ private:
     void bookMagicks(const GameData& gd);
     void bookEffects(const GameData& gd);
     void bookBasics();
-    void outcomeCard(const Outcome& o, const ElementSet& s, const char* how, glm::vec2 size, bool around = false);
+    void outcomeCard(const Outcome& o, const ElementSet& s, const char* how, glm::vec2 size);
     const GameData* rules();     // of the server we are on, otherwise of the files next to the game. null = damaged
     MagickSet taken();           // the chosen magicks for which there is a slot
     void chooseMagicks();

@@ -22,7 +22,7 @@ struct CameraTuning {              // data/effects/effects.json, "camera"
 class CameraRig {
 public:
     CameraTuning tune;
-    float wantedDistance = kCameraDistance;
+    float wantedDistance = kCameraDistance; // only the spell gallery changes it
     float zoom = 1;      // multiplies the distance for a moment
     bool glide = false;  // never jumps to a target that is far away
 

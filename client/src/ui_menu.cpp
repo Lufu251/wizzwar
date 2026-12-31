@@ -1562,16 +1562,17 @@ void Ui::settingsMenu() {
             s.uiScale = ui;
             settingsChanged = true;
         }
-        combo("Team colours", s.teamColours, {{look::teamColours[0].name, 0}, {look::teamColours[1].name, 1}, {look::teamColours[2].name, 2}}, "Blue and orange helps with red-green colour blindness, purple and yellow differ the most in brightness. A moon and a sun always stand for the teams as well.");
+        combo("Team colours", s.teamColours, {{look::teamColours[0].name, 0}, {look::teamColours[1].name, 1}, {look::teamColours[2].name, 2}}, "Blue and orange helps with red-green colour blindness, purple and yellow differ the most in brightness. In a match the first colour is always you and your team, the second one the enemy. A moon and a sun stand for them as well.");
         { // how they look
             const float h = px(40), w = (ImGui::GetContentRegionAvail().x - px(356)) / 2;
             const ImVec2 o{ImGui::GetCursorScreenPos().x + px(350), ImGui::GetCursorScreenPos().y};
             ImDrawList* d = ImGui::GetWindowDrawList();
-            for (int t = 0; t < 2; ++t) {
-                const Box b{o.x + float(t) * (w + px(6)), o.y, o.x + float(t) * (w + px(6)) + w, o.y + h};
+            for (int i = 0; i < 2; ++i) {
+                const int t = look::side(i); // the first colour on the left, in a match too
+                const Box b{o.x + float(i) * (w + px(6)), o.y, o.x + float(i) * (w + px(6)) + w, o.y + h};
                 plate(d, b, look::team(t).fill, look::team(t).text, look::cornerSmall);
                 teamSign(d, t, {b.x0 + px(26), o.y + h / 2}, px(12), look::white);
-                text(d, m_title, px(look::body), {b.middle().x, o.y + px(9)}, look::white, std::string(look::team(t).name) + " team", 0.5f, false);
+                text(d, m_title, px(look::body), {b.middle().x, o.y + px(9)}, look::white, look::teamTitle(t), 0.5f, false);
             }
             ImGui::Dummy({1, h});
         }
@@ -1655,8 +1656,8 @@ void Ui::settingsMenu() {
         };
         heading("Casting");
         line(Action::Cast, "Casts the elements towards the cursor. Hold it to charge a rock or to keep a beam or spray going.");
-        line(Action::AreaModifier, "Hold it while you cast: the spell bursts all around you.");
-        line(Action::SelfCast, "Casts on yourself: heals, shields and resistances.");
+        line(Action::AreaModifier, "Hold it while you cast: the spell bursts all around you, over everyone but you.");
+        line(Action::SelfCast, "Casts on yourself and never hurts you: Life heals, Shield protects, Water puts out flames and Fire dries. The rest bursts around you.");
         line(Action::Magick, "Casts a magick you took along, once its elements are queued.");
         line(Action::Clear, "Throws away the elements that are not cast yet.");
         heading("Other");

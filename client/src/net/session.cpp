@@ -369,16 +369,16 @@ std::vector<vec2> Session::otherWizards() const {
             if (a.id != slot && (a.status & StAlive)) v.push_back(a.pos);
     return v;
 }
-u32 Session::newestShield(u32 before) const {
+u32 Session::newestSet(bool mines, u32 before) const {
     u32 cast = 0;
     for (const GhostWall& g : ghostWalls)
-        if (g.inputSeq < before && isShield(g.look.kind)) cast = std::max(cast, g.castSeq);
+        if (g.inputSeq < before && isShield(g.look.kind) != mines) cast = std::max(cast, g.castSeq);
     return cast;
 }
 // before: only count our own unconfirmed walls that an input older than this one raised
 std::vector<Obb> Session::walls(u32 before) const {
     std::vector<Obb> v;
-    u32 newest = newestShield(before); // it replaces the one before, as on the server
+    const u32 newest = newestSet(false, before);
     if (!m_snaps.empty())
         for (const StructureState& s : m_snaps.back().structures)
             if (s.kind == StructureKind::SolidWall && !(newest && s.owner == slot)) v.push_back(s.box);
@@ -471,7 +471,7 @@ std::vector<CastEvent> Session::step(InputCmd in) {
         if (c.kind == CastKind::Fail) continue;
         applySwap(m_others, c);
         m_predicted.push_back({c.seq, in.seq});
-        if (c.kind == CastKind::Structure || (c.kind == CastKind::Area && c.spell.has(Element::Shield))) predictStructure(c, in.seq);
+        if (c.kind == CastKind::Structure || raisesCircle(c)) predictStructure(c, in.seq);
         if (c.kind == CastKind::Lightning) predictLightning(c);
         if (c.kind == CastKind::Magick && (c.magick == Magick::Teleport || c.magick == Magick::Swap)) m_prevSelf.pos = self.pos;
         if (c.kind != CastKind::Projectile) continue;
@@ -485,7 +485,7 @@ std::vector<CastEvent> Session::step(InputCmd in) {
 }
 
 void Session::predictStructure(const CastEvent& c, u32 inputSeq) {
-    StructurePlan plan = planStructure(c.spell, c.pos, c.facing, c.kind == CastKind::Area, *gd, *arena, matchInfo.mode == Mode::Capture);
+    StructurePlan plan = planStructure(c.spell, c.pos, c.facing, raisesCircle(c), *gd, *arena, matchInfo.mode == Mode::Capture);
     m_wallBorn[c.seq] = m_now;
     while (m_wallBorn.size() > 64) m_wallBorn.erase(m_wallBorn.begin());
     for (size_t i = 0; i < plan.boxes.size(); ++i) {
@@ -767,11 +767,11 @@ WorldView Session::view(float alpha) const {
         s.id = u16(50000 + s.castSeq % 900 * 16 + s.index); // the same before and after the server has confirmed it
         v.structures.push_back(s);
     };
-    const u32 newest = newestShield();
+    const u32 wall = newestSet(false), mines = newestSet(true);
     for (const StructureState& s : now.structures)
-        if (s.owner == slot && !(newest && isShield(s.kind))) s.castSeq ? own(s) : v.structures.push_back(s); // what a mine left behind is not predicted
+        if (s.owner == slot && !(wall && isShield(s.kind)) && !(mines && s.kind == StructureKind::Mine)) s.castSeq ? own(s) : v.structures.push_back(s); // what a mine left behind is not predicted
     for (const GhostWall& g : ghostWalls)
-        if (!isShield(g.look.kind) || g.castSeq == newest) own(g.look);
+        if (g.castSeq == (isShield(g.look.kind) ? wall : mines)) own(g.look);
     return v;
 }
 

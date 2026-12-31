@@ -140,14 +140,14 @@ void Ui::matchNews(const WorldView& v) {
         const int goal = mode == Mode::Capture ? m_session.matchInfo.scoreToWin : m_session.matchInfo.killsToWin;
         const int now = v.teamScore[0] == v.teamScore[1] ? -1 : v.teamScore[1] > v.teamScore[0];
         if (now >= 0 && now != m_leader) { // only when it turns, and not all the time in a close match
-            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = duel() ? std::string(now == mine ? "You take the lead" : "Your rival takes the lead") : now == mine ? "Your team takes the lead" : std::string(look::team(now).name) + " team takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
+            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = duel() ? std::string(now == mine ? "You take the lead" : "Your rival takes the lead") : now == mine ? "Your team takes the lead" : "The enemy team takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
             m_leader = now;
         }
         for (int t = 0; t < 2 && !m_toldPoint; ++t) {
             const int left = goal - v.teamScore[t];
             if (goal < 3 || left <= 0 || left > (mode == Mode::Capture ? goal / 10 : 1)) continue;
             m_toldPoint = true;
-            const std::string who = duel() ? t == mine ? "You" : "Your rival" : t == mine ? "Your team" : std::string(look::team(t).name) + " team";
+            const std::string who = duel() ? t == mine ? "You" : "Your rival" : t == mine ? "Your team" : "The enemy team";
             m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + (duel() && t == mine ? " need one more kill" : " needs one more kill"), .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
         }
     } else {
@@ -515,7 +515,7 @@ void Ui::playerTable(const WorldView& v, bool details, bool narrow) {
                 teamSign(ImGui::GetWindowDrawList(), team, {o.x + px(12), o.y + px(13)}, px(11), look::team(team).text);
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(32));
                 ImGui::PushFont(m_title, px(strong));
-                ImGui::TextColored(vec(look::team(team).text), "%s team: %d", look::team(team).name, v.teamScore[team & 1]);
+                ImGui::TextColored(vec(look::team(team).text), "%s: %d", look::teamTitle(team).c_str(), v.teamScore[team & 1]);
                 ImGui::PopFont();
             }
             const bool me = p.slot == m_session.slot;
@@ -648,7 +648,7 @@ void Ui::summary(const WorldView& v) {
         who = std::format("You reached wave {}", v.round);
         col = won ? gold : bright;
     } else if (v.winner != kNoActor && teams) {
-        who = std::string(look::team(v.winner).name) + " team wins!";
+        who = (me && me->team != v.winner ? "The enemy team" : look::teamTitle(v.winner)) + " wins!";
         col = look::team(v.winner).text;
         won = me && me->team == v.winner;
         if (duel()) {

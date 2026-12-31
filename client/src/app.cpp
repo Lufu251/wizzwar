@@ -16,7 +16,7 @@ namespace wz {
 // A line-based script that plays the game, used for automated checks and screenshots:
 //   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard] | duel 0|1 | best GROUP WAVE | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
-//   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
+//   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z (gallery) | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
@@ -270,7 +270,6 @@ int runApp(const AppOptions& opt) {
                     }
                 }
             }
-            if (e.type == SDL_EVENT_MOUSE_WHEEL && !ui.wantsMouse()) scene.zoom(e.wheel.y);
             input.handle(e, settings.keys, ui.wantsMouse(), ui.wantsKeyboard());
         }
 
@@ -595,6 +594,7 @@ int runApp(const AppOptions& opt) {
             if (!opt.headless || ui.showDebug) gallery->panel(tune, renderer.times());
             if (!gallery->otherArena.empty()) openGallery(std::string(gallery->otherArena));
         } else if (inMatch) {
+            scene.resetZoom(); // the gallery may have changed it
             // Slow motion for the kill that decides the match. Only the picture is late; it catches up afterwards.
             bool over = session.view(1).phase == Phase::MatchEnd;
             if (session.matchInfo.mode == Mode::LastWizardStanding && session.view(1).phase == Phase::RoundEnd)

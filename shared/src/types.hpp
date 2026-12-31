@@ -40,7 +40,7 @@ constexpr MagickSet kDefaultMagicks = magickBit(Magick::Teleport) | magickBit(Ma
 enum class Form : u8 { Barrier, Projectile, Beam, Lightning, Spray, None };
 enum class ProjectileKind : u8 { Rock, Shard };
 enum class StructureKind : u8 { Barrier, SolidWall, StormWall, Mine, Field, Bomb, Count }; // Field: what a mine leaves on the ground. Bomb: goes off by itself, like a mine: what is left of a champion
-constexpr bool isShield(StructureKind k) { return k <= StructureKind::StormWall; } // a wizard has only one of these on the ground
+constexpr bool isShield(StructureKind k) { return k <= StructureKind::StormWall; } // a wizard has only one set of these on the ground, and one of mines
 
 enum class Mode : u8 { Sandbox, TeamDeathmatch, LastWizardStanding, Capture, LongNight };
 constexpr int kModeCount = 5;

@@ -18,7 +18,7 @@ enum class EventType : u8 {
     MeteorHit,
     MagickHit,   // Thunderbolt strikes, or a Vortex bursts: value = Magick, a = radius
     MineBlast,
-    StructureBreak,
+    StructureBreak, // value = StructureKind, a = angle. flags: BreakBursts
     Damage,      // value = amount * 10 for actor, other = attacker
     Heal,
     Freeze,
@@ -34,9 +34,8 @@ enum class EventType : u8 {
 
 enum HitFlags : u8 {
     HitLethal = 1,
-    HitWarded = 2,    // the ward took all of it
-    HitSustained = 4, // sum of a spray, beam or storm wall since the last such event
-    HitCracked = 8,   // Earth on a frozen wizard: extra damage
+    HitSustained = 2, // sum of a spray, beam or storm wall since the last such event
+    HitCracked = 4,   // Earth on a frozen wizard: extra damage
 };
 
 enum DeathFlags : u8 {
@@ -48,6 +47,7 @@ enum DeathFlags : u8 {
     DeathBomb = 32,     // what came out of a fallen champion
 };
 
+constexpr u8 BreakBursts = 1; // of StructureBreak: its other elements strike whoever is close
 constexpr u8 ImpactProtected = 1; // of Impact: whoever it hit cannot be hurt yet
 constexpr u8 MagickRunning = 1; // cast before the receiver came: only what is left of it
 
@@ -84,11 +84,9 @@ struct Actor {
     MagickSet magicks = kAllMagicks; // taken along; every life starts with these
     PlayerCore core;
     float health = 0;
-    float ward = 0, wardTime = 0;
     u16 resistMask = 0;
     float resistTime = 0;
     float regen = 0, regenTime = 0; // heal shield: health per second and seconds left
-    float tired = 0;       // health from its own healing, mines and walls lately. The more, the less the next healing does
     float wet = 0, burn = 0, freezeImmune = 0;
     u8 burnSource = kNoActor;
     bool burnReflected = false, lastHitReflected = false; // by a beam that came off a barrier
@@ -102,7 +100,7 @@ struct Actor {
     bool left = false;       // the body of someone who has left the field: not a player any more, gone in a moment
     float deadTime = 0;
     float shownDamage = 0, shownHeal = 0; // collected until the next damage number
-    struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; bool warded = true; } sustained; // same, for the Hit event
+    struct { float damage = 0; vec2 dir{0}; ElementSet elems; u8 by = kNoActor; } sustained; // same, for the Hit event
     std::array<vec2, 32> history{};
 };
 
@@ -199,7 +197,8 @@ private:
     GameEvent& emit(EventType t, u8 actor, vec2 pos);
     void onCast(u8 id, const CastEvent& c, u32 viewTick);
     void castLightning(u8 id, const CastEvent& c, u32 viewTick);
-    void castStructure(u8 id, const CastEvent& c, bool ring);
+    void castStructure(u8 id, const CastEvent& c);
+    void burstAround(u8 id, const CastEvent& c, const Payload& p); // everyone close but the caster
     void castArea(u8 id, const CastEvent& c);
     void castSelf(u8 id, const CastEvent& c);
     void castMagick(u8 id, const CastEvent& c);
@@ -223,9 +222,9 @@ private:
     void forget(u8 id); // everything of this wizard that is still around
     void damageStructure(Structure& s, float amount);
     void damageStructure(Structure& s, const Payload& p, float scale); // stone withstands stone better than anything else
-    void healTiring(u8 id, float amount); // gets weaker the more often it happens
     void removeDeadStructures();
     void explodeMine(const Structure& s);
+    void burstWalls(const std::vector<Structure>& pieces); // that broke at the same moment
     void freeze(u8 id, float duration);
     void countHit(u8 victim, u8 attacker);
     float might(u8 victim, u8 attacker) const { return victim < kMaxPlayers && attacker < kMaxActors && actors[attacker].foe != Foe::None ? actors[attacker].power.damage : 1.f; } // among themselves they stay as they are
@@ -243,7 +242,6 @@ private:
     bool m_noCooldowns = false;
     bool m_reflected = false; // the damage being dealt comes from a reflected beam
     bool m_burning = false;   // from flames on the victim. Only told to the players
-    bool m_placed = false; // the hit comes from a mine or a wall
     bool m_bomb = false;   // the hit comes from a fallen champion
     Cause m_cause;            // and from this cast
     u32 m_casts = 0;

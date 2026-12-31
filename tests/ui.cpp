@@ -10,6 +10,7 @@
 #include "wheel.hpp"
 #include <map>
 #include <random>
+#include <set>
 using namespace wz;
 using enum Element;
 
@@ -144,6 +145,25 @@ TEST(colours_of_the_teams_stay_apart_for_the_colour_blind) {
         for (glm::vec3 b : look::teamColours[2].team[1].robe) CHECK(lab(b).x - lab(a).x > 40);
 }
 
+TEST(red_is_always_the_enemy) {
+    const look::Team* t = look::teamColours[0].team; // blue, red
+    for (int own : {0, 1}) {
+        look::ownTeam = own;
+        CHECK(look::team(own).fill == t[0].fill && look::team(1 - own).fill == t[1].fill);
+        CHECK(look::teamTitle(own) == "Your team" && look::teamTitle(1 - own) == "Enemy team");
+    }
+    look::ownTeam = -1; // in the lobby the teams keep their names and colours
+    CHECK(look::team(0).fill == t[0].fill && look::team(1).fill == t[1].fill && look::teamTitle(1) == "Red team");
+    for (int own = 0; own < kMaxPlayers; ++own) { // everyone for themselves: we are blue, and nobody shares a colour
+        look::ownSlot = own;
+        CHECK(look::colourPlace(own) == 0);
+        std::set<int> all;
+        for (int s = 0; s < kMaxPlayers; ++s) all.insert(look::colourPlace(s));
+        CHECK(all.size() == size_t(kMaxPlayers) && *all.rbegin() == kMaxPlayers - 1);
+    }
+    look::ownSlot = -1;
+}
+
 // ---------------------------------------------------------------- messages
 
 TEST(news_never_replace_each_other) {
@@ -258,7 +278,7 @@ struct Field {
         w.deaths.clear();
         log.update(kDt);
         const Actor& a = w.actors[0];
-        effects.update(a.core, {a.wet, a.burn, a.ward > 0 ? a.wardTime : 0, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect, a.tired / testData().self.healReserve * testData().self.healRecovery}, u16(a.resistMask | (a.regenTime > 0 ? 1 << int(Life) : 0)));
+        effects.update(a.core, {a.wet, a.burn, a.resistMask ? a.resistTime : 0, a.regenTime, a.protect}, u16(a.resistMask | (a.regenTime > 0 ? 1 << int(Life) : 0)));
     }
     void run(float seconds) {
         for (int i = 0; i < int(seconds * kTickRate + 0.5f); ++i) step();
@@ -284,19 +304,14 @@ TEST(effects_count_down_like_on_the_server) {
     CHECK(f.effects.find(Effect::Kind::Safe));
     f.run(1.1f);
     CHECK(f.effects.all().empty());
-    f.cast(0, {Shield}, BtnSelf, {5, 0});
-    const Effect* ward = f.effects.find(Effect::Kind::Ward);
-    REQUIRE(ward);
-    CHECK(ward->left > testData().ward.duration - 0.3f && std::abs(ward->full - testData().ward.duration) < 0.1f);
-    f.run(4);
-    ward = f.effects.find(Effect::Kind::Ward);
-    CHECK(ward && std::abs(ward->left / ward->full - 0.5f) < 0.06f);
-    f.run(1);
     f.cast(0, {Shield, Fire}, BtnSelf, {5, 0});
     const Effect* resist = f.effects.find(Effect::Kind::Resist);
     REQUIRE(resist);
     CHECK(resist->mask == 1 << int(Fire));
-    f.run(1);
+    CHECK(resist->left > testData().ward.resistanceDuration - 0.3f && std::abs(resist->full - testData().ward.resistanceDuration) < 0.1f);
+    f.run(testData().ward.resistanceDuration / 2);
+    resist = f.effects.find(Effect::Kind::Resist);
+    CHECK(resist && std::abs(resist->left / resist->full - 0.5f) < 0.06f);
     f.cast(0, {Shield, Life}, BtnSelf, {5, 0});
     CHECK(f.effects.find(Effect::Kind::Healing));
     // Bad things from somebody else
@@ -335,7 +350,10 @@ TEST(damage_arcs_point_at_the_attacker) {
 }
 TEST(damage_what_we_do_to_ourselves_draws_no_arc) {
     Field f;
-    f.cast(0, {Cold}, BtnSelf, {5, 0});
+    f.cast(0, {Shield, Arcane}, BtnCast, {5, 0});
+    f.run(1);
+    f.w.actors[0].core.pos = f.w.structures[size_t(testData().mines.count / 2)].box.pos; // onto their own mine
+    f.run(0.2f);
     CHECK(f.w.actors[0].health < 100 && f.log.arcs().empty() && f.log.story(3).size() == 1);
 }
 TEST(damage_story_adds_up_to_what_was_lost) {
@@ -411,10 +429,11 @@ TEST(death_by_flames_mines_falls_magicks_and_oneself) {
         REQUIRE(f.death.type == EventType::Death);
         CHECK(f.story().how == "defeated you with Thunderbolt");
     }
-    { // our own fire
+    { // our own fire, from a wall that burst
         Field f;
-        f.w.actors[0].health = 9;
-        f.cast(0, {Fire}, BtnSelf, {5, 0});
+        f.w.actors[0].health = 18;
+        f.cast(0, {Shield, Earth, Fire}, BtnCast, {5, 0});
+        for (Structure& s : f.w.structures) s.health = 0;
         f.run(3);
         REQUIRE(f.death.type == EventType::Death);
         CHECK(f.story().own && f.death.other == 0 && f.story().how == "You burned in your own fire");
@@ -423,8 +442,10 @@ TEST(death_by_flames_mines_falls_magicks_and_oneself) {
         Field f;
         const u8 foe = f.add({5, 0}, 1);
         f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.2f);
+        f.cast(0, {Shield, Earth, Arcane}, BtnCast, {5, 0});
         f.w.actors[0].health = 1;
-        f.cast(0, {Cold}, BtnSelf, {5, 0});
+        for (Structure& s : f.w.structures) s.health = 0;
+        f.run(0.1f);
         REQUIRE(f.death.type == EventType::Death);
         CHECK(f.death.flags & DeathOwn && f.story().who == "P1" && f.story().how == "hurt you with Beam, your own spell did the rest");
     }
@@ -526,9 +547,12 @@ TEST(mixture_numbers_match_the_real_spells) {
         f.w.actors[0].health = 20;
         f.cast(0, {Life, Life}, BtnSelf, {5, 0});
         CHECK(near(castOnSelf(spell({Life, Life}), gd).healing, f.w.actors[0].health - 20, 0.6f));
+        const Outcome bolt = castOnSelf(spell({Cold, Lightning, Life}), gd);
+        CHECK(near(bolt.damageMost * rim, lost({Cold, Lightning, Life}, BtnSelf, 1.2f, 0, 0.1f), 1.5f));
         Field g;
-        g.cast(0, {Cold, Lightning}, BtnSelf, {5, 0});
-        CHECK(near(castOnSelf(spell({Cold, Lightning}), gd).damage, 100 - g.w.actors[0].health, 0.6f));
+        g.w.actors[0].health = 20;
+        g.cast(0, {Cold, Lightning, Life}, BtnSelf, {5, 0});
+        CHECK(near(bolt.healing, g.w.actors[0].health - 20, 0.6f));
         Field h;
         h.w.actors[0].health = 20;
         h.cast(0, {Shield, Life}, BtnSelf, {5, 0});
@@ -536,8 +560,19 @@ TEST(mixture_numbers_match_the_real_spells) {
         h.run(2);
         CHECK(near(castOnSelf(spell({Shield, Life}), gd).healing, (h.w.actors[0].health - before) / 2, 0.5f));
     }
+    { // a wall that bursts: right beside it, so a little less than most
+        for (Element e : {Lightning, Life}) {
+            Field f;
+            f.w.actors[0].health = 50;
+            f.w.actors[0].core.pos = {-0.7f, 0};
+            f.w.structures.push_back({99, 5, StructureKind::SolidWall, spell({Earth, e}), {{0.4f, 0}, kPi / 2, {1, 0.4f}}, 0, 5});
+            f.run(0.1f);
+            const Outcome o = castForward(spell({Shield, Earth, e}), gd);
+            CHECK(near(e == Life ? o.healing : -o.damage, f.w.actors[0].health - 50, 3) && std::abs(f.w.actors[0].health - 50) > 8);
+        }
+    }
     { // a storm wall and a mine
-        const float a = lost({Shield, Lightning}, BtnCast, gd.stormWall.distance, 0, 1);
+        const float a = lost({Shield, Lightning}, BtnCast, gd.stormWall.radius, 0, 1);
         CHECK(near(castForward(spell({Shield, Lightning}), gd).damage, a, 3));
     }
 }

@@ -17,6 +17,10 @@ static constexpr float kWallPause = 8;
 static constexpr float kRockWorth = 0.5f;   // of the damage of a rock that is about to come
 static constexpr float kWardSeconds = 4;    // how long a ward against an element is counted for. It lasts longer, but nobody casts the same for ever
 static constexpr float kWaterWorth = 1.5f; // of the damage by fire that it saves
+static constexpr float kHealUrgency = 3.5f;    // how much more than the health it gives healing is worth to somebody who is badly hurt
+static constexpr float kDrySeconds = 6;    // how long being wet is counted for
+static constexpr float kFreezeWorth = 28;  // health that being frozen costs, about
+static constexpr float kBreaksSoon = 1.5f; // seconds before the end of a wall in which they step away from it
 
 // ---------------------------------------------------------------- seeing
 
@@ -34,7 +38,6 @@ void Eyes::look(const World& w) {
         o.vel = a.core.vel + a.core.push;
         o.facing = a.core.facing;
         o.health = a.health;
-        o.ward = a.ward;
         o.castTime = a.core.castTime;
         o.resist = a.resistMask;
         o.wet = a.wet > 0, o.frozen = a.core.freeze > 0, o.chilled = a.core.chill > 0, o.burning = a.burn > 0, o.safe = a.protect > 0;
@@ -42,7 +45,7 @@ void Eyes::look(const World& w) {
         o.queue = a.core.queue, o.spell = a.core.spell;
     }
     s.things.clear();
-    for (const Structure& t : w.structures) s.things.push_back({t.kind, t.spell, t.box, t.owner});
+    for (const Structure& t : w.structures) s.things.push_back({t.kind, t.spell, t.box, t.owner, t.kind == StructureKind::SolidWall && (t.life < kBreaksSoon || t.health < 0.5f * w.gd.solidWall.health)});
     s.shots.clear();
     for (const Projectile& p : w.projectiles) s.shots.push_back({p.id, p.owner, p.pos, p.vel, p.radius});
     s.zones.clear();
@@ -134,8 +137,10 @@ void Bot::remember(const Scene& c) {
     m_danger.clear();
     for (const Sight::Thing& t : c.s.things) {
         if (!visible(c.w, from, t.box.pos, 2)) continue;
-        if (t.kind == StructureKind::SolidWall) m_walls.push_back(t.box);
-        else if (t.kind == StructureKind::Mine) {
+        if (t.kind == StructureKind::SolidWall) {
+            m_walls.push_back(t.box);
+            if (const ElementSet out = wallExtras(t.spell); t.breaking && !out.empty() && !out.has(Life)) m_danger.push_back({t.box.pos, c.w.gd.breaking.radius + 0.6f, 5});
+        } else if (t.kind == StructureKind::Mine) {
             if (mineElement(t.spell) != Life) m_danger.push_back({t.box.pos, c.w.gd.mineType(t.spell).triggerRadius + 0.5f, 25});
         } else if (t.kind == StructureKind::Field) m_danger.push_back({t.box.pos, t.box.half.x + 0.4f, 5});
         else if (t.kind == StructureKind::StormWall)
@@ -164,6 +169,7 @@ void Bot::notice(const Scene& c) {
 void Bot::watchOut(const Scene& c) {
     m_dodging = std::max(0.f, m_dodging - kDt);
     m_beamed = std::max(0.f, m_beamed - kDt);
+    m_crossed = std::max(0.f, m_crossed - kDt);
     m_walled = std::max(0.f, m_walled - kDt);
     notice(c);
     const vec2 from = c.s.wizards[c.self].pos;
@@ -199,7 +205,9 @@ void Bot::watchOut(const Scene& c) {
         if (len > reach || std::abs(wrapAngle(angleOf(to) - o.facing)) > (o.cast == CastState::Beam ? 0.12f + 0.7f / std::max(len, 1.f) : c.w.gd.spray.cone / 2 + 0.15f)) continue;
         if (o.cast == CastState::Beam) {
             if (m_beamed <= 0 && hostile(c, i)) m_target = i, m_targetTime = 0.8f;
+            if (m_beamed > 0 && glm::dot(m_beamFrom, to) > 0) m_crossed = 0.35f; // a half circle does not cover both
             m_beamed = 0.35f;
+            m_beamFrom = -to;
         }
         step(dirFromAngle(o.facing), o.pos, u32(100000 + int(i)) + u32(std::max(0.f, float(c.s.tick) - o.castTime * kTickRate) / 30) * 16, false);
     }
@@ -247,7 +255,7 @@ bool Bot::wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const {
     };
     const GameData& gd = c.w.gd;
     if (p.button == BtnArea) return !p.spell.has(Shield) && near(c.pos, gd.area.radius + 0.6f);
-    if (p.button == BtnSelf) return !p.spell.has(Shield) && !p.spell.has(Life) && near(c.pos, gd.self.burstRadius + 0.6f);
+    if (p.button == BtnSelf) return !p.spell.has(Shield) && p.spell.count(Life) < p.spell.n && near(c.pos, gd.area.radius + 0.6f);
     if (p.button == BtnMagick) switch (gd.findMagick(p.spell)) {
         case Magick::MeteorStorm: return near(at, gd.meteor.radius + 1.2f);
         case Magick::Thunderbolt: return near(at, gd.thunderbolt.radius + 1);
@@ -303,7 +311,7 @@ void Bot::attacks(const Scene& c, Plan& best) {
     const GameData& gd = c.w.gd;
     const Sight::Wizard& t = m_known[m_target].w;
     const vec2 at = guess(c, m_target);
-    const float far = std::max(0.3f, glm::length(at - c.pos)), left = t.health + t.ward + 12;
+    const float far = std::max(0.3f, glm::length(at - c.pos)), left = t.health + 12;
     const vec2 dir = (at - c.pos) / far;
     const bool clever = chance(c.skill.combos), open = clear(c, c.pos, at);
     const float moving = std::min(1.f, glm::length(t.vel) / gd.wizard.moveSpeed) * (t.frozen ? 0.f : 1.f);
@@ -429,9 +437,11 @@ float Bot::healing(const Scene& c, float health) const {
     const GameData& gd = c.w.gd;
     const float missing = gd.wizard.health - health;
     if (missing <= 12) return 0;
-    const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(c.skill.elements) * gd.self.healScale * std::max(0.f, 1 - c.me.tired / gd.self.healReserve));
-    // More and more urgent from 70 down to 35, where a single rock can be the end. Without anybody around there is time for it anyway
-    return gain * std::max(m_target != kNoActor ? 0.f : 0.6f, 1.8f * glm::clamp((70 - health) / 35, 0.f, 1.f));
+    const float gain = std::min(missing, gd.elements[size_t(Life)].heal * gd.stack(c.skill.elements) * gd.self.healShare);
+    // More and more urgent from 70 down to 35, where a single rock can be the end. Without anybody around there is time for it anyway.
+    // It cannot keep up with somebody who hits all the time: then a wall, a step aside or striking back is better
+    const float rate = gain / (gd.self.cooldown + float(c.skill.elements) * c.skill.pressTime + 0.15f), losing = m_lost / kLostFades;
+    return gain * std::max(m_target != kNoActor ? 0.f : 1.f, kHealUrgency * glm::clamp((70 - health) / 35, 0.f, 1.f)) * rate / std::max(rate, losing);
 }
 
 float Bot::cover(const Scene& c) const {
@@ -474,7 +484,6 @@ void Bot::protect(const Scene& c, Plan& best) {
     const float losing = std::max(5.f, m_lost / kLostFades); // per second
 
     if (danger && c.me.resistMask == 0 && c.me.regen <= 0) {
-        if (c.me.ward <= 0) consider(c, mix({Shield}, BtnSelf), gd.ward.absorb * 0.55f, gd.self.cooldown, best);
         const Element some[] = {Water, Cold, Lightning, Arcane, Earth, Fire};
         for (size_t i = 0; i < std::size(some); ++i)
             for (size_t k = i; k < std::size(some); ++k) {
@@ -486,32 +495,42 @@ void Bot::protect(const Scene& c, Plan& best) {
                 consider(c, p, losing * kWardSeconds * gd.ward.resistance * part, gd.self.cooldown, best);
             }
     }
-    if (c.me.burn > 0.3f && c.me.wet <= 0) { // being wet also keeps the next fire from catching, but is bad against lightning and cold
-        const float rate = gd.burning.dps * (c.me.resistMask >> int(Fire) & 1 ? 1 - gd.ward.resistance : 1.f);
-        const float saved = kWaterWorth * (rate * (c.me.burn + gd.burning.duration * 0.6f * share(Fire)) - 20 * (share(Lightning) + share(Cold)));
+    // The element that ends it, on oneself: alone, or with as much Life as they can add
+    auto rid = [&](Element e, float saved) {
+        if (saved <= 0) return;
         for (int life = 0; life < c.skill.elements; ++life) {
-            Plan p = life == 0 ? mix({Water}, BtnSelf) : life == 1 ? mix({Life, Water}, BtnSelf) : mix({Life, Life, Water}, BtnSelf);
+            Plan p = life == 0 ? mix({e}, BtnSelf) : life == 1 ? mix({Life, e}, BtnSelf) : mix({Life, Life, e}, BtnSelf);
             if (wouldHitFriend(c, p, c.pos)) continue;
             consider(c, p, saved + (life > 0 ? healing(c, c.me.health) * gd.stack(life) / gd.stack(c.skill.elements) : 0.f), gd.self.cooldown, best);
         }
+    };
+    if (c.me.burn > 0.3f) {
+        const float rate = gd.burning.dps * (c.me.resistMask >> int(Fire) & 1 ? 1 - gd.ward.resistance : 1.f);
+        rid(Water, kWaterWorth * rate * c.me.burn);
+    } else if (danger && c.me.wet > 1) { // only while somebody makes use of it
+        const float shock = c.me.resistMask >> int(Lightning) & 1 ? 0.f : losing * std::min(c.me.wet, kDrySeconds) * (gd.wet.lightningMultiplier - 1) * share(Lightning);
+        const float freeze = c.me.resistMask >> int(Cold) & 1 || c.me.freezeImmune > 0 ? 0.f : kFreezeWorth * share(Cold);
+        rid(Fire, shock + freeze);
     }
     if (!danger) return;
     if (m_beamed > 0) { // back to the sender
-        Plan p = mix({Shield}, BtnCast);
-        p.hold = 0.04f, p.target = m_target;
-        const bool one = std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.owner == c.self && t.kind == StructureKind::Barrier && glm::length(t.box.pos - c.pos) < 3; });
-        if (!one) consider(c, p, 40, 0, best);
+        Plan p = mix({Shield}, m_crossed > 0 ? BtnSelf : BtnCast);
+        if (m_crossed <= 0) p.hold = 0.04f, p.target = m_target;
+        const vec2 foe = guess(c, m_target), to = foe - c.pos;
+        auto stands = [&](vec2 side) { return std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& t) { return t.owner == c.self && t.kind == StructureKind::Barrier && glm::length(t.box.pos - c.pos) < 3.2f && glm::dot(t.box.pos - c.pos, side) > 0; }); };
+        // A wall that covers them already is better than a barrier in its place
+        if (clear(c, foe, c.pos) && !(stands(to) && (m_crossed <= 0 || stands(-to)))) consider(c, p, 40, 0, best);
     }
     if (m_walled > 0 || !inSight(c, m_target)) return;
     const Sight::Wizard& t = m_known[m_target].w;
     const vec2 foe = guess(c, m_target);
     if (const float far = glm::length(foe - c.pos); far < 3.2f || far > 17 || !clear(c, foe, c.pos)) return;
     // The more it hurts, the sooner. Who is winning goes on instead
-    float worth = kWallWorth * cover(c) * glm::clamp(0.4f + losing / 12, 0.f, 1.f) * glm::clamp((t.health + t.ward) / std::max(20.f, c.me.health) - 0.3f, 0.f, 1.f);
+    float worth = kWallWorth * cover(c) * glm::clamp(0.4f + losing / 12, 0.f, 1.f) * glm::clamp(t.health / std::max(20.f, c.me.health) - 0.3f, 0.f, 1.f);
     if (t.cast == CastState::Charging && t.spell.has(Earth) && std::abs(wrapAngle(angleOf(c.pos - foe) - t.facing)) < 0.3f)
         worth = std::max(worth, kRockWorth * std::min(c.me.health, harm(c, t.spell, c.s.wizards[c.self], true, gd.rock.damageScaleMax)));
     if (worth <= 0) return;
-    Plan p = c.skill.elements >= 3 && chance(0.3f) ? mix({Shield, Earth, Life}, BtnCast) : mix({Shield, Earth}, BtnCast); // with Life it heals whoever stands close to it
+    Plan p = c.skill.elements >= 3 && chance(0.3f) ? mix({Shield, Earth, Life}, BtnCast) : mix({Shield, Earth}, BtnCast); // with Life it heals whoever is close when it breaks
     p.hold = 0.04f, p.target = m_target;
     consider(c, p, worth * shelter(c, p.spell, m_target), gd.castCooldown, best);
 }
@@ -584,9 +603,9 @@ bool Bot::beamHits(const Scene& c) const {
 bool Bot::letGo(const Scene& c) const {
     const Sight::Wizard& t = m_known[m_plan.target].w;
     const float rate = harm(c, m_plan.spell, t, c.skill.combos > 0.5f, c.w.gd.beam.damageScale);
-    if (m_missed <= 0 && t.health + t.ward < rate * 0.6f) return false; // nearly done
+    if (m_missed <= 0 && t.health < rate * 0.6f) return false; // nearly done
     if (m_dodging > 0 && m_dodgeShot) return true;
-    // The same weighing as when it chooses a spell, so it does not begin what it would let go of at once. Who is tired of healing goes on
+    // The same weighing as when it chooses a spell, so it does not begin what it would let go of at once.
     return healing(c, c.s.wizards[c.self].health) / (c.w.gd.self.cooldown + float(c.skill.elements) * c.skill.pressTime + 0.15f) > rate;
 }
 
@@ -736,7 +755,7 @@ vec2 Bot::fightingPlace(const Scene& c, std::optional<vec2> stay, float within) 
             if (glm::length(p - z.pos) < z.radius) v -= 8;
         for (u8 k = 0; k < kMaxActors; ++k)
             if (k != c.self && k != m_target && inSight(c, k) && glm::length(m_known[k].w.pos - p) < 2.5f) v -= 1.5f;
-        if (i == 0) v -= (2 + 4 * m_idle) * (open ? 1.f : 1 - 0.8f * need * care); // standing still makes an easy target, but not behind cover
+        if (glm::length(p - c.pos) < 1) v -= (2 + 4 * m_idle) * (open || m_idle > 3 ? 1.f : 1 - 0.8f * need * care); // standing still makes an easy target, for a while not behind cover
         if (v > most) most = v, best = p;
     }
     return best;
@@ -843,7 +862,7 @@ void Bot::reset() {
     m_step = Step::Think;
     m_pause = 0.4f + random(0, 0.5f);
     m_way.clear();
-    m_goalTime = m_pathTime = m_dodging = m_beamed = m_lost = m_health = m_walled = m_stuck = m_free = 0;
+    m_goalTime = m_pathTime = m_dodging = m_beamed = m_crossed = m_lost = m_health = m_walled = m_stuck = m_free = 0;
     m_cast = {};
     m_target = kNoActor;
     m_roam.reset();

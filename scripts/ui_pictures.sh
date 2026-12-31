@@ -42,7 +42,7 @@ training() { # NAME MAP SIZE [more commands first]
     { echo "ui $3"; echo -e "${4:-}"; echo "magicks haste meteorStorm frostNova"; echo "training $2"; echo "wait 2.5"; echo "dummies 6 mixed 0 reset"; echo "wait 0.6"
       echo "press lightning arcane fire"; echo "wait 0.15"; shot "$1_queue"
       echo "press magick"; echo "wait 0.8"; echo "press shield fire"; echo "press self"; echo "wait 0.9"; echo "press shield life"; echo "press self"; echo "wait 0.6"
-      echo "press fire fire"; echo "aimrel 6 0"; echo "hold cast"; echo "wait 0.5"; shot "$1_effects"; echo "release cast"; echo "wait 0.3"; echo "press clear water self"; echo "wait 0.7"; echo "press cold self"; echo "wait 0.25"; shot "$1_frozen"; echo "press water cold"
+      echo "press fire fire"; echo "aimrel 6 0"; echo "hold cast"; echo "wait 0.5"; shot "$1_effects"; echo "release cast"; echo "wait 0.3"; echo "press clear shield arcane cold"; echo "press cast"; echo "wait 1.2"; echo "aimrel 6 0"; echo "hold move"; echo "wait 0.6"; echo "release move"; shot "$1_frozen"; echo "press water cold" # onto their own freezing mine
       if [ -n "$new" ]; then echo "aimrel 3 2"; echo "press ping"; echo "wait 0.3"; shot "$1_ping"; echo "move 960 540"; echo "hold ping"; echo "wait 0.4"; echo "move 1100 540"; echo "wait 0.1"; shot "$1_wheel"; echo "release ping"; fi
       for i in 1 2 3 4 5 6; do echo "wait 0.8"; shot "$1_fight$i"; done
       echo "pause"; echo "wait 0.3"; shot "$1_pause"; } | play "$1"
@@ -72,7 +72,7 @@ X
     sleep 0.7
     { echo "ui $5"; echo -e "${6:-}"; echo "join 127.0.0.1:$3"; echo "players 8"; echo "lobby wait"; echo "wait 0.6"; shot "$1_lobby"; echo ready; echo "wait 0.5"; shot "$1_countdown"
       for i in 01 02 03 04 05 06 07 08 09 10 11; do for k in 1 2 3; do echo "press lightning lightning"; echo "aimrel 3 1"; echo "press cast"; echo "wait 0.7"; done; shot "$1_$i"
-          [ $i = 03 ] && [ "$2" = lws ] && for k in 1 2 3 4 5 6; do echo "press arcane cold arcane self"; echo "wait 0.5"; done # out of the round: now we watch
+          [ $i = 03 ] && [ "$2" = lws ] && for k in 1 2 3 4; do echo "press clear shield arcane arcane"; echo "aimrel 6 0"; echo "press cast"; echo "wait 1.2"; echo "hold move"; echo "wait 0.6"; echo "release move"; done # over their own mines and out of the round: now we watch
           [ $i = 05 ] && [ -n "$new" ] && { echo "move 960 540"; echo "hold emote"; echo "wait 0.35"; echo "move 1060 480"; echo "wait 0.05"; shot "$1_emotes"; echo "release emote"; }
           [ $i = 06 ] && { echo "hold scoreboard"; echo "wait 0.2"; shot "$1_board"; echo "release scoreboard"; }
       done; } | play "$1"

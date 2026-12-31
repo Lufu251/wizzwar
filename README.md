@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.jpg" alt="Wizzwar: ten wizards, each behind a different magic shield" width="100%">
+  <img src="docs/images/banner.jpg" alt="Wizzwar: nine wizards, each behind a different magic shield" width="100%">
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@ There is no spell list to pick from. You press up to three elements, and what yo
 <td width="33%" valign="top"><img src="docs/images/rock.webp" alt="Throw a flaming boulder" width="100%"><br><b>Throw a flaming boulder</b><br>Hold to charge it. The longer you hold, the harder it lands.<br><code>D D F</code></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/images/ring.webp" alt="Wall yourself in" width="100%"><br><b>Wall yourself in</b><br>A ring of burning stone. Nobody gets in. Nobody mentions getting out.<br><code>E D F, all around</code></td>
+<td width="33%" valign="top"><img src="docs/images/ring.webp" alt="Raise a wall" width="100%"><br><b>Raise a wall</b><br>A half circle of stone, filled with fire. Whoever breaks it gets the fire.<br><code>E D F</code></td>
 <td width="33%" valign="top"><img src="docs/images/nova.webp" alt="Freeze everyone" width="100%"><br><b>Freeze everyone</b><br>Frozen wizards cannot walk or cast, and rocks crack them for extra damage.<br><code>R R S, magick</code></td>
 <td width="33%" valign="top"><img src="docs/images/meteor.webp" alt="Drop the sky" width="100%"><br><b>Drop the sky</b><br>Meteor Storm. Stand somewhere else.<br><code>F F D, magick</code></td>
 </tr>
@@ -43,17 +43,19 @@ There is no spell list to pick from. You press up to three elements, and what yo
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Q` | `W` | `E` | `R` | `A` | `S` | `D` | `F` |
 
-Every mix can be cast **forward**, **all around you** or **on yourself**. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
+Every mix can be cast **forward**, **all around you** or **on yourself**. Barriers, walls and mines always stand in a half circle towards your cursor. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
 
-Magic takes no sides. Your own walls, mines and storms hurt you just like everybody else, and Life mines heal whoever finds them first. Only a spell cast forward or around you spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
+Magic takes no sides. Your own mines and storms hurt you just like everybody else, and so does a wall with other elements when it breaks. Life mines heal whoever finds them first. Only what you cast forward, around you or on yourself spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
+
+Healing yourself helps a little. A friend with a Life beam helps a lot.
 
 The best tricks take two steps:
 
 - **Soak, then shock.** Lightning hurts wet wizards far more.
 - **Soak, chill, smash.** Cold freezes a wet wizard solid. Then bring a rock.
 - **Shove.** Chasms, lava and deep water kill. A strong push throws people in, and the kill is yours.
-- **Reflect.** A plain shield lets everything through except beams. Those it sends right back.
-- **Hide something.** Shield with Arcane lays mines. Add Fire, Cold, Water, Lightning or Steam for a different surprise.
+- **Reflect.** A plain shield lets everything through except beams. Those it sends right back. Cast it on yourself for a full circle, or with another element for resistance against that element.
+- **Hide something.** Shield with Arcane lays mines. Add Fire, Cold, Water, Lightning or Steam for a different surprise. You have one set of mines and one set of walls: a new one replaces the old one.
 
 ## Pick your magicks
 
@@ -140,7 +142,7 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 
 ### Alone
 
-- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: *Normal* and *Hard* ones ward themselves against what you keep casting, put out their fire with water, and raise a wall when they are hurt and you have a free line to them. *Easy* ones do that only now and then, and often too late.
+- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: *Normal* and *Hard* ones guard themselves against what you keep casting, send beams back, put out their fire with water, dry themselves with fire before your lightning, and raise a wall when they are hurt and you have a free line to them. *Easy* ones do that only now and then, and often too late.
 - A **duel**, also under **Play**, is you against one bot: first to five, then a rematch or a stronger bot.
 - **Practice** is for trying out spells, and nothing counts: on dummies that stand, walk, raise barriers or cast a spell of your choice at you, on up to 8 bots, or on the enemies of The Long Night.
 
@@ -150,7 +152,7 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
 - **Fallen?** Watch the others until you are back.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
-- **Your wizard.** Choose hat, robe, staff and emblem, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows the team.
+- **Your wizard.** Choose hat, robe, staff and emblem, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows friend and enemy.
 - **You know what hit you.** An arc points at the attacker, you hear spells from outside the picture on the side they come from, and after a death a small card says what helps against it.
 - **After the match** you see your own numbers, your best spell and awards for the most memorable deeds, not only the good ones.
 
@@ -181,17 +183,16 @@ Everything can be rebound under Settings > Controls.
 | Hold left mouse | walk towards the cursor |
 | Q W E R / A S D F | Water, Life, Shield, Cold / Lightning, Arcane, Earth, Fire |
 | Right mouse | cast forward; hold to charge projectiles or sustain beams and sprays |
-| Shift + right mouse | cast around yourself |
-| Middle mouse | cast on yourself |
+| Shift + right mouse | cast around yourself, over everyone but you |
+| Middle mouse | cast on yourself: Life heals only you, Water puts out flames, Fire dries, Shield protects. The rest bursts around you |
 | Space | cast a magick, if the queue matches one that you took along |
 | C | clear all elements that are not cast yet |
 | G | ping for your team: tap for "look here", hold for danger, help, attack or defend |
 | T | hold for emotes. Everyone sees them |
 | Tab | scoreboard |
-| Mouse wheel | zoom |
 | Esc, F3, F11 | menu or one step back, network statistics, fullscreen |
 
-Menus also work with the arrow keys, Tab and Enter. Flashes, camera shake, the size of the interface and the team colours can be changed in the settings. Every team also has a sign, so you never need the colour alone.
+Menus also work with the arrow keys, Tab and Enter. Flashes, camera shake, the size of the interface and the team colours can be changed in the settings. In a match you and your team are always blue and the enemy is always red, whichever team you joined. Each side also has a sign, so you never need the colour alone.
 
 ## Under the hood
 

@@ -176,7 +176,8 @@ private:
     void predictStructure(const CastEvent& c, u32 inputSeq);
     void predictLightning(const CastEvent& c);
     std::vector<vec2> otherWizards() const; // as the server has last seen them
-    u32 newestShield(u32 before = ~0u) const; // cast that raised our newest unconfirmed shield, 0 = none
+    // The cast that raised our newest unconfirmed walls (or laid the newest mines), 0 = none. They replace the set before, as on the server
+    u32 newestSet(bool mines, u32 before = ~0u) const;
     std::vector<Obb> walls(u32 before = ~0u) const; // solid ones: only beams care about barriers
     double renderTick() const;
     template <class M> void send(const M& m, u8 channel, bool reliable);

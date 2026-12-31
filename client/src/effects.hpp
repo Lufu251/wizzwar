@@ -5,7 +5,7 @@
 namespace wz {
 
 struct Effect {
-    enum class Kind : u8 { Wet, Burning, Chilled, Frozen, Tired, Haste, Ward, Resist, Healing, Safe, Count }; // the first ones are bad for us
+    enum class Kind : u8 { Wet, Burning, Chilled, Frozen, Haste, Resist, Healing, Safe, Count }; // the first ones are bad for us
     Kind kind{};
     float left = 0, full = 1; // seconds
     u16 mask = 0;             // Resist: against which elements

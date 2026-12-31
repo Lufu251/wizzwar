@@ -12,7 +12,10 @@ glm::vec3 playerColor(u8 slot, u8 team, Mode mode) {
     static constexpr glm::vec3 ffa[kMaxPlayers] = {{0.10f, 0.30f, 1.0f}, {1.0f, 0.10f, 0.08f}, {0.12f, 0.75f, 0.15f}, {1.0f, 0.62f, 0.04f},
                                                    {0.60f, 0.12f, 0.95f}, {0.05f, 0.75f, 0.80f}, {1.0f, 0.25f, 0.55f}, {0.80f, 0.80f, 0.75f}};
     if (slot >= kMaxPlayers) slot = u8(1 + (slot - kMaxPlayers) % (kMaxPlayers - 1)); // the bots of practice, where the player has the first one
-    if (!isTeamMode(mode)) return ffa[slot];
+    if (!isTeamMode(mode)) {
+        const int place = look::colourPlace(slot);
+        return isNight(mode) && place == 1 ? glm::vec3(0.45f, 0.95f, 0.03f) : ffa[place]; // no friend is red
+    }
     float k = float(lookOfPlace(slot).hat) / 3; // differs within a team however the slots are spread
     const look::Team& t = look::team(team);
     return glm::mix(t.robe[0], t.robe[1], k);
@@ -194,6 +197,13 @@ Scene::Scene(Renderer& r, Audio& audio, const Tuning& tune, const std::filesyste
     r.uploadMeshes();
 }
 
+// Banners and castles stand on the map in blue and in red
+static std::string otherColour(const std::string& model) {
+    if (model.ends_with("_blue")) return model.substr(0, model.size() - 4) + "red";
+    if (model.ends_with("_red")) return model.substr(0, model.size() - 3) + "blue";
+    return model;
+}
+
 const GpuModel& Scene::prop(const std::string& name) {
     auto it = m_props.find(name);
     return it != m_props.end() ? it->second : m_props.at("__missing");
@@ -361,7 +371,7 @@ void Scene::drawArena(float safeRadius, int round) {
         // The shadow can be on the screen when the piece that casts it is not
         if (p.shadow ? !m_sides.sees(from, from + fall * std::max(0.f, from.y + bottom), p.reach * stretch + 2) : !m_sides.sees(from, p.reach + 1)) continue;
         if (p.model.empty()) mesh(m_shapes[size_t(p.shape)], p.m, p.color, 1, p.glow, (p.prop ? uint32_t(MeshProp) : 0u) | flag(p.material), p.shadow);
-        else place(p.model, p.m, p.shadow, p.color, p.prop, flag(p.material));
+        else place(look::ownTeam == 1 ? otherColour(p.model) : p.model, p.m, p.shadow, p.color, p.prop, flag(p.material)); // our own castle is blue
     }
     for (const Prop& p : m_arena->props) {
         glm::mat4 m = glm::translate(glm::mat4(1), at(p.pos, p.y));

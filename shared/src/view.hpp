@@ -6,7 +6,7 @@
 namespace wz {
 
 constexpr float kCameraPitch = 54 * kPi / 180;
-constexpr float kCameraDistance = 25;
+constexpr float kCameraDistance = 30; // the same for everyone, so nobody sees more than the others
 constexpr float kFrameAspect = 16.f / 9; // everyone sees this much, whatever the shape of the screen
 constexpr float kFrameAngle = 21 * kPi / 180; // from the middle of the common picture to its upper edge
 
