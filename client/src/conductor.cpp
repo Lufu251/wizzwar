@@ -13,6 +13,7 @@ Conductor::Stage Conductor::stage(const Session& s) {
     r.safeRadius = s.arena ? s.arena->safeRadius : 0;
     r.match = s.matchCounter;
     r.slot = s.slot;
+    r.watching = s.watching();
     if (const RosterEntry* me = s.player(s.slot)) r.team = me->team;
     for (const RosterEntry& p : s.roster.players)
         if (p.playing) r.best = std::max(r.best, int(p.score));
@@ -23,7 +24,7 @@ bool Conductor::decided(const WorldView& v, const Stage& s) {
     if (v.phase == Phase::MatchEnd) return true;
     return v.phase == Phase::RoundEnd && v.winner != kNoActor && s.goal > 0 && s.best >= s.goal; // the last round
 }
-bool Conductor::won(const WorldView& v, const Stage& s) { return isNight(s.mode) ? s.proud : v.winner == kNoActor || v.winner == (hasFriends(s.mode) ? s.team : s.slot); }
+bool Conductor::won(const WorldView& v, const Stage& s) { return isNight(s.mode) ? s.proud : s.watching || v.winner == kNoActor || v.winner == (hasFriends(s.mode) ? s.team : s.slot); }
 
 int Conductor::tension(const WorldView& v, const Stage& s) const {
     if (v.phase != Phase::Playing || s.mode == Mode::Sandbox) return 0;

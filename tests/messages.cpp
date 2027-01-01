@@ -15,6 +15,7 @@ template <class F> static void everyMessage(F&& f) {
     f(SetReadyMsg{kToLobby});
     f(MagicksMsg{kDefaultMagicks, 7});
     f(ShuffleMsg{});
+    f(WatchMsg{1});
     f(VoteMsg{"frostmere", u8(Mode::Capture), 1});
     f(BotVoteMsg{3, BotLevel::Hard});
     f(SetupMsg{4, BotLevel::Easy, u8(Mode::LongNight), "ruined_chapel", 1});
@@ -39,6 +40,7 @@ template <class F> static void everyMessage(F&& f) {
     roster.candidates = {{"a", "A", 1, 4, MapSize::Duel}, {"b", "B", 6, 8, MapSize::Large}};
     roster.players.resize(2);
     roster.players[1].name = "Two", roster.players[1].mapVote = 1, roster.players[1].modeVote = u8(Mode::Capture), roster.players[1].look = 9;
+    roster.watchers.resize(1), roster.watchers[0].slot = kFirstWatcher, roster.watchers[0].name = "Three", roster.watchPlaces = kMaxWatchers;
     f(roster);
     MatchStartMsg start;
     start.mapId = "a", start.mapJson = "{}", start.balance = "{}", start.mapSum = 5, start.killsToWin = 25;
@@ -135,6 +137,7 @@ TEST(messages_with_values_out_of_range_are_refused) {
         }
         if (g_failures != before) std::printf("    %s\n", name);
     };
+    limit("watching", WatchMsg{}, [](auto& m, int v) { m.on = u8(v); }, 2);
     limit("team", SetTeamMsg{}, [](auto& m, int v) { m.team = u8(v); }, 2);
     limit("ready", SetReadyMsg{}, [](auto& m, int v) { m.ready = u8(v); }, kToLobby + 1);
     limit("rematch", VoteMsg{}, [](auto& m, int v) { m.rematch = u8(v); }, 2);
@@ -142,6 +145,10 @@ TEST(messages_with_values_out_of_range_are_refused) {
     limit("strength of the bots", BotVoteMsg{3}, [](auto& m, int v) { m.level = BotLevel(v); }, int(BotLevel::Count));
     limit("places", SetupMsg{}, [](auto& m, int v) { m.places = u8(v); }, kMaxPlayers + 1);
     limit("whom to kick", KickMsg{}, [](auto& m, int v) { m.slot = u8(v); }, kMaxPlayers);
+    limit("who watches", KickMsg{}, [](auto& m, int v) { m.slot = u8(v); }, kFirstWatcher + kMaxWatchers);
+    limit("places to watch", RosterMsg{}, [](auto& m, int v) { m.watchPlaces = u8(v); }, kMaxWatchers + 1);
+    limit("a wizard among those who watch", RosterMsg{}, [](auto& m, int v) { m.watchers.resize(1), m.watchers[0].slot = u8(v ? 0 : kFirstWatcher); }, 1);
+    limit("somebody who watches among the players", RosterMsg{}, [](auto& m, int v) { m.players.resize(1), m.players[0].slot = u8(v ? kFirstWatcher : 0); }, 1);
     limit("signal", SignalMsg{}, [](auto& m, int v) { m.kind = Signal(v); }, int(Signal::Count));
     limit("who signals", SignalMsg{}, [](auto& m, int v) { m.slot = u8(v); }, kMaxPlayers);
     limit("time to come back", WelcomeMsg{}, [](auto& m, int v) { m.reconnectSeconds = u16(v == 200 ? 0xffff : v); }, kMaxReconnectSeconds + 1);

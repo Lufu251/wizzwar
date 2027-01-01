@@ -149,8 +149,9 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 
 ### Alone
 
-- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: *Normal* and *Hard* ones guard themselves against what you keep casting, send beams back, put out their fire with water, dry themselves with fire before your lightning, and raise a wall when they are hurt and you have a free line to them. *Easy* ones do that only now and then, and often too late.
+- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. With two teams you choose how many bots are on each side and how strong each side is: alone against four, or with easy friends against hard enemies. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: again and again they ask what hurts them most right now, and drop what they are doing if something else helps more. So *Normal* and *Hard* ones raise a barrier against your sprays and beams, guard themselves against what you keep casting, put out their fire with water, dry themselves with fire before your lightning, and step out of the way. *Easy* ones do that only now and then, and often too late.
 - A **duel**, also under **Play**, is you against one bot: first to five, then a rematch or a stronger bot.
+- **Only watch:** let two teams of bots, or two of them in a duel, fight it out while you look on.
 - **Practice** is for trying out spells, and nothing counts: on dummies that stand, walk, raise barriers or cast a spell of your choice at you, on up to 8 bots, or on the enemies of The Long Night.
 
 ## Made for game nights
@@ -158,6 +159,7 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 - **Too few friends tonight?** Bots fill the empty places, and you all vote on how many and how strong, or none. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
 - **Fallen?** Watch the others until you are back.
+- **Just here to watch?** Up to four people can look on without taking a place from anybody, for example while two friends duel. Whoever finds a game full watches too, and can play along as soon as there is room.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
 - **Your wizard.** Choose hat, robe, staff and emblem, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows friend and enemy.
 - **You know what hit you.** An arc points at the attacker, you hear spells from outside the picture on the side they come from, and after a death a small card says what helps against it.

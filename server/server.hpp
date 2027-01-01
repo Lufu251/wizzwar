@@ -28,6 +28,7 @@ struct ServerConfig {
     int botPlaces = 0;           // bots fill up to this many places, 0 = no bots
     bool voteBots = true;        // the players choose how many bots there are and how strong. Only together with "voting"
     BotLevel bots = BotLevel::Normal;
+    int watchers = 0;            // places for those who only watch, next to those of the players
     std::filesystem::path matchLog; // folder for one file per match, empty = none
     std::filesystem::path nightRecords; // file with the best nights and the names of the players, empty = none
     // Not in the settings file, only for the training that a client starts for its own player:
@@ -36,6 +37,9 @@ struct ServerConfig {
     Token hostKey;                           // whoever knows it decides what is played. None on a server program
     std::string map;                         // what the host has chosen, empty = by vote or rotation
     bool patient = false;                    // the results stay until the player goes on
+    struct Side { int bots = 0; BotLevel level = BotLevel::Normal; };
+    std::optional<std::array<Side, 2>> sides; // so many bots on each side, instead of even teams
+    bool onlyBots = false;                   // whoever comes can only watch
 };
 ServerConfig loadServerConfig(const std::filesystem::path& file);
 
@@ -56,7 +60,7 @@ public:
     // For tests
     Match* match() { return m_match.get(); }
     u16 port() const { return m_host->address.port; }
-    int playerCount() const;
+    int playerCount() const; // who is connected and plays
 
 private:
     struct Map { std::string json; Arena arena; u64 checksum; };
@@ -117,7 +121,15 @@ private:
     void welcome(Client& c);
     void onDisconnect(Client& c, bool onPurpose);
     void freeSeat(int slot);
-    Seat& seat(const Client& c) { return m_seats[size_t(c.slot)]; }
+    Seat& seatAt(int slot) { return isWatcher(slot) ? m_stands[size_t(slot - kFirstWatcher)] : m_seats[size_t(slot)]; }
+    Seat& seat(const Client& c) { return seatAt(c.slot); }
+    bool follows(const Client& c) { return c.slot >= 0 && (isWatcher(c.slot) || seat(c).playing); } // sees the running match
+    bool anyone() const;      // is connected, to play or to watch
+    int openPlace() const;    // where somebody new can play, -1 = full
+    int openStand() const;    // same, where they can watch
+    void sit(Client& c, int slot, Seat s);
+    void watch(Client& c, bool on);
+    bool showTime() const;    // nobody plays, and there are enough bots for those who watch
     Token newToken() const;
     void reject(Client& c, const std::string& reason);
     void strike(Client& c, int amount, const char* why);
@@ -173,6 +185,7 @@ private:
     ENetHost* m_host = nullptr;
     std::vector<Client> m_clients; // index = peer index
     std::array<Seat, kMaxPlayers> m_seats;
+    std::array<Seat, kMaxWatchers> m_stands; // of those who only watch
     double m_matchOver = -1000; // when the last real match ended
     std::string m_balance;
     GameData m_gd{};

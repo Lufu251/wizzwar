@@ -1,4 +1,4 @@
-// Whom the camera follows while our own wizard is out of the round. No rendering, so the tests can run it.
+// Whom the camera follows while our own wizard is out of the round, or while we only watch. No rendering, so the tests can run it.
 #pragma once
 #include "net/session.hpp"
 

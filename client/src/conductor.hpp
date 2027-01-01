@@ -15,6 +15,7 @@ public:
         bool proud = false;    // The Long Night: it went further than ever before
         int match = 0;         // which match this is: a new one starts quietly
         u8 slot = 0, team = 0; // us
+        bool watching = false; // we are on no side: whoever wins, it is a good end
     };
     struct Choice {
         Tune mood = Tune::Silent;

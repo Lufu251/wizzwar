@@ -238,7 +238,7 @@ GameData parseGameData(const std::string& text) {
         const json& bots = child(root, "bots");
         for (auto [level, name] : {std::pair{BotLevel::Easy, "easy"}, {BotLevel::Normal, "normal"}, {BotLevel::Hard, "hard"}}) {
             const json& j = sec(bots, "bots", name);
-            d.bots[size_t(level)] = {num(j, "reaction", 0.05f, 2), num(j, "aimError", 0, 90) * kDeg, num(j, "pressTime", 0.02f, 2), num(j, "pause", 0, 10), int(num(j, "elements", 1, kQueueSize)),
+            d.bots[size_t(level)] = {num(j, "reaction", 0.05f, 2), num(j, "aimError", 0, 90) * kDeg, num(j, "pressTime", 0.02f, 2), num(j, "pause", 0, 10), num(j, "rethink", 0.05f, 10), int(num(j, "elements", 1, kQueueSize)),
                                      num(j, "lead", 0, 1), num(j, "combos", 0, 1), num(j, "guard", 0, 1), num(j, "magicks", 0, 1), num(j, "dodge", 0, 1), num(j, "choice", 0, 1)};
         }
 

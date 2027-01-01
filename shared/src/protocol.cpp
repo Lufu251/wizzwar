@@ -62,6 +62,14 @@ SnapshotMsg makeSnapshot(const Match& m, u8 matchId) {
 }
 
 void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq) {
+    if (isWatcher(slot)) {
+        s.self = {};
+        s.self.alive = false;
+        s.ackSeq = 0;
+        s.times = {};
+        s.respawnIn = 0;
+        return;
+    }
     const Actor& a = m.world.actors[slot];
     s.self = a.core;
     s.ackSeq = ackSeq;

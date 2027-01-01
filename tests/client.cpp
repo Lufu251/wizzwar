@@ -338,6 +338,26 @@ TEST(spectator_only_works_for_those_who_are_out_of_the_round) {
     w.run(0.1f);
     CHECK(!w.s.on());
 }
+TEST(spectator_of_a_match_without_an_own_wizard) {
+    Watch w(3);
+    auto run = [&](float seconds, Mode m, bool next = false) {
+        for (float t = 0; t < seconds; t += 0.05f) w.s.update(w.v, kFirstWatcher, m, next, false, 0.05f);
+    };
+    w.v.phase = Phase::Countdown;
+    run(0.05f, Mode::TeamDeathmatch);
+    CHECK(w.s.on() && w.s.watching() == 0); // at once
+    run(0.05f, Mode::TeamDeathmatch, true);
+    REQUIRE(w.s.watching() == 1);
+    w.v.phase = Phase::Playing;
+    w.fall(1);
+    run(3, Mode::TeamDeathmatch);
+    CHECK(w.s.watching() == 1); // is back in a moment
+    run(3, Mode::LastWizardStanding);
+    CHECK(w.s.watching() != 1);
+    w.v.phase = Phase::MatchEnd;
+    run(0.1f, Mode::LastWizardStanding);
+    CHECK(w.s.on());
+}
 TEST(spectator_buttons_go_through_the_living) {
     Watch w(6);
     w.fall(2);

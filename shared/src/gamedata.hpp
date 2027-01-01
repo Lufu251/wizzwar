@@ -63,7 +63,7 @@ struct GameData {
     struct { int scoreToWin, scoreToWinOnePoint; float timeLimit, respawnDelay, radius, time, timeTogether, neutralizeScale, decayTime; } capture;
     struct { int dummies; float dummyHealth, dummyRespawnDelay, dummyRegenDelay, dummyRegen, respawnDelay; } sandbox;
     float countdown, matchEndDelay;
-    struct BotSkill { float reaction, aimError, pressTime, pause; int elements; float lead, combos, guard, magicks, dodge, choice; }; // aimError in radians
+    struct BotSkill { float reaction, aimError, pressTime, pause, rethink; int elements; float lead, combos, guard, magicks, dodge, choice; }; // aimError in radians
     std::array<BotSkill, int(BotLevel::Count)> bots; // by BotLevel
 
 

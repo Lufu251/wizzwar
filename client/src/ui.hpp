@@ -218,7 +218,15 @@ private:
     void invite();
     void lanGames();
     bool host() const { return m_session.roster.host == m_session.slot && m_session.state != Session::State::Offline && !m_training.practising() && !m_training.playing(); }
-    int others() const { return int(std::count_if(m_session.roster.players.begin(), m_session.roster.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None && p.slot != m_session.slot; })); }
+    int others() const { // people, also those who only watch
+        const auto& r = m_session.roster;
+        return int(std::count_if(r.players.begin(), r.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None && p.slot != m_session.slot; }) + std::count_if(r.watchers.begin(), r.watchers.end(), [&](const RosterEntry& p) { return p.slot != m_session.slot; }));
+    }
+    int playing() const { return int(std::count_if(m_session.roster.players.begin(), m_session.roster.players.end(), [](const RosterEntry& p) { return p.bot == BotLevel::None; })); } // people with a place to play
+    bool roomToPlay() const { return playing() < m_session.roster.maxPlayers; }
+    bool roomToWatch() const { return m_session.roster.watchers.size() < m_session.roster.watchPlaces; }
+    std::string whoWatches() const; // empty = nobody
+    std::string sideName(int team) const; // at the beginning of a sentence, seen from our side if we have one
     void askLeave();
     void trainingMenu();
     void trainingPanel();
@@ -290,6 +298,7 @@ private:
     std::map<std::string, std::pair<int, float>> m_panelSeen; // the last frame it was open, and for how long: panels fade in
     ImGuiID m_hovered = 0, m_hoveredBefore = 0; // the button under the mouse
     bool m_menu = false, m_askLeave = false;    // a menu is open: the keyboard works in it. "Leave the match?" is open
+    bool m_askWatch = false;                    // it is about watching instead
     float m_wantedScale = 1;
     HudLayout m_hud;         // of this frame
     std::array<float, 4> m_veil{}; // how far each part of the HUD has made way for our wizard: top, middle, keys, magicks

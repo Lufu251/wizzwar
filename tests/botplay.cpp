@@ -297,8 +297,9 @@ TEST(bots_hold_a_beam_only_as_long_as_it_is_worth_it) {
         }
         const float useless = middle(beams(l, 20, [](Watched& g, u8) { g.w.actors[0].health = 20; }, healShare(0)));
         std::printf("    %s goes on for %.1f s, %.1f if they are gone, %.1f when hurt and healing is worth a lot, %.1f if it is of no use. Heals %d of 20 times\n", botLevelName(l), hits, gone, hurt, useless, healed);
-        if (l != BotLevel::Easy) CHECK(hits > 2.7f); // those miss too often
-        CHECK(gone < hits && gone < 2.1f && hurt < skill.reaction + 0.1f && useless > hurt + 0.4f);
+        if (l != BotLevel::Easy) CHECK(hits > (l == BotLevel::Hard ? 2.7f : 1.5f)); // those miss too often. Normal ones now and then notice something better halfway
+        CHECK(gone < hits && gone < 2.1f && hurt < skill.reaction + 2 * skill.rethink + 0.1f);
+        if (l != BotLevel::Easy) CHECK(useless > hurt + 0.4f); // the beams of the others are over before they have thought about it
         CHECK(healed >= (l == BotLevel::Easy ? 5 : 12));
     }
 }
@@ -350,13 +351,13 @@ TEST(bots_answer_what_happens_to_them) {
     struct Case { const char* name; std::vector<Element> again; Trouble in; float seconds; Answer answer; Range easy, normal, hard; };
     const Case cases[] = {
         {"a beam: barrier or ward", {Arcane, Arcane}, {}, 8, [](const Watched& g) { return !g.barriers.empty() || put(g, Arcane, true); }, {}, {}, {34}},
-        {"a beam: these or a wall", {Arcane, Arcane}, {}, 8, [](const Watched& g) { return !g.barriers.empty() || put(g, Arcane, true) || !g.walls.empty(); }, {0, 16}, {}, {}},
+        {"a beam: these or a wall", {Arcane, Arcane}, {}, 8, [](const Watched& g) { return !g.barriers.empty() || put(g, Arcane, true) || !g.walls.empty(); }, {0, 22}, {}, {}},
         {"hot rocks: ward or Water", {Fire, Earth}, {}, 10, [](const Watched& g) { return put(g, Fire, true) || put(g, Earth, true) || put(g, Water, false); }, {}, {}, {12}},
-        {"a spray: barrier", {Fire, Fire, Fire}, {}, 8, barrier, {0}, {}, {20}},
+        {"a spray: barrier", {Fire, Fire, Fire}, {}, 3, barrier, {0}, {16}, {32}}, // in the middle of whatever they are at: a little later they are dead
         {"a rock: no barrier", {Earth}, {}, 8, barrier, {}, {}, {0, 2}},
         {"burning: Water", {}, {.health = 60, .burn = 8}, 5, wet, {0}, {6}, {12}}, // longer than fire burns, so that there is time for it between two spells
         {"not burning: no Water", {}, {.health = 60}, 5, wet, {}, {}, {0, 0}},
-        {"wet, and Lightning: dry", {Lightning}, {.wet = 6}, 6, dry, {0}, {}, {8}},
+        {"wet, and Lightning: dry or ward", {Lightning}, {.wet = 6}, 6, [](const Watched& g) { return put(g, Fire, false) || put(g, Lightning, true); }, {0}, {}, {20}},
         {"only wet: nothing", {}, {.wet = 6}, 6, dry, {}, {}, {0, 0}},
         {"hurt, and Lightning: wall", {Lightning}, {.health = 40}, 10, wall, {0}, {3}, {16}}, // it hurts steadily. A big rock would be the end of them before the spell they are at is done
         {"in good health: no wall", {}, {}, 6, wall, {0, 0}, {}, {0, 0}},

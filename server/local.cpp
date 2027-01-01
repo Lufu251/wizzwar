@@ -36,12 +36,20 @@ static ServerConfig playConfig(const std::filesystem::path& dataDir, const PlayS
     if (night) c.name = "The Long Night";
     c.maxPlayers = c.botPlaces = std::clamp(s.wizards, night ? 1 : 2, kMaxPlayers); // nobody needs a bot for the night
     c.bots = s.bots;
+    c.onlyBots = s.watch;
+    c.watchers = s.watch;
+    if (s.sides()) {
+        PlaySetup x = s;
+        if (s.duel) x.friends = s.watch, x.foes = 1;
+        x.fit();
+        c.sides = {{{x.friends, x.friendLevel}, {x.foes, x.bots}}};
+        c.maxPlayers = c.botPlaces = !s.watch + x.friends + x.foes;
+    }
     c.patient = true;
     c.mode = modeKey(s.mode);
     c.map = s.map;
     if (s.duel) {
         c.name = "Duel";
-        c.maxPlayers = c.botPlaces = 2;
         c.limits = {.killsToWin = kDuelKills, .timeLimit = kDuelTime, .respawnDelay = kDuelPause};
         if (c.map.empty()) { // any that is small enough, and the same one for a rematch
             std::vector<std::string> small;
@@ -68,6 +76,7 @@ static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostS
     c.password = s.password.substr(0, kMaxPassword);
     c.port = u16(s.port);
     c.maxPlayers = std::clamp(s.places, 2, kMaxPlayers);
+    c.watchers = kMaxWatchers;
     c.botPlaces = s.play.places;
     c.bots = s.play.bots;
     c.mode = modeKey(s.play.mode);

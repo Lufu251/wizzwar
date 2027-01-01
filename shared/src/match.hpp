@@ -67,6 +67,7 @@ public:
     std::array<PlayerStats, kMaxActors> stats{};
     MatchStats record; // everything that is counted for awards and balancing. Nothing in the sandbox
 
+    int peopleCount() const;           // without bots
     bool botsAlone = false; // goes on when only bots are left, for tests and measurements
 
     int killsToWin, roundsToWin, scoreToWin;
@@ -102,7 +103,6 @@ private:
     void stepPoints();
     int playersOnTeam(int team) const; // reserved places included
     int playerCount() const;           // only those who are connected, and bots
-    int peopleCount() const;           // without bots
     int reservedCount() const { return int(std::count_if(m_reserved.begin(), m_reserved.end(), [](const Reserved& r) { return r.on; })); }
     struct Reserved { bool on = false; u8 team = 0; MagickSet magicks = 0; };
     std::array<Reserved, kMaxPlayers> m_reserved{};

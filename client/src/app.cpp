@@ -14,7 +14,7 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard] | duel 0|1 | best GROUP WAVE | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play [watch] WIZARDS|1v4 easy|normal|hard[/FRIENDS] duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard] | duel 0|1 | best GROUP WAVE | lobby ready|unready|mix|join|watch|play|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z (gallery) | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
 //   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | clean | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
@@ -339,7 +339,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "ready") { // waits for the lobby, then for the match to run
                     hangGuard += dt;
                     if (session.state == Session::State::Lobby) {
-                        const RosterEntry* me = session.player(session.slot);
+                        const RosterEntry* me = session.me();
                         if (me && !me->ready) session.setReady(true);
                     }
                     advance = playing && session.view(1).phase == Phase::Playing;
@@ -348,15 +348,24 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "remember") { l >> a; rejoin = RejoinFile(a); } // headless runs do not touch the player's own file
                 else if (cmd == "loss") l >> settings.simLoss; // 1 = the cable is out. Only with --lag
                 else if (cmd == "training") { l >> a; training.start(a, settings.name); if (!training.active()) throw std::runtime_error("script: " + training.error); }
-                else if (cmd == "play") { // play WIZARDS easy|normal|hard tdm|lws|capture|night|- [MAP]: like the button "Fight!"
-                    std::string level, m;
-                    l >> settings.play.wizards >> level >> m;
-                    settings.play.bots = level == "easy" ? BotLevel::Easy : level == "hard" ? BotLevel::Hard : BotLevel::Normal;
-                    settings.play.duel = m == "duel"; // for two
-                    settings.play.mode = settings.play.duel ? u8(Mode::TeamDeathmatch) : modeFromKey(m);
-                    settings.play.map.clear();
-                    l >> settings.play.map;
-                    training.play(settings.play, settings.name);
+                else if (cmd == "play") { // play [watch] WIZARDS easy|normal|hard[/LEVEL] tdm|lws|capture|night|- [MAP]: like the button "Fight!". WIZARDS: 8, or 1v4 for the two sides. LEVEL: of the friends, if it is another one
+                    std::string many, level, m;
+                    PlaySetup& p = settings.play = {};
+                    l >> many;
+                    if (many == "watch") p.watch = true, l >> many;
+                    l >> level >> m;
+                    const size_t v = many.find('v'), slash = level.find('/');
+                    p.wizards = std::atoi(many.c_str());
+                    const int ours = v == std::string::npos ? (p.wizards + 1) / 2 : p.wizards;
+                    p.foes = v == std::string::npos ? p.wizards / 2 : std::atoi(many.c_str() + v + 1);
+                    p.friends = ours - !p.watch;
+                    auto named = [](const std::string& t) { return t == "easy" ? BotLevel::Easy : t == "hard" ? BotLevel::Hard : BotLevel::Normal; };
+                    p.bots = named(level.substr(0, slash));
+                    p.friendLevel = slash == std::string::npos ? p.bots : named(level.substr(slash + 1));
+                    p.duel = m == "duel"; // for two
+                    p.mode = p.duel ? u8(Mode::TeamDeathmatch) : modeFromKey(m);
+                    l >> p.map;
+                    training.play(p, settings.name);
                     if (!training.active()) throw std::runtime_error("script: " + training.error);
                 }
                 else if (cmd == "host") { // host PORT PLACES BOTS [PASSWORD]: like the button "Open the game"
@@ -420,6 +429,7 @@ int runApp(const AppOptions& opt) {
                     if (a == "ready" || a == "unready") session.setReady(a == "ready");
                     else if (a == "mix") session.shuffleTeams();
                     else if (a == "join") session.joinMatch();
+                    else if (a == "watch" || a == "play") session.watch(a == "watch");
                     else if (a == "blue" || a == "red") session.setTeam(a == "red");
                     else if (a == "wait") { // until we are in the lobby
                         advance = session.state == Session::State::Lobby;
@@ -605,7 +615,7 @@ int runApp(const AppOptions& opt) {
         scene.fx.amount = settings.gfx.particles;
         scene.fx.flashScale = settings.flash;
         ui.begin(window, {float(w), float(h)}, dt);
-        const bool leaving = !inMatch && (training.practising() || training.playing() || (session.startsIn().value_or(1) < 0.25 && session.player(session.slot) && session.player(session.slot)->ready)); // the match is about to appear
+        const bool leaving = !inMatch && (training.practising() || training.playing() || (session.startsIn().value_or(1) < 0.25 && session.me() && (session.me()->ready || session.watching()))); // the match is about to appear
         curtain = gallery ? 0.f : glm::clamp(curtain + (leaving ? dt / 0.2f : -dt / 0.3f), 0.f, 1.f);
         Conductor::Choice music;
         if (gallery) {

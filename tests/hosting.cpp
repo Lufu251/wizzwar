@@ -94,9 +94,19 @@ TEST(net_host_wrong_password_and_full_game) {
     Session &none = p.join("A"), &wrong = p.join("B", "sun"), &right = p.join("C", "moon");
     REQUIRE(p.until(4, [&] { return none.state == S::Offline && wrong.state == S::Offline && right.state == S::Lobby; }));
     CHECK(none.wantsPassword && !none.wrongPassword && wrong.wrongPassword);
-    Session& late = p.join("D", "moon");
-    REQUIRE(p.until(3, [&] { return late.state == S::Offline; }));
-    CHECK(late.error == "The server is full.");
+    std::vector<Session*> late;
+    for (int i = 0; i < kMaxWatchers; ++i) { // they can still watch
+        late.push_back(&p.join("D" + std::to_string(i), "moon"));
+        REQUIRE(p.until(3, [&] { return late.back()->state == S::Lobby && late.back()->watching(); }));
+    }
+    CHECK(p.until(2, [&] { return p.host.roster.watchers.size() == size_t(kMaxWatchers) && p.people(p.host) == 2; }));
+    p.host.kick(late[0]->slot);
+    REQUIRE(p.until(3, [&] { return late[0]->state == S::Offline; }));
+    late[0] = &p.join("E", "moon");
+    REQUIRE(p.until(3, [&] { return late[0]->state == S::Lobby; }));
+    Session& last = p.join("F", "moon");
+    REQUIRE(p.until(3, [&] { return last.state == S::Offline; }));
+    CHECK(last.error == "The server is full.");
 }
 TEST(net_host_a_port_that_is_in_use_says_what_to_do) {
     Party p(Party::setup());

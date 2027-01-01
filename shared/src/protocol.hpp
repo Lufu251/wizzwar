@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 22; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 23; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -32,10 +32,19 @@ struct Token {
     bool operator==(const Token&) const = default;
 };
 
+// Who watches has a number of their own, which is never that of a wizard or an enemy
+constexpr int kMaxWatchers = 4;
+constexpr u8 kFirstWatcher = kMaxActors;
+constexpr bool isWatcher(int slot) { return slot >= kFirstWatcher && slot < kFirstWatcher + kMaxWatchers; }
+template <class A> void serializeSlot(A& a, u8& slot) { // of anybody who is connected
+    a.raw(slot);
+    if constexpr (A::reading) if (slot >= kMaxPlayers && !isWatcher(slot)) a.fail();
+}
+
 constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Setup, Kick, Records, BotVote, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Setup, Kick, Records, BotVote, Watch, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -58,6 +67,11 @@ struct SetTeamMsg {
     static constexpr Msg kId = Msg::SetTeam;
     u8 team = 0;
     template <class A> void serialize(A& a) { a.en(team, 2); }
+};
+struct WatchMsg { // from the players to those who only watch, or back. In a running match it counts at once
+    static constexpr Msg kId = Msg::Watch;
+    u8 on = 1;
+    template <class A> void serialize(A& a) { a.en(on, 2); }
 };
 constexpr u8 kJoinMatch = 2, kToLobby = 3;
 struct SetReadyMsg {
@@ -100,11 +114,22 @@ struct BotVoteMsg { // how many bots the next matches should have, and how stron
 constexpr int kDuelKills = 5;
 constexpr float kDuelTime = 300, kDuelPause = 2; // seconds: the longest duel, and until somebody returns
 struct PlaySetup { // a match against bots, without other people
-    int wizards = 6;            // with the player
-    BotLevel bots = BotLevel::Normal;
+    int wizards = 6;            // with the player. Only where there are no sides to choose
+    BotLevel bots = BotLevel::Normal; // those against us
     u8 mode = u8(Mode::TeamDeathmatch); // kNoVote = the one each map was made for
     std::string map;            // empty = another one every time
     bool duel = false;          // against one bot, see kDuelKills
+    int friends = 2, foes = 3;  // bots on each side: the blue one, with the player, and the red one
+    BotLevel friendLevel = BotLevel::Normal;
+    bool watch = false;         // the player only watches
+
+    bool sides() const { return duel || mode == u8(Mode::TeamDeathmatch) || mode == u8(Mode::Capture); }
+    void fit() { // no more wizards than there is room for, and somebody on each side
+        const int me = !watch;
+        wizards = std::clamp(wizards, 2, kMaxPlayers);
+        friends = std::clamp(friends, 1 - me, kMaxPlayers - 1 - me);
+        foes = std::clamp(foes, 1, kMaxPlayers - me - friends);
+    }
     bool operator==(const PlaySetup&) const = default;
 };
 struct SetupMsg { // only from the player whose game runs this server: what is played next
@@ -119,7 +144,7 @@ struct SetupMsg { // only from the player whose game runs this server: what is p
 struct KickMsg { // only from the same player: somebody has to go
     static constexpr Msg kId = Msg::Kick;
     u8 slot = 0;
-    template <class A> void serialize(A& a) { a.en(slot, kMaxPlayers); }
+    template <class A> void serialize(A& a) { serializeSlot(a, slot); }
 };
 struct HostSetup { // a game that friends can join
     std::string name = "", password = "";
@@ -207,7 +232,7 @@ struct WelcomeMsg {
     struct MapInfo { std::string id; u64 checksum = 0; };
     std::vector<MapInfo> maps; // the rotation, to compare with our own files
     template <class A> void serialize(A& a) {
-        a.raw(slot);
+        serializeSlot(a, slot);
         a.raw(token.v[0]);
         a.raw(token.v[1]);
         a.raw(reconnectSeconds);
@@ -231,6 +256,19 @@ struct RosterEntry {
     u16 look = 0; // see looks.hpp
     u8 botVote = kNoVote; // how many bots they want
     BotLevel levelVote = BotLevel::None; // and how strong
+    template <class A> void serialize(A& a) {
+        serializeSlot(a, slot);
+        a.str(name, 64);
+        a.en(team, 2);
+        a.en(ready, 2);
+        a.raw(ping); a.raw(kills); a.raw(deaths); a.raw(score);
+        a.raw(mapVote); a.raw(modeVote); a.raw(lostFor);
+        a.en(playing, 2);
+        a.en(bot, int(BotLevel::Count));
+        serializeLook(a, look);
+        a.raw(botVote);
+        a.en(levelVote, int(BotLevel::Count));
+    }
 };
 struct MapChoice { // a map that can be voted for
     std::string id, title;
@@ -264,7 +302,9 @@ struct RosterMsg { // lobby and scoreboard
     u8 votedBots = kNoVote;            // the result: exactly so many, instead of filling up. kNoVote = nobody has voted
     BotLevel botLevel = BotLevel::Normal; // how strong they are, by vote or as the host wants
     u8 host = kNoActor;                // slot of the player whose game runs this server
-    std::vector<RosterEntry> players;
+    u8 watchPlaces = 0;                // how many may watch
+    std::vector<RosterEntry> players;  // with the bots
+    std::vector<RosterEntry> watchers; // whoever only watches. "playing": the match that is running
     template <class A> void serialize(A& a) {
         a.en(inMatch, 2);
         a.en(mode, kModeCount);
@@ -301,20 +341,13 @@ struct RosterMsg { // lobby and scoreboard
         a.raw(votedBots);
         a.en(botLevel, int(BotLevel::Count));
         a.raw(host);
+        a.en(watchPlaces, kMaxWatchers + 1);
         a.size(players, kMaxPlayers);
-        for (RosterEntry& p : players) {
-            a.en(p.slot, kMaxPlayers);
-            a.str(p.name, 64);
-            a.en(p.team, 2);
-            a.en(p.ready, 2);
-            a.raw(p.ping); a.raw(p.kills); a.raw(p.deaths); a.raw(p.score);
-            a.raw(p.mapVote); a.raw(p.modeVote); a.raw(p.lostFor);
-            a.en(p.playing, 2);
-            a.en(p.bot, int(BotLevel::Count));
-            serializeLook(a, p.look);
-            a.raw(p.botVote);
-            a.en(p.levelVote, int(BotLevel::Count));
-        }
+        for (RosterEntry& p : players) p.serialize(a);
+        a.size(watchers, kMaxWatchers);
+        for (RosterEntry& p : watchers) p.serialize(a);
+        if constexpr (A::reading) // nobody in the wrong list
+            if (std::any_of(players.begin(), players.end(), [](const RosterEntry& p) { return isWatcher(p.slot); }) || std::any_of(watchers.begin(), watchers.end(), [](const RosterEntry& p) { return !isWatcher(p.slot); })) a.fail();
     }
 };
 struct MatchStartMsg {
@@ -326,7 +359,7 @@ struct MatchStartMsg {
     u16 killsToWin = 0, roundsToWin = 0, scoreToWin = 0;
     template <class A> void serialize(A& a) {
         a.raw(matchId);
-        a.en(slot, kMaxPlayers);
+        serializeSlot(a, slot);
         a.en(mode, kModeCount);
         a.str(mapId, 64);
         a.str(mapJson, 512 * 1024);
@@ -632,6 +665,6 @@ inline std::optional<u32> helloVersion(const u8* data, size_t n) {
 std::string cleanName(const std::string& s, size_t most = kMaxName);
 
 SnapshotMsg makeSnapshot(const Match& m, u8 matchId);                                // shared part
-void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq);               // per client part
+void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq);               // per client part. Empty for whoever watches
 
 } // namespace wz

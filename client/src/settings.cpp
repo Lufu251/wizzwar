@@ -128,6 +128,11 @@ void Settings::load(const std::filesystem::path& file) {
             s.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
             s.map = plainText(p.value("map", ""), 64);
             if (s.duel = p.value("duel", false); s.duel) s.mode = u8(Mode::TeamDeathmatch);
+            s.watch = p.value("watch", false);
+            s.friends = (s.wizards - 1) / 2, s.foes = s.wizards / 2, s.friendLevel = s.bots; // from before there were sides to choose
+            if (p.contains("friends")) s.friends = wholeNumber(p["friends"]), s.foes = wholeNumber(p.at("foes"));
+            if (p.contains("friendBots")) s.friendLevel = BotLevel(glm::clamp(wholeNumber(p["friendBots"]), int(BotLevel::Easy), int(BotLevel::Hard)));
+            s.fit();
             play = s;
         } catch (const std::exception&) {}
         if (const json p = j.value("night", json()); p.is_object()) try {
@@ -205,7 +210,7 @@ void Settings::save(const std::filesystem::path& file) const {
     for (int i = 0; i < kMagickCount; ++i)
         if (hasMagick(magicks, Magick(i))) j["magicks"].push_back(magickKey(Magick(i)));
     if (look) j["look"] = writeLook(*look);
-    j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", play.mode == kNoVote ? 0 : int(play.mode)}, {"map", play.map}, {"duel", play.duel}};
+    j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", play.mode == kNoVote ? 0 : int(play.mode)}, {"map", play.map}, {"duel", play.duel}, {"friends", play.friends}, {"foes", play.foes}, {"friendBots", int(play.friendLevel)}, {"watch", play.watch}};
     j["night"] = {{"wizards", night.wizards}, {"bots", int(night.bots)}};
     j["host"] = {{"name", host.name}, {"port", host.port}, {"places", host.places}, {"bots", int(host.play.places)}, {"strength", int(host.play.bots)}, {"mode", host.play.mode == kNoVote ? 0 : int(host.play.mode)}, {"map", host.play.map}, {"voteBots", host.play.voteBots != 0}, {"records", host.records}};
     j["practice"] = {{"map", practice.map}, {"many", practice.options.dummies}, {"foe", int(practice.options.foe)}, {"bot", int(practice.options.bot)}};

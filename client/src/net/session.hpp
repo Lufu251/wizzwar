@@ -81,6 +81,9 @@ public:
     void kick(u8 slot);              // same
     void setup(const SetupMsg& m);   // what is played next. Only for whoever started the server
     void joinMatch(); // from the lobby into the running match
+    void watch(bool on);      // only watch from now on, or play again. In a running match too
+    bool watching() const { return isWatcher(slot); } // no wizard is ours, and nothing that we press counts
+    const RosterEntry* me() const; // in the list of the players or of those who watch
     void shuffleTeams();
     void voteBots(u8 bots, BotLevel level = BotLevel::None); // both together. kNoVote and None = no opinion
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
@@ -124,7 +127,7 @@ public:
     double presentationLag = 0;   // seconds; slow motion shows the world this much later
     std::shared_ptr<LagSettings> lag = std::make_shared<LagSettings>();
     NetStats stats() const;
-    const RosterEntry* player(u8 slot) const;
+    const RosterEntry* player(u8 slot) const; // nobody who only watches
     const RosterEntry* known(u8 slot) const; // also those who have just left: their last moments are still on the screen
     std::vector<RosterEntry> everyone;       // the same as a list
     int connected() const { return int(std::count_if(roster.players.begin(), roster.players.end(), [&](const RosterEntry& p) { return p.lostFor == 0 && (!roster.inMatch || p.playing); })); } // while a match runs: only those in it

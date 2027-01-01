@@ -126,6 +126,14 @@ void Ui::connectionNews() {
     });
 }
 
+std::string Ui::sideName(int t) const {
+    const RosterEntry* me = m_session.player(m_session.slot);
+    if (!m_session.watching()) return duel() ? t == (me ? me->team : 0) ? "You" : "Your rival" : t == (me ? me->team : 0) ? "Your team" : "The enemy team";
+    for (const RosterEntry& p : m_session.roster.players)
+        if (duel() && p.team == t) return p.name;
+    return std::format("The {}{} team", char(std::tolower(look::team(t).name[0])), look::team(t).name + 1);
+}
+
 // How the match goes, compared with the frame before
 void Ui::matchNews(const WorldView& v) {
     const Mode mode = m_session.matchInfo.mode;
@@ -134,20 +142,20 @@ void Ui::matchNews(const WorldView& v) {
     const auto passed = [&](float at) { return m_lastTimer > at && v.timer <= at; };
     if (isTeamMode(mode)) {
         const RosterEntry* p = m_session.player(m_session.slot);
-        const int mine = p ? p->team : 0;
+        const int mine = p ? p->team : -1;
         for (auto [at, text] : {std::pair{60.f, "One minute left"}, {30.f, "30 seconds left"}, {10.f, "10 seconds left"}})
             if (passed(at)) m_banner.tell({.text = text, .colour = warn, .stays = 2, .weight = 2, .key = "time"});
         const int goal = mode == Mode::Capture ? m_session.matchInfo.scoreToWin : m_session.matchInfo.killsToWin;
         const int now = v.teamScore[0] == v.teamScore[1] ? -1 : v.teamScore[1] > v.teamScore[0];
         if (now >= 0 && now != m_leader) { // only when it turns, and not all the time in a close match
-            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = duel() ? std::string(now == mine ? "You take the lead" : "Your rival takes the lead") : now == mine ? "Your team takes the lead" : "The enemy team takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
+            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = sideName(now) + (duel() && now == mine ? " take the lead" : " takes the lead"), .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
             m_leader = now;
         }
         for (int t = 0; t < 2 && !m_toldPoint; ++t) {
             const int left = goal - v.teamScore[t];
             if (goal < 3 || left <= 0 || left > (mode == Mode::Capture ? goal / 10 : 1)) continue;
             m_toldPoint = true;
-            const std::string who = duel() ? t == mine ? "You" : "Your rival" : t == mine ? "Your team" : "The enemy team";
+            const std::string who = sideName(t);
             m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + (duel() && t == mine ? " need one more kill" : " needs one more kill"), .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
         }
     } else {
@@ -420,7 +428,7 @@ void Ui::signals(ImDrawList* d, const WorldView& v, Input& in, float dt) {
         text(d, m_body, px(small), {c.x, c.y - px(52)}, faded(white, fade), std::string(signalText(p.kind)) + (who && p.by != m_session.slot ? ", " + who->name : ""), 0.5f);
     }
     // The keys. Pressed while a menu was open: forgotten
-    const bool ping = in.tapped(Action::Ping), emote = in.tapped(Action::Emote), free = !paused && m_session.state == Session::State::Match && v.phase != Phase::Lobby && !ImGui::GetIO().WantTextInput;
+    const bool ping = in.tapped(Action::Ping), emote = in.tapped(Action::Emote), free = !paused && !m_session.watching() && m_session.state == Session::State::Match && v.phase != Phase::Lobby && !ImGui::GetIO().WantTextInput;
     if (!free) return m_pingWheel.cancel(), m_emoteWheel.cancel();
     const ImVec2 m = ImGui::GetMousePos();
     const glm::vec2 mouse = ImGui::IsMousePosValid(&m) ? glm::vec2(m.x, m.y) : m_size * 0.5f;
@@ -564,6 +572,7 @@ void Ui::scoreboard(const WorldView& v) {
         note(goal);
         ImGui::Spacing();
         playerTable(v, false);
+        if (const std::string w = whoWatches(); !w.empty()) middle(w + ".");
     }
     endPanel();
 }
@@ -573,7 +582,7 @@ void Ui::summaryButtons() {
     m_menu = true;
     const bool night = isNight(m_session.matchInfo.mode);
     const float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
-    if (duel()) {
+    if (duel() && !m_session.watching()) {
         const float quarter = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4 / m_scale;
         if (calmButton("Main menu", {quarter, 58})) return leaveMatch();
         ImGui::SameLine();
@@ -605,7 +614,7 @@ void Ui::summaryButtons() {
                 leaveMatch();
                 return trail.open(Screen::Host);
             }
-        } else if (button(night ? "Change the group" : "Change the match", {third, 58})) {
+        } else if (button(night ? "Change the group" : duel() ? "Change the duel" : "Change the match", {third, 58})) {
             paused = m_fromResults = true;
             trail.open(night ? Screen::Night : Screen::Play);
         }
@@ -618,9 +627,18 @@ void Ui::summaryButtons() {
     int here = 0, ready = 0;
     for (const RosterEntry& p : m_session.roster.players)
         if (p.playing && p.bot == BotLevel::None && !p.lostFor) ++here, ready += p.ready;
+    const bool show = here == 0; // then those who watch decide when it goes on
+    if (show)
+        for (const RosterEntry& p : m_session.roster.watchers)
+            if (!p.lostFor) ++here, ready += p.ready;
     if (calmButton(m_training.hosting() ? "End the game" : "Leave", {third, 58})) {
-        if (!m_training.hosting() || here < 2) return leaveMatch();
+        if (!m_training.hosting() || !others()) return leaveMatch();
         paused = m_askLeave = m_fromResults = true; // that would be the end for the others too
+    }
+    if (m_session.watching() && !show) { // the next one starts without us
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(18));
+        return note("It goes on when the players are ready.");
     }
     ImGui::SameLine();
     if (button(m_nextStep == 2 ? "Waiting for the others" : night ? "Back to the lobby" : "To the lobby", {third, 58})) m_nextStep = 2, m_session.toLobby();
@@ -651,11 +669,10 @@ void Ui::summary(const WorldView& v) {
         who = (me && me->team != v.winner ? "The enemy team" : look::teamTitle(v.winner)) + " wins!";
         col = look::team(v.winner).text;
         won = me && me->team == v.winner;
-        if (duel()) {
-            who = "You win the duel!";
+        if (duel()) who = won ? "You win the duel!" : sideName(v.winner) + " wins the duel";
+        if (duel() && !won && !m_session.watching())
             for (const RosterEntry& p : m_session.roster.players)
-                if (!won && p.slot != m_session.slot) who = p.name + " wins the duel";
-        }
+                if (p.slot != m_session.slot) who = p.name + " wins the duel";
     } else if (v.winner != kNoActor) {
         const RosterEntry* p = m_session.known(v.winner);
         won = v.winner == m_session.slot;
@@ -669,9 +686,10 @@ void Ui::summary(const WorldView& v) {
         for (float side : {-1.f, 1.f}) teamSign(d, v.winner, {middle + side * (wide(m_title, size, who) / 2 + px(38)), o.y + size / 2}, px(20), col);
     ImGui::Dummy({1, px(56)});
     std::string result = teams ? std::format("{}  {} : {}", v.winner == kNoActor ? "Nobody" : won ? "Victory" : "Defeat", v.teamScore[0], v.teamScore[1]) : won ? "Victory" : v.winner == kNoActor ? "Nobody" : "Defeat";
-    if (duel()) result = std::format("{} : {}", v.teamScore[me ? me->team & 1 : 0], v.teamScore[me ? 1 - (me->team & 1) : 1]);
+    if (m_session.watching()) result = teams ? std::format("{} : {}", v.teamScore[0], v.teamScore[1]) : std::format("After {} {}", v.round, v.round == 1 ? "round" : "rounds");
+    else if (duel()) result = std::format("{} : {}", v.teamScore[me ? me->team & 1 : 0], v.teamScore[me ? 1 - (me->team & 1) : 1]);
     if (night) {
-        const int before = v.group > 0 && v.group <= kMaxPlayers ? m_bestBefore[size_t(v.group - 1)].wave : 0;
+        const int before = !m_session.watching() && v.group > 0 && v.group <= kMaxPlayers ? m_bestBefore[size_t(v.group - 1)].wave : 0;
         result = std::format("{} enemies defeated in {}", v.felled, clock(float(m_session.fought)));
         if (won) result = (m_session.records.place == 0 ? "The best night on this server!  " : before ? "Your new best!  " : "") + result;
         else if (before) result += std::format(".  Your best {}: wave {}", wizardCount(v.group), before);
@@ -760,7 +778,7 @@ void Ui::summary(const WorldView& v) {
     }
     summaryButtons();
     std::string foot = v.timer > 0 && !m_training.playing() ? std::format("Back to the lobby in {:.0f}", std::ceil(v.timer)) : "";
-    if (m_settings.keys[size_t(Action::Emote)].code) foot += (foot.empty() ? "" : "     ") + std::format("Hold {}: emotes", keyName(Action::Emote));
+    if (m_settings.keys[size_t(Action::Emote)].code && !m_session.watching()) foot += (foot.empty() ? "" : "     ") + std::format("Hold {}: emotes", keyName(Action::Emote));
     if (!foot.empty()) {
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(foot.c_str()).x) / 2);
         note(foot);

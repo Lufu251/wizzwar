@@ -79,8 +79,10 @@ private:
         std::optional<vec2> place;  // or where
         bool friendly = false;      // a healing beam
         float flight = 0;           // how fast it flies, 0 = at once
+        float amount = 0, time = 0; // the health it is worth, and the seconds it takes once the elements are there
         float value = 0;
     };
+    struct Threat { u8 from; ElementSet spell; Form form; float scale; float sure; float steady; }; // scale: how often per second they hit with the whole spell. sure: 0..1. steady: how likely the same elements come again
     struct Known { bool known = false; Sight::Wizard w; u32 tick = 0; };
     struct Scene { // everything one moment of thinking needs
         const World& w;
@@ -108,18 +110,25 @@ private:
     bool wouldHitFriend(const Scene& c, const Plan& p, vec2 at) const;
     // Spells
     void choose(const Scene& c);
+    Plan weighAll(const Scene& c);                            // the best there is to do now
+    bool rethink(const Scene& c, InputCmd& in);               // now and then, whatever they are at: whether something else is worth more than going on
+    void begin(const Scene& c, const Plan& p);
     void consider(const Scene& c, Plan p, float amount, float time, Plan& best);
     void attacks(const Scene& c, Plan& best);
     void magicks(const Scene& c, Plan& best);
     void help(const Scene& c, Plan& best);
     void protect(const Scene& c, Plan& best);                 // against what is happening to them: wards, water and fire, barriers, walls
-    void notice(const Scene& c);                              // what is being cast at them, and what it does
+    void notice(const Scene& c);                              // what the enemies have in their hands
+    Sight::Wizard mine(const Scene& c) const;                 // they themselves, as they are now
+    std::vector<Threat> threats(const Scene& c, vec2 at, std::span<const Obb> barriers, std::span<const Obb> walls) const; // from everybody in sight, for whoever stands there
+    std::vector<Threat> threats(const Scene& c, vec2 at) const; // behind what stands there now
+    float danger(const Scene& c, const std::vector<Threat>& all, const Sight::Wizard& who) const; // health per second that they take
+    bool friendNeeds(const Scene& c, std::span<const Obb> walls, vec2 foe) const; // the line that these walls would close
     float cover(const Scene& c) const;                        // how much they want to be out of sight, 0..1
-    float shelter(const Scene& c, const ElementSet& wall, u8 from) const; // share of the free lines to them that a wall here would close
     float healing(const Scene& c, float health) const;        // what healing oneself is worth with this much health
     bool barrierBetween(const Scene& c, vec2 to) const;       // stops sprays and sends beams back
     bool beamHits(const Scene& c) const;                      // as seen, so as late as everything else
-    bool letGo(const Scene& c) const;                         // of a beam: something else matters more now
+    bool mustDodge(const Scene& c) const;                     // lets go of a beam, which would hold them up
     float harm(const Scene& c, const ElementSet& s, const Sight::Wizard& t, bool clever, float scale) const;
     void act(const Scene& c, InputCmd& in);
     vec2 aimAt(const Scene& c);
@@ -141,7 +150,8 @@ private:
     bool m_alive = false;
     std::array<Known, kMaxActors> m_known;
     std::vector<NavGrid::Avoid> m_danger;
-    std::vector<Obb> m_walls;
+    std::vector<Obb> m_walls, m_barriers;
+    std::vector<bool> m_ownWalls, m_ownBarriers; // which of them are their own: a new one takes their place
     u8 m_target = kNoActor;
     float m_targetTime = 0;
 
@@ -149,19 +159,16 @@ private:
     Plan m_plan;
     int m_pressed = 0;
     float m_time = 0, m_pause = 0.4f, m_error = 0, m_drift = 0;
+    float m_rethink = 0; // seconds until they think about it again
 
     vec2 m_dodge{0};
     float m_dodging = 0;
     bool m_dodgeShot = false; // a rock or shard, not a beam
     std::array<u32, 8> m_judged{}; // the last things it decided about whether to dodge: several can come at once
     u32 m_nextJudged = 0;
-    float m_beamed = 0;       // hit by a beam
-    vec2 m_beamFrom{0};       // and from where
-    float m_crossed = 0;      // by several, from more than one side
-    float m_sprayed = 0;      // hit by a spray
-    float m_sprayHarm = 0;    // and what it takes per second
-    std::array<float, kElementCount> m_cast{}; // what enemies in sight have cast lately, by element. Fades
-    float m_lost = 0, m_health = 0;            // health lost lately, which fades too, and the health a tick ago
+    struct Habit { ElementSet spell; float fresh = 0; std::array<float, kElementCount> mix{}; }; // mix: share of each element lately
+    std::array<Habit, kMaxActors> m_habits; // what each of them was last seen to have in their hands: it comes again. Fades
+    float m_losing = 0;                     // health per second that they are about to lose where they stand
     float m_walled = 0;                        // seconds until they think of another wall
     float m_missed = 0; // how long the own beam has been seen to hit nothing
 

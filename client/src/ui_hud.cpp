@@ -25,6 +25,7 @@ void Ui::onMatchStart() {
     m_kills.clear();
     m_lastPhase = Phase::Lobby;
     paused = m_askLeave = false;
+    m_askWatch = false;
     rebinding = -1; // the keys are for the fight now
     finale = 0;
     m_mix.age = m_denyAge = 10;
@@ -60,7 +61,7 @@ void Ui::onMatchStart() {
     std::fill(std::begin(m_magickReady), std::end(m_magickReady), 10.f);
 }
 
-void Ui::onMatchLeft() { paused = m_askLeave = m_fromResults = false; }
+void Ui::onMatchLeft() { paused = m_askLeave = m_askWatch = m_fromResults = false; }
 
 // The part of the queue that the next element goes to: while a cast waits for its turn, that is the spell after it.
 static ElementSet openQueue(const PlayerCore& p) {
@@ -86,7 +87,7 @@ void Ui::deny(const std::string& why, Magick m) {
 }
 
 void Ui::onElements(const InputCmd& in) {
-    if (m_lastPhase == Phase::MatchEnd) return; // nothing to fight for any more
+    if (m_lastPhase == Phase::MatchEnd || m_session.watching()) return; // nothing to fight for any more
     const PlayerCore& p = m_session.self;
     const bool cast = in.buttons & BtnCast;
     if (cast && !m_castDown && p.alive && p.freeze > 0) deny("Frozen: you cannot cast");
@@ -637,10 +638,10 @@ void Ui::watching(ImDrawList* d, const WorldView& v) {
     if (id == kNoActor) return;
     const RosterEntry* p = m_session.known(id);
     const float cx = m_size.x / 2, y = m_size.y - px(margin);
-    const bool others = v.phase == Phase::Playing && std::count_if(v.actors.begin(), v.actors.end(), [](const ActorState& a) { return (a.status & StAlive) && a.id < kMaxPlayers; }) > 1;
+    const bool only = m_session.watching(), others = (only || v.phase == Phase::Playing) && std::count_if(v.actors.begin(), v.actors.end(), [](const ActorState& a) { return (a.status & StAlive) && a.id < kMaxPlayers; }) > 1;
     text(d, m_title, px(34), {cx, y - px(others ? 76 : 40)}, nameColor(id), "Watching " + (p ? p->name : std::string("somebody")), 0.5f);
     if (others) text(d, m_body, px(small), {cx, y - px(28)}, bright, std::format("{}: next wizard     {}: previous wizard", keyName(Action::Cast), keyName(Action::Move)), 0.5f);
-    if (isNight(m_session.matchInfo.mode)) text(d, m_body, px(small), {cx, y - px(others ? 104 : 68)}, gold, "You return when this wave is over", 0.5f);
+    if (isNight(m_session.matchInfo.mode) && !only) text(d, m_body, px(small), {cx, y - px(others ? 104 : 68)}, gold, "You return when this wave is over", 0.5f);
 }
 
 // Shows what the rules know about the map, on top of what the player sees. Only where nobody can gain anything by it.
@@ -879,7 +880,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
         if (v.phase == Phase::Countdown) m_toldPoint = m_toldShrink = false, m_lastAlive = 0, m_banner.clear(); // a new round
         if ((v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && !(v.phase == Phase::MatchEnd && m_lastPhase == Phase::RoundEnd)) {
             const RosterEntry* me = m_session.player(m_session.slot);
-            const bool won = v.winner != kNoActor && v.winner == (hasFriends(mode) ? (me ? me->team : kNoActor) : m_session.slot);
+            const bool won = v.winner != kNoActor && (m_session.watching() || v.winner == (hasFriends(mode) ? (me ? me->team : kNoActor) : m_session.slot));
             if (isNight(mode) && v.phase == Phase::RoundEnd) play("dawn", Sound::Dawn); else
             if (!m_audio.hasMusic() || !Conductor::decided(v, Conductor::stage(m_session))) play(won || v.winner == kNoActor ? "win" : "lose", won || v.winner == kNoActor ? Sound::Win : Sound::Lose); // the music has an ending of its own
         }
@@ -915,7 +916,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
     const float menuScale = m_scale;
     HudWants wants;
     wants.magicks = me && !over ? std::popcount(m_session.self.magicks) : 0;
-    wants.keys = m_settings.showKeys && !over;
+    wants.keys = m_settings.showKeys && !over && !m_session.watching();
     wants.points = arena && isTeamMode(mode) ? int(std::min(v.points.size(), arena->points.size())) : 0;
     wants.wizards = mode == Mode::LastWizardStanding || (isNight(mode) && std::count_if(m_session.roster.players.begin(), m_session.roster.players.end(), [](const RosterEntry& p) { return p.playing; }) > 1);
     wants.rounds = !isNight(mode);
@@ -951,10 +952,11 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
             else deathCard(d, v, *me);
         }
     }
+    if (m_session.watching() && !over && finale <= 0) watching(d, v);
     { Veil veil(d, m_veil[0], 0.3f); scoreHeader(d, v); bossBar(d, v); }
     if (isNight(mode)) enemySigns(d, v);
     if (tutorial.on()) lesson(d, v);
-    if (isNight(mode)) nightBest(v);
+    if (isNight(mode) && !m_session.watching()) nightBest(v);
     if (!over) matchNews(v);
     connectionNews();
     banner(d, v, dt);

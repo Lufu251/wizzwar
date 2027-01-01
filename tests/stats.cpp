@@ -395,9 +395,9 @@ TEST(settings_of_a_server_are_on_by_default_and_can_be_switched_off) { // statis
         std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"])" << more << "}";
         return loadServerConfig(t.path / "s.json");
     };
-    for (const ServerConfig& c : {loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json"), with("")}) CHECK(c.matchLog == "matches" && c.nightRecords == "records/nights.json" && c.voteBots); // ours, and a file from before
-    const ServerConfig off = with(R"(, "matchLog": "", "nightRecords": "", "voteBots": false)");
-    CHECK(off.matchLog.empty() && off.nightRecords.empty() && !off.voteBots);
+    for (const ServerConfig& c : {loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json"), with("")}) CHECK(c.matchLog == "matches" && c.nightRecords == "records/nights.json" && c.voteBots && c.watchers == kMaxWatchers); // ours, and a file from before
+    const ServerConfig off = with(R"(, "matchLog": "", "nightRecords": "", "voteBots": false, "watchers": 0)");
+    CHECK(off.matchLog.empty() && off.nightRecords.empty() && !off.voteBots && off.watchers == 0);
 }
 
 // ---------------------------------------------------------------- summary

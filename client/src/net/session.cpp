@@ -264,7 +264,7 @@ void Session::onPacket(const u8* data, size_t n) {
         break;
     case Msg::Welcome:
         if (auto m = decode<WelcomeMsg>(data, n)) {
-            slot = std::min<u8>(m->slot, kMaxPlayers - 1);
+            slot = m->slot;
             serverName = plainText(m->serverName, 64);
             try {
                 rules = std::make_unique<GameData>(parseGameData(m->balance));
@@ -284,8 +284,8 @@ void Session::onPacket(const u8* data, size_t n) {
                 std::erase_if(everyone, [&](const RosterEntry& o) { return o.slot == p.slot; });
                 everyone.push_back(p);
             }
-            const RosterEntry* me = player(slot);
-            const bool playing = roster.inMatch && me && me->playing;
+            const RosterEntry* mine = me();
+            const bool playing = roster.inMatch && mine && mine->playing;
             m_startsAt = roster.startsIn == kNoCountdown || roster.inMatch ? -1 : m_now + roster.startsIn / 1000.0;
             if (!playing && (state == State::Match || (state == State::Lost && m_welcome))) {
                 state = State::Lobby;
@@ -449,7 +449,7 @@ void Session::onSnapshot(SnapshotMsg&& s) {
 
 std::vector<CastEvent> Session::step(InputCmd in) {
     std::vector<CastEvent> casts;
-    if (state != State::Match || m_snaps.empty()) return casts;
+    if (state != State::Match || m_snaps.empty() || watching()) return casts;
     in.seq = ++m_seq;
     in.viewTick = u32(std::max(0.0, renderTick() + 0.5));
     // Predict with exactly the precision the server will receive
@@ -847,6 +847,11 @@ void Session::joinMatch() {
     m.ready = kJoinMatch;
     send(m, kChControl, true);
 }
+void Session::watch(bool on) {
+    WatchMsg m;
+    m.on = on;
+    send(m, kChControl, true);
+}
 void Session::toLobby() {
     SetReadyMsg m;
     m.ready = kToLobby;
@@ -892,6 +897,11 @@ NetStats Session::stats() const {
     return s;
 }
 
+const RosterEntry* Session::me() const {
+    for (const RosterEntry& p : roster.watchers)
+        if (p.slot == slot) return &p;
+    return player(slot);
+}
 const RosterEntry* Session::known(u8 id) const {
     for (const RosterEntry& p : everyone)
         if (p.slot == id) return &p;

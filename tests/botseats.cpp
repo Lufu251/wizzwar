@@ -211,7 +211,7 @@ TEST(net_bots_against_oneself_from_the_menu) {
         }
         return false;
     };
-    for (const PlaySetup& p : {PlaySetup{2, BotLevel::Easy, u8(Mode::TeamDeathmatch), "sunken_courtyard"}, PlaySetup{8, BotLevel::Hard, u8(Mode::LastWizardStanding), ""}, PlaySetup{5, BotLevel::Normal, kNoVote, "ember_rift"}}) {
+    for (const PlaySetup& p : {PlaySetup{.wizards = 2, .bots = BotLevel::Easy, .map = "sunken_courtyard", .friends = 0, .foes = 1}, PlaySetup{8, BotLevel::Hard, u8(Mode::LastWizardStanding), ""}, PlaySetup{5, BotLevel::Normal, kNoVote, "ember_rift"}}) {
         t.play(p, "Ada");
         REQUIRE(t.playing() && !t.practising());
         REQUIRE(until(5, [&] { return s.state == S::Match && s.self.alive; }));
