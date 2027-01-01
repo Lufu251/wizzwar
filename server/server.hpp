@@ -140,7 +140,8 @@ private:
     void joinMatch(Client& c);
     void takeOver(Client& c); // the wizard of a bot, on the same place
     BotChoice wanted(BotGroup group) const; // by votes or the settings. kNoVote = nobody has said how many
-    std::array<int, 2> botsWanted() const; // in the lobby, for each team, with the people who are there
+    std::array<int, 2> botsWanted(Mode mode) const; // in the lobby, for each team, with the people who are there
+    int wizardsIn(Mode mode) const; // how many there would be with the bots
     bool chosen() const;      // somebody has said how many bots the next match has, so they do not only fill up
     std::optional<u8> peoplesSide() const; // in the lobby: all people are here, where no bots are wanted, and the other side has only bots
     int people() const;       // places that are theirs, connected or not
@@ -171,6 +172,7 @@ private:
     bool nightNext() const { return m_cfg.mode == "night" || (m_cfg.mode == "map" && hasNight() && votedMode() == u8(Mode::LongNight)); } // it has maps of its own
     bool suits(const Map& m) const { return isNight(m.arena.defaultMode) == nightNext(); }
     u8 teamIn(const Seat& s) const { return m_match && isNight(m_match->mode) ? u8(0) : s.team; } // in the running match
+    Mode modeOn(const Arena& a) const; // if that map is next
     Mode nextMode() const; // by votes, the server settings or the map; for two or more players
     void startMatch();
     void endMatch();
@@ -194,7 +196,7 @@ private:
     std::vector<Map> m_maps;
     size_t m_mapIndex = 0, m_nextMap = 0; // shown in the lobby or played; where the rotation goes on
     std::vector<size_t> m_candidates;     // maps to vote on, in the order of the rotation
-    int m_candidatesFor = -1;             // number of players they were chosen for
+    std::pair<u8, std::array<int, kModeCount>> m_candidatesFor{}; // the mode everybody plays, kNoVote = the one of each map, and how many wizards there are in each
     std::string m_lastMap;                // just played, only offered again as a rematch
     Mode m_lastMode{};
     bool m_canRematch = false;            // there was a match, and somebody who knows it is still here

@@ -461,3 +461,36 @@ TEST(net_bots_as_many_as_possible_leave_people_even) {
         CHECK(std::abs(people[0] - people[1]) <= 1 && all[0] == 4);
     }
 }
+TEST(net_bots_the_lobby_comes_to_rest_whatever_is_voted) { // the map decides the mode, the mode decides the bots, and how many wizards there are decides the map
+    std::vector<std::string> maps = loadServerConfig(std::string(WZ_DATA_DIR) + "/server.json").rotation;
+    std::vector<std::unique_ptr<Lobby>> lobbies; // one for each place in the rotation, all at the same time
+    for (size_t i = 0; i < maps.size(); ++i) {
+        lobbies.push_back(std::make_unique<Lobby>(votes(maps), 1));
+        std::rotate(maps.begin(), maps.begin() + 1, maps.end());
+    }
+    auto wait = [&](int ticks, auto&& each) {
+        for (auto& l : lobbies) l->start = Net::Clock::now() - std::chrono::microseconds(l->ticks * 1000000 / kTickRate); // the others have been waiting
+        for (int i = 0; i < ticks; ++i)
+            for (auto& l : lobbies) l->until(1.5f / kTickRate, [&] { each(*l); return false; });
+    };
+    int restless = 0;
+    for (u8 blue : {kNoVote, u8(0), u8(3), u8(7)})
+        for (u8 red : {kNoVote, u8(0), u8(3), u8(4)})
+            for (u8 all : {kNoVote, u8(0), u8(7)}) {
+                for (auto& l : lobbies) l->all[0]->voteBots(BotGroup::Blue, blue), l->all[0]->voteBots(BotGroup::Red, red), l->all[0]->voteBots(BotGroup::All, all);
+                wait(8, [](Lobby&) {});
+                std::vector<RosterMsg> was;
+                for (auto& l : lobbies) was.push_back(l->first());
+                std::vector<bool> moved(lobbies.size());
+                size_t at = 0;
+                wait(8, [&](Lobby& l) {
+                    const RosterMsg &a = was[at % was.size()], &b = l.first();
+                    if (a.mapId != b.mapId || a.mode != b.mode || a.players.size() != b.players.size()) moved[at % was.size()] = true;
+                    ++at;
+                });
+                for (size_t i = 0; i < moved.size(); ++i)
+                    if (moved[i] && ++restless <= 5) std::printf("    from place %zu in the rotation: blue %d, red %d, all %d\n", i, blue, red, all);
+            }
+    if (restless) std::printf("    %d times\n", restless);
+    CHECK(restless == 0);
+}

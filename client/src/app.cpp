@@ -618,7 +618,7 @@ int runApp(const AppOptions& opt) {
         scene.fx.amount = settings.gfx.particles;
         scene.fx.flashScale = settings.flash;
         ui.begin(window, {float(w), float(h)}, dt);
-        const bool leaving = !inMatch && (training.practising() || training.playing() || (session.startsIn().value_or(1) < 0.25 && session.me() && (session.me()->ready || session.watching()))); // the match is about to appear
+        const bool leaving = !inMatch && (training.practising() || training.playing() || (session.startsIn().value_or(1) < 0.25 && session.roster.waitFor == kNoTeam && session.me() && (session.me()->ready || session.watching()))); // the match is about to appear
         curtain = gallery ? 0.f : glm::clamp(curtain + (leaving ? dt / 0.2f : -dt / 0.3f), 0.f, 1.f);
         Conductor::Choice music;
         if (gallery) {

@@ -134,7 +134,7 @@ u8 Server::smallerTeam() const {
     int n[2] = {0, 0}, people[2] = {0, 0};
     if (isTeamMode(nextMode())) // the bots who are chosen count too. All others go where they are needed
         for (size_t t : {0u, 1u})
-            if (wanted(BotGroup(t)).bots != kNoVote) n[t] = botsWanted()[t];
+            if (wanted(BotGroup(t)).bots != kNoVote) n[t] = botsWanted(nextMode())[t];
     for (const Seat& s : m_seats)
         if (s.used && s.bot == BotLevel::None) ++n[s.team], ++people[s.team];
     return n[0] != n[1] ? n[1] < n[0] : people[1] < people[0];
@@ -573,13 +573,13 @@ void Server::seatBot(int slot, u8 team) {
     m_seats[size_t(slot)] = s;
 }
 
-std::array<int, 2> Server::botsWanted() const {
+std::array<int, 2> Server::botsWanted(Mode mode) const {
     if (m_cfg.training) return {};
     std::array<int, 2> people{};
     for (const Seat& s : m_seats)
         if (s.used && s.bot == BotLevel::None) ++people[s.team];
     auto number = [&](BotGroup g) { const u8 n = wanted(g).bots; return n == kNoVote ? -1 : int(n); };
-    if (isTeamMode(nextMode())) return botsPerTeam(people, {number(BotGroup::Blue), number(BotGroup::Red)}, m_cfg.botPlaces, m_cfg.maxPlayers);
+    if (isTeamMode(mode)) return botsPerTeam(people, {number(BotGroup::Blue), number(BotGroup::Red)}, m_cfg.botPlaces, m_cfg.maxPlayers);
     const int all = number(BotGroup::All);
     return botsPerTeam(people, {-1, -1}, all < 0 ? m_cfg.botPlaces : people[0] + people[1] + all, m_cfg.maxPlayers); // on both sides, so that little changes with the mode
 }
@@ -588,7 +588,7 @@ void Server::dealBots() {
     if (m_match) return;
     const bool teams = isTeamMode(nextMode());
     for (size_t t : {0u, 1u}) m_botLevels[t] = wanted(teams ? BotGroup(t) : BotGroup::All).level;
-    std::array<int, 2> open = anyone() ? botsWanted() : std::array<int, 2>{};
+    std::array<int, 2> open = anyone() ? botsWanted(nextMode()) : std::array<int, 2>{};
     // Whoever is here stays, if need be on the other side. From the end: people get the first places
     std::array<bool, kMaxPlayers> stays{};
     for (size_t i = m_seats.size(); i-- > 0;)
@@ -845,12 +845,20 @@ void Server::sendAwards(Client* only) {
 
 // ---------------------------------------------------------------- match flow
 
+int Server::wizardsIn(Mode mode) const {
+    const std::array<int, 2> bots = anyone() ? botsWanted(mode) : std::array<int, 2>{};
+    return std::max({1, playerCount(), people() + bots[0] + bots[1]});
+}
+
 // Everything that fits, but the map that was just played only as a rematch. If that leaves less than three, the closest in size as well.
+// A map fits if it does with the bots of its own mode. With those who are here now the lobby would never come to rest: another map, so another mode, so other bots, so another map
 void Server::findCandidates() {
-    int n = std::max({1, playerCount(), filled()});
+    std::pair<u8, std::array<int, kModeCount>> now{m_cfg.mode == "map" ? votedMode() : modeFromKey(m_cfg.mode), {}};
+    for (int i = 1; i < kModeCount; ++i) now.second[size_t(i)] = wizardsIn(Mode(i));
+    if (now == m_candidatesFor) return;
+    m_candidatesFor = now;
+    auto wizards = [&](const Arena& a) { return now.second[size_t(modeOn(a))]; };
     const bool night = nightNext();
-    if (n + (night ? 100 : 0) == m_candidatesFor) return;
-    m_candidatesFor = n + (night ? 100 : 0);
     m_candidates.clear();
     m_rosterDirty = true;
     std::vector<size_t> others;
@@ -861,11 +869,12 @@ void Server::findCandidates() {
         if (std::find(seen.begin(), seen.end(), a.id) != seen.end()) continue; // listed twice in the rotation
         seen.push_back(a.id);
         if (!suits(m_maps[i])) continue;
+        const int n = wizards(a);
         if (!night && n > 1 && a.id == m_lastMap) continue; // comes back below if there is no other
         (n == 1 || !m_cfg.fitPlayers || fits(a, n) ? m_candidates : others).push_back(i); // alone nobody knows yet how many it will be
     }
     std::stable_sort(others.begin(), others.end(), [&](size_t x, size_t y) {
-        auto off = [&](const Arena& a) { return std::max({a.minPlayers - n, n - a.maxPlayers, 0}); };
+        auto off = [&](const Arena& a) { const int n = wizards(a); return std::max({a.minPlayers - n, n - a.maxPlayers, 0}); };
         return off(m_maps[x].arena) < off(m_maps[y].arena);
     });
     for (size_t i = 0; i < others.size() && m_candidates.size() < 3; ++i) m_candidates.push_back(others[i]);
@@ -873,7 +882,7 @@ void Server::findCandidates() {
         if (suits(m_maps[i])) m_candidates.push_back(i);
     if (m_candidates.empty()) m_candidates.push_back(m_nextMap % m_maps.size());
     auto last = std::find_if(m_maps.begin(), m_maps.end(), [&](const Map& m) { return m.arena.id == m_lastMap; });
-    m_offersRematch = m_canRematch && n > 1 && last != m_maps.end() && (m_cfg.mode == "map" || m_cfg.mode == modeKey(u8(m_lastMode))); // the same map in another mode is no rematch
+    m_offersRematch = m_canRematch && now.second[size_t(m_lastMode)] > 1 && last != m_maps.end() && (m_cfg.mode == "map" || m_cfg.mode == modeKey(u8(m_lastMode))); // the same map in another mode is no rematch
     if (m_offersRematch) m_rematchMap = size_t(last - m_maps.begin());
     for (Client& c : m_clients)
         if (c.rematch ? !m_offersRematch : std::none_of(m_candidates.begin(), m_candidates.end(), [&](size_t i) { return m_maps[i].arena.id == c.mapVote; })) c.mapVote.clear(), c.rematch = false;
@@ -889,18 +898,17 @@ u8 Server::votedMode() const {
         if (votes[i] > votes[best]) best = i;
     return votes[best] ? u8(best) : kNoVote;
 }
-Mode Server::nextMode() const {
+Mode Server::nextMode() const { return m_rematch ? m_lastMode : modeOn(m_maps[m_mapIndex].arena); }
+Mode Server::modeOn(const Arena& a) const {
     if (m_cfg.mode == "tdm") return Mode::TeamDeathmatch;
     if (m_cfg.mode == "lws") return Mode::LastWizardStanding;
     if (m_cfg.mode == "capture") return Mode::Capture;
     if (m_cfg.mode == "night") return Mode::LongNight;
-    if (m_rematch) return m_lastMode;
     const u8 voted = votedMode();
-    return voted != kNoVote ? Mode(voted) : m_maps[m_mapIndex].arena.defaultMode;
+    return voted != kNoVote ? Mode(voted) : a.defaultMode;
 }
 
 void Server::pickMap() {
-    int n = std::max({1, playerCount(), filled()});
     if (m_cfg.voting) {
         findCandidates();
         size_t best = m_candidates[0];
@@ -919,9 +927,11 @@ void Server::pickMap() {
     }
     size_t pick = m_nextMap % m_maps.size();
     for (size_t i = 0; i < m_maps.size() && !suits(m_maps[pick]); ++i) pick = (pick + 1) % m_maps.size();
-    if (m_cfg.fitPlayers && n > 1) // alone nobody knows yet how many it will be
+    if (m_cfg.fitPlayers)
         for (size_t i = 0; i < m_maps.size(); ++i) {
             const Arena& a = m_maps[(m_nextMap + i) % m_maps.size()].arena;
+            const int n = wizardsIn(modeOn(a));
+            if (n == 1) break; // alone nobody knows yet how many it will be
             if (!fits(a, n) || !suits(m_maps[(m_nextMap + i) % m_maps.size()])) continue;
             pick = (m_nextMap + i) % m_maps.size();
             break;
@@ -1110,7 +1120,7 @@ void Server::endMatch() {
         m_lastMap = m_maps[m_mapIndex].arena.id;
         for (Client& c : m_clients) c.mapVote.clear(), c.rematch = false, c.modeVote = isNight(mode) && c.ready ? u8(mode) : kNoVote; // "Try again" means the night
     }
-    m_candidatesFor = -1; // a new list
+    m_candidatesFor = {}; // a new list
     try {
         loadData(); // pick up balance changes without a restart
     } catch (const std::exception& e) {
