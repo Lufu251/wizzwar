@@ -286,6 +286,7 @@ private:
     int m_lastMatch = 0;
     std::map<std::string, float> m_panelNeed; // height of what is in a panel, at scale 1
     std::string m_panel;                      // the open one
+    std::map<std::string, PanelFit> m_panelFit;
     std::map<std::string, std::pair<int, float>> m_panelSeen; // the last frame it was open, and for how long: panels fade in
     ImGuiID m_hovered = 0, m_hoveredBefore = 0; // the button under the mouse
     bool m_menu = false, m_askLeave = false;    // a menu is open: the keyboard works in it. "Leave the match?" is open

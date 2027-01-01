@@ -16,6 +16,36 @@ struct Box {
     bool holds(glm::vec2 p, float around = 0) const { return !empty() && p.x > x0 - around && p.x < x1 + around && p.y > y0 - around && p.y < y1 + around; }
 };
 
+// The scale of a panel that is as high as what is in it. Text breaks at other places when it gets smaller, so a panel that was too
+// high may look as if it fitted again. It only grows when what is in it got shorter since it had to shrink; otherwise it would jump
+// between two sizes for ever.
+class PanelFit {
+public:
+    // most: the largest scale it may have. need: how high it was in the last picture, divided by its scale then. room: how high it may be
+    float next(float most, float need, float room) {
+        const float want = need > 0 && need * most > room ? std::floor(room / need * 100) / 100 : most;
+        if (most != m_most || room != m_room) m_scale = 0; // another window or another setting
+        if (m_scale > 0 && want >= m_scale) {
+            if (m_shrunk) m_tight = need, m_shrunk = false;
+            if (need >= m_tight) return m_scale;
+            m_scale = want, m_tight = kNever;
+        } else {
+            m_shrunk = m_scale > 0;
+            if (!m_shrunk) m_tight = kNever;
+            m_scale = want;
+        }
+        m_most = most, m_room = room;
+        return m_scale;
+    }
+    void reset() { *this = {}; }
+
+private:
+    static constexpr float kNever = 1e9f;
+    float m_scale = 0, m_most = 0, m_room = 0;
+    float m_tight = kNever; // what it needed right after it had to shrink
+    bool m_shrunk = false;  // in the last picture
+};
+
 struct HudWants {
     int magicks = 3;       // how many cards
     bool keys = true;      // the elements with their keys, at the lower left

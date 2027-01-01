@@ -184,10 +184,15 @@ bool Ui::beginPanel(const char* id, float w, float h, float yCenter, float xCent
     if (open == 0) play("page", Sound::Page);
     m_wantedScale = m_scale;
     float most = m_size.x * (xCenter > 0.5f ? 0.6f : 0.98f) / w; // beside the panel there is something to see
-    if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);
     if (h > 0) most = std::min(most, std::max(m_size.y * 0.97f / h, 0.8f * m_scale)); // what does not fit then scrolls
+    most = most < m_scale ? std::floor(most * 100) / 100 : m_scale; // in steps, so that it does not tremble
+    if (h <= 0) {
+        PanelFit& fit = m_panelFit[id];
+        if (open == 0) fit.reset();
+        most = fit.next(most, m_panelNeed[id], m_size.y * 0.97f);
+    }
     if (most < m_scale) {
-        m_scale = std::floor(most * 100) / 100; // in steps, so that it does not tremble
+        m_scale = most;
         style();
     }
     ImGui::SetNextWindowPos({std::max(m_size.x * 0.01f, std::min(m_size.x * xCenter - px(w) / 2, m_size.x * 0.99f - px(w))), m_size.y * yCenter}, ImGuiCond_Always, {0, 0.5f});

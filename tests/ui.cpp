@@ -75,6 +75,38 @@ TEST(hud_fits_on_every_screen) {
     });
     CHECK(bad == 0);
 }
+// A line that breaks at one scale and not at the next one made the lobby jump between two sizes in every picture
+TEST(panels_find_a_size_and_keep_it) {
+    std::mt19937 rng(5);
+    for (int round = 0; round < 2000; ++round) {
+        PanelFit fit;
+        const float most = std::uniform_real_distribution(0.5f, 2.f)(rng), room = std::uniform_real_distribution(400.f, 1400.f)(rng);
+        float need = 0;
+        for (int content = 0; content < 4; ++content) {
+            const float height = room / most * std::uniform_real_distribution(0.8f, 1.5f)(rng);
+            const uint32_t seed = rng();
+            auto lines = [&](float scale) { return float((seed ^ uint32_t(scale * 100 + 0.5f) * 2654435761u) >> 30) * 24; }; // up to three lines more, by no rule
+            float before = 0;
+            int changes = 0;
+            for (int picture = 0; picture < 400; ++picture) {
+                const float scale = fit.next(most, need, room);
+                CHECK(scale > 0 && scale <= most);
+                if (picture > 100) changes += scale != before;
+                before = scale;
+                need = height + lines(scale);
+            }
+            CHECK(changes == 0);
+            CHECK(need * before <= room + 0.01f);
+        }
+        const float same = fit.next(most, need, room);
+        fit.next(most, 100, room); // nearly empty
+        CHECK(fit.next(most, 100, room) == most);
+        CHECK(same <= most);
+        fit.reset(); // opened again, with the height of last time
+        fit.next(most, 3 * room / most, room);
+        CHECK(fit.next(most, 100, room) == most);
+    }
+}
 TEST(hud_text_is_never_small_and_keeps_growing_with_the_setting) {
     CHECK(look::small >= 20);
     float before = 0;

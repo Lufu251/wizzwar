@@ -651,23 +651,23 @@ void Ui::playMenu() {
         ImGui::SameLine(0, px(28));
         ImGui::BeginGroup();
         section(s.duel ? "Your rival" : "Who fights");
-        if (!s.duel) {
-            row("Wizards");
+        const float rows = ImGui::GetCursorPosY();
+        row("Wizards"); // the same rows in every mode, so that nothing moves
+        if (s.duel) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(11)), note("You and a bot");
+        else {
             s.wizards = stepper("wizards", s.wizards, 2, kMaxPlayers, std::format("{} wizards", s.wizards), 250);
             const bool teams = s.mode == u8(Mode::TeamDeathmatch) || s.mode == u8(Mode::Capture);
             ImGui::SameLine(0, px(18));
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + px(11));
             note(teams ? std::format("{} against {}", (s.wizards + 1) / 2, s.wizards / 2) : s.wizards == 2 ? "You and a bot" : std::format("You and {} bots", s.wizards - 1));
         }
+        ImGui::SetCursorPosY(rows + px(46) + ImGui::GetStyle().ItemSpacing.y);
         row(s.duel ? "Strength" : "Bots");
         s.bots = BotLevel(choice("bots", kLevels, 3, int(s.bots) - 1) + 1);
-        if (s.duel) {
-            static constexpr const char* how[] = {"Takes its time, and misses often.", "Knows the spells, and uses them.", "Reacts fast, aims well and punishes mistakes."};
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(130));
-            note(how[int(s.bots) - 1]);
-        }
+        static constexpr const char* how[] = {"Slow, and misses often.", "Knows the spells, and uses them.", "Fast, aims well and punishes mistakes."};
         const Arena* a = s.map.empty() ? nullptr : mapFile(s.map);
         if (const int wizards = s.duel ? 2 : s.wizards; a && (wizards > a->maxPlayers || wizards < a->minPlayers)) note(std::format("{} is best with {} to {} wizards.", a->title, std::max(a->minPlayers, 2), a->maxPlayers), look::warn);
+        else ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(130)), note(how[int(s.bots) - 1]);
         section("What you take along");
         magickRow("Magicks", false, 130);
         ImGui::EndGroup();
@@ -1187,7 +1187,7 @@ void Ui::voting() {
         }
     };
     static constexpr const char* sizes[] = {"Small", "Medium", "Large"};
-    ImGui::BeginChild("maps", {0, px(kMapCard.y + (r.candidates.size() > 4 ? 22 : 6))}, ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::BeginChild("maps", {0, px(kMapCard.y + 22)}, ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_HorizontalScrollbar);
     ImDrawList* c = ImGui::GetWindowDrawList();
     for (size_t i = 0; i < r.candidates.size(); ++i) {
         const MapChoice& m = r.candidates[i];
@@ -1243,7 +1243,7 @@ void Ui::voting() {
         return;
     }
     const int count = kModeCount - 1 - !r.nights;
-    const float w = ImGui::GetContentRegionAvail().x / float(count), h = px(50);
+    const float w = ImGui::GetContentRegionAvail().x / float(count), h = px(46);
     track({w * float(count), h});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::BeginGroup();
@@ -1381,7 +1381,8 @@ void Ui::lobby() {
         auto entry = [&](const RosterEntry& p) {
             lobbyRow(p, p.bot != BotLevel::None ? botLevelName(p.bot) : p.lostFor ? std::format("Lost ({} s)", p.lostFor) : p.ready ? "Ready" : "Not ready", p.lostFor ? look::warn : p.bot != BotLevel::None ? look::soft : p.ready ? look::good : look::quiet, p.bot != BotLevel::None ? -1 : p.ready);
         };
-        // Two columns: the teams, or everybody one after the other
+        // Two columns: the teams, or everybody one after the other. Every mode fills the same room, so that nothing moves while people vote
+        ImVec2 below{}; // the line under the list: buttons for the teams, otherwise a sentence about the mode
         if (ImGui::BeginTable("teams", 2, ImGuiTableFlags_SizingStretchSame | (teams ? ImGuiTableFlags_BordersInnerV : 0))) {
             ImGui::TableNextRow();
             const size_t half = std::max<size_t>((r.players.size() + 1) / 2, 4);
@@ -1394,10 +1395,14 @@ void Ui::lobby() {
                     ImGui::PushFont(m_title, px(look::heading));
                     ImGui::TextColored(vec(look::team(t).text), "%s team", look::team(t).name);
                     ImGui::PopFont();
+                } else {
+                    ImGui::PushFont(m_title, px(look::heading));
+                    ImGui::TextColored(vec(look::bright), "%s", t ? " " : alone ? "Only you so far" : night ? "All on one side" : "Each for themselves");
+                    ImGui::PopFont();
                 }
                 int n = 0;
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(3)});
-                ImGui::BeginChild(t ? "red" : "blue", {0, px(teams && !vote ? 200 : teams ? 158 : 146)}, ImGuiChildFlags_NavFlattened);
+                ImGui::BeginChild(t ? "red" : "blue", {0, px(vote ? 146 : 200)}, ImGuiChildFlags_NavFlattened);
                 for (size_t i = 0; i < r.players.size(); ++i)
                     if (teams ? r.players[i].team == t : (i >= half) == (t == 1)) {
                         entry(r.players[i]);
@@ -1406,8 +1411,10 @@ void Ui::lobby() {
                 if (n == 0 && teams) note("Empty");
                 ImGui::EndChild();
                 ImGui::PopStyleVar();
-                if (!teams) continue;
-                if (me && me->team != t) {
+                if (!teams) {
+                    if (!t) below = ImGui::GetCursorScreenPos();
+                    ImGui::Dummy({1, px(46)});
+                } else if (me && me->team != t) {
                     if (button(std::format("Join the {} team", char(std::tolower(look::team(t).name[0])) + std::string(look::team(t).name + 1)).c_str(), {-1, 46})) m_session.setTeam(t);
                 } else if (r.shuffleIn != kNoShuffle) {
                     ImGui::BeginDisabled(r.shuffleIn > 0);
@@ -1417,6 +1424,18 @@ void Ui::lobby() {
                 ImGui::GetCurrentWindow()->DC.PrevLineTextBaseOffset = 0; // otherwise the button moves the heading of the next column
             }
             ImGui::EndTable();
+        }
+        if (!teams) {
+            std::string words = alone ? "In the sandbox nothing counts. It ends when a match can begin." : modeHint(u8(r.mode), true, rules());
+            ImU32 color = look::soft;
+            const int group = int(std::clamp<size_t>(r.players.size(), 1, kMaxPlayers));
+            if (const NightRecord* best = night ? firstHere(group) : nullptr) {
+                std::string names;
+                for (const std::string& n : best->names) names += (names.empty() ? "" : ", ") + n;
+                words = std::format("The best night here {}: wave {}, by {}", wizardCount(group), best->wave, names), color = look::gold;
+            }
+            const float room = ImGui::GetContentRegionAvail().x;
+            text(ImGui::GetWindowDrawList(), m_body, px(look::body), {below.x, below.y + px(10)}, color, fit(m_body, px(look::body), words, room), 0, false);
         }
         if (vote) {
             section(m_session.connected() < 2 ? "Choose what to play" : "Vote for what comes next");
@@ -1433,26 +1452,23 @@ void Ui::lobby() {
             note(std::format("{}, best with {} to {} wizards", sizes[size_t(r.mapSize)], std::max<int>(r.mapMin, 2), r.mapMax));
             ImGui::EndGroup();
         }
-        for (const auto& m : m_session.serverMaps)
-            if (m.id == r.mapId && m_mapFiles[m.id].second != m.checksum) note("This server has its own version of the map. You will play that one.", look::warn);
+        const bool ownMap = std::any_of(m_session.serverMaps.begin(), m_session.serverMaps.end(), [&](const auto& m) { return m.id == r.mapId && m_mapFiles[m.id].second != m.checksum; });
         std::string info = night && m_session.connected() < 2 ? "You can begin alone, and friends can join at any time."
                          : alone ? std::string("You are alone: getting ready starts a sandbox with training dummies.") + (r.voteBots ? " With a bot it is a match." : "")
                          : r.waitFor != kNoTeam ? std::format("The {} team needs a wizard who is ready.", color)
                          : startsIn ? "Whoever is not ready stays here and can join later."
                          : r.countdown ? std::format("The match starts when everyone is ready, or {} seconds after more than half are.", r.countdown) : "The match starts when everyone is ready.";
         const bool bots = std::any_of(r.players.begin(), r.players.end(), [](const RosterEntry& p) { return p.bot != BotLevel::None; });
-        if (bots && !startsIn && r.waitFor == kNoTeam) info = (r.votedBots != kNoVote ? std::string("A bot makes room when somebody joins. ") : std::format("Bots fill up to {} places. ", r.botPlaces)) + info;
+        if (ownMap) info = "This server has its own version of the map. " + info;
+        else if (bots && !startsIn && r.waitFor == kNoTeam) info = (r.votedBots != kNoVote ? std::string("A bot makes room when somebody joins. ") : std::format("Bots fill up to {} places. ", r.botPlaces)) + info;
         if (!r.notice.empty()) info = r.notice + (r.notice.back() == '!' || r.notice.back() == '.' ? "  " : ".  ") + info;
-        if (const NightRecord* best = night ? firstHere(int(std::clamp<size_t>(r.players.size(), 1, kMaxPlayers))) : nullptr) {
-            std::string names;
-            for (const std::string& n : best->names) names += (names.empty() ? "" : ", ") + n;
-            const int group = int(r.players.size());
-            middle(fit(m_body, px(look::body), std::format("The best night here {}: wave {}, by {}", wizardCount(group), best->wave, names), ImGui::GetContentRegionAvail().x), look::gold);
-        }
         magickRow("Your magicks", true);
         if (m_training.hosting()) invite();
         ImGui::Spacing();
-        middle(info, r.waitFor != kNoTeam ? look::warn : look::bright);
+        const float infoTop = ImGui::GetCursorPosY(), line = ImGui::GetTextLineHeight(), lines = ImGui::CalcTextSize(info.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y;
+        ImGui::SetCursorPosY(infoTop + std::max(0.f, 2 * line - lines) / 2); // always room for two lines
+        middle(info, r.waitFor != kNoTeam || ownMap ? look::warn : look::bright);
+        ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), infoTop + 2 * line + ImGui::GetStyle().ItemSpacing.y));
         if (footBack(m_training.hosting() ? "End the game" : "Leave")) {
             if (m_training.hosting() && others()) m_askLeave = true;
             else leaveMatch();
