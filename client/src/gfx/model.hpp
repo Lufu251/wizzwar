@@ -39,7 +39,7 @@ struct ModelNode {
     Trs rest;
 };
 enum class Part { Original, Cloth, ClothDark, Trim, Leather, Wood, Crystal, Accent }; // what our own wizard parts are made of
-enum class Wear { Always, Hat, Emblem, Robe, Staff };
+enum class Wear { Always, Hat, Robe, Staff };
 struct ModelPrimitive {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;

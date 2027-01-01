@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 23; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 24; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 
@@ -41,10 +41,10 @@ template <class A> void serializeSlot(A& a, u8& slot) { // of anybody who is con
     if constexpr (A::reading) if (slot >= kMaxPlayers && !isWatcher(slot)) a.fail();
 }
 
-constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxClientPacket = 1200;
+constexpr size_t kMaxName = 16, kMaxPassword = 64, kMaxServerName = 32, kMaxClientPacket = 1200;
 constexpr int kMaxInputsPerPacket = 12;
 
-enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, LeaveSandbox, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Setup, Kick, Records, BotVote, Watch, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
+enum class Msg : u8 { Hello, SetTeam, SetReady, Vote, Watch, Inputs, Reject, Welcome, Roster, MatchStart, Snapshot, Events, Training, Shuffle, Awards, Magicks, Signal, Kick, Records, BotVote, Count }; // Hello and Reject keep their numbers, so that other versions can be told why they do not fit
 
 // ---- client to server
 
@@ -105,56 +105,63 @@ inline u8 modeFromKey(const std::string& key) { // kNoVote: the one of the map
         if (key == modeKey(u8(m))) return u8(m);
     return kNoVote;
 }
-struct BotVoteMsg { // how many bots the next matches should have, and how strong. Stays until this player says something else or leaves
-    static constexpr Msg kId = Msg::BotVote;
-    u8 bots = kNoVote;
-    BotLevel level = BotLevel::None; // no opinion
+enum class BotGroup : u8 { Blue, Red, All, Count }; // All: in the modes without teams
+constexpr size_t kBotGroups = size_t(BotGroup::Count);
+struct BotChoice { // for one group
+    u8 bots = kNoVote;               // how many, kNoVote = no opinion
+    BotLevel level = BotLevel::None; // how strong, same with None
     template <class A> void serialize(A& a) { a.raw(bots); a.en(level, int(BotLevel::Count)); if constexpr (A::reading) if (bots != kNoVote && bots >= kMaxPlayers) a.fail(); }
+    bool operator==(const BotChoice&) const = default;
 };
-constexpr int kDuelKills = 5;
-constexpr float kDuelTime = 300, kDuelPause = 2; // seconds: the longest duel, and until somebody returns
+struct BotVoteMsg { // the bots of one group in the next matches. Stays until this player says something else or leaves
+    static constexpr Msg kId = Msg::BotVote;
+    BotGroup group = BotGroup::All;
+    BotChoice choice;
+    template <class A> void serialize(A& a) { a.en(group, int(BotGroup::Count)); choice.serialize(a); }
+};
 struct PlaySetup { // a match against bots, without other people
     int wizards = 6;            // with the player. Only where there are no sides to choose
     BotLevel bots = BotLevel::Normal; // those against us
-    u8 mode = u8(Mode::TeamDeathmatch); // kNoVote = the one each map was made for
+    u8 mode = u8(Mode::TeamDeathmatch);
     std::string map;            // empty = another one every time
-    bool duel = false;          // against one bot, see kDuelKills
     int friends = 2, foes = 3;  // bots on each side: the blue one, with the player, and the red one
     BotLevel friendLevel = BotLevel::Normal;
     bool watch = false;         // the player only watches
 
-    bool sides() const { return duel || mode == u8(Mode::TeamDeathmatch) || mode == u8(Mode::Capture); }
+    bool sides() const { return mode == u8(Mode::TeamDeathmatch) || mode == u8(Mode::Capture); }
+    int least() const { return mode == u8(Mode::LongNight) ? 1 : 2; } // nobody needs a bot for the night
     void fit() { // no more wizards than there is room for, and somebody on each side
         const int me = !watch;
-        wizards = std::clamp(wizards, 2, kMaxPlayers);
+        wizards = std::clamp(wizards, least(), kMaxPlayers);
         friends = std::clamp(friends, 1 - me, kMaxPlayers - 1 - me);
         foes = std::clamp(foes, 1, kMaxPlayers - me - friends);
     }
     bool operator==(const PlaySetup&) const = default;
 };
-struct SetupMsg { // only from the player whose game runs this server: what is played next
-    static constexpr Msg kId = Msg::Setup;
-    u8 places = 0;              // bots fill up to this many, 0 = no bots
-    BotLevel bots = BotLevel::Normal;
-    u8 mode = kNoVote;          // Mode, kNoVote = by vote
-    std::string map;            // empty = by vote
-    u8 voteBots = 1;            // the players may vote on the bots: how many, and how strong
-    template <class A> void serialize(A& a) { a.en(places, kMaxPlayers + 1); a.en(bots, int(BotLevel::Count)); a.raw(mode); a.str(map, 64); a.en(voteBots, 2); }
-};
-struct KickMsg { // only from the same player: somebody has to go
+struct KickMsg { // only from the player whose game runs this server: somebody has to go
     static constexpr Msg kId = Msg::Kick;
     u8 slot = 0;
     template <class A> void serialize(A& a) { serializeSlot(a, slot); }
 };
-struct HostSetup { // a game that friends can join
-    std::string name = "", password = "";
-    int port = kDefaultPort, places = kMaxPlayers;
-    SetupMsg play{4, BotLevel::Normal, kNoVote, ""};
-    bool records = true;   // keeps a list of the best nights, with names
-};
-struct LeaveSandboxMsg {
-    static constexpr Msg kId = Msg::LeaveSandbox;
-    template <class A> void serialize(A&) {}
+struct HostSetup { // a game that friends can join: what stands in server.json for a server program. Stays as it is while the game is open
+    std::string name, password;
+    int port = kDefaultPort;
+    u8 places = kMaxPlayers, watchers = kMaxWatchers;
+    bool voting = true;         // on the next map and mode
+    bool voteBots = true;       // and on the bots
+    u8 botPlaces = 4;           // bots fill up to this many, 0 = no bots
+    BotLevel bots = BotLevel::Normal;
+    bool teamBots = false;      // in modes with two teams: what follows, instead of filling them up evenly
+    std::array<BotChoice, 2> sides{{{2, BotLevel::Normal}, {3, BotLevel::Normal}}}; // blue and red
+    u8 mode = kNoVote;          // Mode, kNoVote = by vote
+    std::vector<std::string> maps; // the rotation, empty = all there are
+    bool fitMaps = true;        // skip those that are too small or too large
+    u16 kills = 0, score = 0, rounds = 0, seconds = 0; // to win, and the longest match. 0 = as in the balance data
+    u8 countdown = 30;
+    u16 reconnect = 60;         // seconds
+    bool nights = true, matchLog = false; // keep the best nights, and statistics
+    static constexpr int kMostKills = 1000, kMostScore = 10000, kMostRounds = 100, kMostSeconds = 36000, kMostCountdown = 60; // as in server.json
+    bool operator==(const HostSetup&) const = default;
 };
 struct TrainingMsg { // only for the training that a player started themselves
     static constexpr Msg kId = Msg::Training;
@@ -254,8 +261,7 @@ struct RosterEntry {
     u8 playing = 0;  // in the running match. The others wait in the lobby
     BotLevel bot = BotLevel::None;
     u16 look = 0; // see looks.hpp
-    u8 botVote = kNoVote; // how many bots they want
-    BotLevel levelVote = BotLevel::None; // and how strong
+    std::array<BotChoice, kBotGroups> botVotes; // which bots they want
     template <class A> void serialize(A& a) {
         serializeSlot(a, slot);
         a.str(name, 64);
@@ -266,8 +272,7 @@ struct RosterEntry {
         a.en(playing, 2);
         a.en(bot, int(BotLevel::Count));
         serializeLook(a, look);
-        a.raw(botVote);
-        a.en(levelVote, int(BotLevel::Count));
+        for (BotChoice& b : botVotes) b.serialize(a);
     }
 };
 struct MapChoice { // a map that can be voted for
@@ -299,8 +304,7 @@ struct RosterMsg { // lobby and scoreboard
     u8 round = 0;                      // same
     u8 botPlaces = 0;                  // bots fill up to this many places, 0 = no bots
     u8 voteBots = 0;                   // the bots can be voted on: how many, and how strong
-    u8 votedBots = kNoVote;            // the result: exactly so many, instead of filling up. kNoVote = nobody has voted
-    BotLevel botLevel = BotLevel::Normal; // how strong they are, by vote or as the host wants
+    std::array<BotChoice, kBotGroups> bots; // what counts, by vote or as the host wants. kNoVote = they fill up. The strength is always known
     u8 host = kNoActor;                // slot of the player whose game runs this server
     u8 watchPlaces = 0;                // how many may watch
     std::vector<RosterEntry> players;  // with the bots
@@ -338,8 +342,7 @@ struct RosterMsg { // lobby and scoreboard
         a.raw(round);
         a.en(botPlaces, kMaxPlayers + 1);
         a.en(voteBots, 2);
-        a.raw(votedBots);
-        a.en(botLevel, int(BotLevel::Count));
+        for (BotChoice& b : bots) b.serialize(a);
         a.raw(host);
         a.en(watchPlaces, kMaxWatchers + 1);
         a.size(players, kMaxPlayers);

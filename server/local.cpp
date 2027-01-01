@@ -34,32 +34,19 @@ static ServerConfig playConfig(const std::filesystem::path& dataDir, const PlayS
     ServerConfig c = privateConfig("You and bots");
     const bool night = s.mode == u8(Mode::LongNight);
     if (night) c.name = "The Long Night";
-    c.maxPlayers = c.botPlaces = std::clamp(s.wizards, night ? 1 : 2, kMaxPlayers); // nobody needs a bot for the night
+    c.maxPlayers = c.botPlaces = std::clamp(s.wizards, s.least(), kMaxPlayers);
     c.bots = s.bots;
     c.onlyBots = s.watch;
     c.watchers = s.watch;
     if (s.sides()) {
         PlaySetup x = s;
-        if (s.duel) x.friends = s.watch, x.foes = 1;
         x.fit();
-        c.sides = {{{x.friends, x.friendLevel}, {x.foes, x.bots}}};
+        c.sides = {{{u8(x.friends), x.friendLevel}, {u8(x.foes), x.bots}}};
         c.maxPlayers = c.botPlaces = !s.watch + x.friends + x.foes;
     }
     c.patient = true;
     c.mode = modeKey(s.mode);
-    c.map = s.map;
-    if (s.duel) {
-        c.name = "Duel";
-        c.limits = {.killsToWin = kDuelKills, .timeLimit = kDuelTime, .respawnDelay = kDuelPause};
-        if (c.map.empty()) { // any that is small enough, and the same one for a rematch
-            std::vector<std::string> small;
-            for (const std::string& id : mapFiles(dataDir)) try {
-                if (const Arena a = parseArena(id, readTextFile(dataDir / "maps" / (id + ".json"))); a.minPlayers <= 2 && !isNight(a.defaultMode)) small.push_back(id);
-            } catch (const std::exception&) {} // damaged: another one
-            if (!small.empty()) c.map = small[std::random_device{}() % small.size()];
-        }
-    }
-    if (!c.map.empty()) c.rotation = {c.map};
+    if (!s.map.empty()) c.rotation = {s.map};
     else {
         c.rotation = mapFiles(dataDir); // another one every time, as far as they fit the number of wizards
         std::shuffle(c.rotation.begin(), c.rotation.end(), std::mt19937(std::random_device{}()));
@@ -67,25 +54,36 @@ static ServerConfig playConfig(const std::filesystem::path& dataDir, const PlayS
     return c;
 }
 
-static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostSetup& s, const std::filesystem::path& records) {
+static ServerConfig hostConfig(const std::filesystem::path& dataDir, const HostSetup& s, const std::filesystem::path& nights, const std::filesystem::path& matches) {
     ServerConfig c;
-    if (s.records) c.nightRecords = records;
-    c.voteBots = s.play.voteBots;
-    c.hostKey = privateConfig("").hostKey;
-    c.name = s.name.empty() ? "Wizzwar" : s.name;
+    if (!s.name.empty()) c.name = s.name;
     c.password = s.password.substr(0, kMaxPassword);
     c.port = u16(s.port);
-    c.maxPlayers = std::clamp(s.places, 2, kMaxPlayers);
-    c.watchers = kMaxWatchers;
-    c.botPlaces = s.play.places;
-    c.bots = s.play.bots;
-    c.mode = modeKey(s.play.mode);
-    c.map = s.play.map;
-    c.rotation = mapFiles(dataDir);
+    c.maxPlayers = std::clamp<int>(s.places, 2, kMaxPlayers);
+    c.watchers = std::min<int>(s.watchers, kMaxWatchers);
+    c.voting = s.voting;
+    c.voteBots = s.voteBots;
+    c.botPlaces = s.botPlaces;
+    c.bots = s.bots;
+    if (s.teamBots) c.sides = s.sides;
+    c.mode = modeKey(s.mode);
+    c.fitPlayers = s.fitMaps;
+    c.limits = {.killsToWin = s.kills, .timeLimit = float(s.seconds), .roundsToWin = s.rounds, .scoreToWin = s.score};
+    c.lobbyCountdown = s.countdown;
+    c.reconnectSeconds = s.reconnect;
+    if (s.nights) c.nightRecords = nights;
+    if (s.matchLog) c.matchLog = matches;
+    c.hostKey = privateConfig("").hostKey;
+    // There is always one to play on, whatever was chosen: the night needs a map of its own, and no other mode can use that
+    const std::vector<std::string> all = mapFiles(dataDir);
+    auto suits = [&](const std::string& id) { return isNight(parseArena(id, readTextFile(dataDir / "maps" / (id + ".json"))).defaultMode) == (s.mode == u8(Mode::LongNight)); };
+    for (const std::string& id : all)
+        if (s.maps.empty() || std::find(s.maps.begin(), s.maps.end(), id) != s.maps.end()) c.rotation.push_back(id);
+    if (std::none_of(c.rotation.begin(), c.rotation.end(), suits)) std::copy_if(all.begin(), all.end(), std::back_inserter(c.rotation), suits);
     return c;
 }
 
-LocalServer::LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup, const std::filesystem::path& records) : LocalServer(dataDir, hostConfig(dataDir, setup, records)) {}
+LocalServer::LocalServer(const std::filesystem::path& dataDir, const HostSetup& setup, const std::filesystem::path& nights, const std::filesystem::path& matches) : LocalServer(dataDir, hostConfig(dataDir, setup, nights, matches)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, const std::string& map, const TrainingOptions& options) : LocalServer(dataDir, trainingConfig(map, options)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, const PlaySetup& setup) : LocalServer(dataDir, playConfig(dataDir, setup)) {}
 LocalServer::LocalServer(const std::filesystem::path& dataDir, ServerConfig config)

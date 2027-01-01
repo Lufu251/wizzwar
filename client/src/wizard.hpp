@@ -13,8 +13,8 @@ struct Dangle {
 };
 struct DangleState { glm::vec3 pos{0}, vel{0}; };
 
-// Adds the new parts and joints to the loaded Mage, with every hat, emblem, robe and staff there is (see looks.hpp). Returns the swinging joints, parents first.
-// lich: the same robe on a skeleton, with a crown instead of the hats and no emblem.
+// Adds the new parts and joints to the loaded Mage, with every hat, robe and staff there is (see looks.hpp). Returns the swinging joints, parents first.
+// lich: the same robe on a skeleton, with a crown instead of the hats.
 std::vector<Dangle> dressWizard(ModelData& mage, bool lich = false);
 // Nodes of the original model that the new parts replace
 const std::set<std::string>& replacedMageParts(); // also those of the skeleton under the robe of the Lich

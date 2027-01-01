@@ -107,6 +107,16 @@ TEST(panels_find_a_size_and_keep_it) {
         CHECK(fit.next(most, 100, room) == most);
     }
 }
+TEST(lobby_has_a_line_for_everybody) {
+    for (int blue = 0; blue <= kMaxPlayers; ++blue)
+        for (int red = 0; blue + red <= kMaxPlayers; ++red) {
+            const auto lines = teamLines(blue, red);
+            CHECK(lines[0] >= blue && lines[1] >= red);
+            CHECK(lines[0] + lines[1] == kMaxPlayers); // what is below them stays where it is
+        }
+    CHECK(teamLines(1, 0) == (std::array{4, 4}));
+    CHECK(teamLines(7, 1) == (std::array{7, 1}));
+}
 TEST(hud_text_is_never_small_and_keeps_growing_with_the_setting) {
     CHECK(look::small >= 20);
     float before = 0;

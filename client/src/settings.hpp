@@ -27,7 +27,6 @@ struct Settings {
     int port = 27500;
     std::vector<RecentServer> servers; // where the player has been
     PlaySetup play;                    // the last match against bots
-    PlaySetup night{1, BotLevel::Normal, u8(Mode::LongNight), ""}; // the last night without other people
     PracticeSetup practice;
     std::array<NightBest, kMaxPlayers> nights{}; // [size of the group - 1], on whatever server
     std::string lastMap = "pumpkin_hollow"; // of the last match, behind the menu

@@ -27,17 +27,18 @@ void Training::play(const PlaySetup& setup, const std::string& playerName) {
     map = setup.map;
     m_kind = Kind::Bots;
     night = setup.mode == u8(Mode::LongNight);
-    duel = setup.duel;
     begin(playerName, [&] { return std::make_unique<LocalServer>(m_dataDir, setup); });
 }
+
+std::string Training::gameName(const HostSetup& setup, const std::string& playerName) { return setup.name.empty() ? cleanName(playerName) + "'s game" : setup.name; }
 
 void Training::host(const HostSetup& setup, const std::string& playerName) {
     map.clear();
     m_kind = Kind::Host;
     begin(playerName, [&] {
         HostSetup s = setup;
-        if (s.name.empty()) s.name = playerName + "'s game";
-        return std::make_unique<LocalServer>(m_dataDir, s, records);
+        s.name = gameName(setup, playerName);
+        return std::make_unique<LocalServer>(m_dataDir, s, records, matches);
     });
 }
 

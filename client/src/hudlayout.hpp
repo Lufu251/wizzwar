@@ -2,6 +2,8 @@
 #pragma once
 #include "camera.hpp"
 #include "style.hpp"
+#include <algorithm>
+#include <array>
 #include <vector>
 
 namespace wz {
@@ -45,6 +47,11 @@ private:
     float m_tight = kNever; // what it needed right after it had to shrink
     bool m_shrunk = false;  // in the last picture
 };
+
+// The lobby has one line for each wizard. Half of them belong to each team, and a larger one takes some from the other, so that what is below both never moves
+constexpr std::array<int, 2> teamLines(int blue, int red, int all = kMaxPlayers) {
+    return {std::max(blue, std::min(all / 2, all - red)), std::max(red, std::min(all / 2, all - blue))};
+}
 
 struct HudWants {
     int magicks = 3;       // how many cards

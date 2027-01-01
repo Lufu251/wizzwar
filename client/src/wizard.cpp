@@ -360,57 +360,6 @@ std::vector<Dangle> dressWizard(ModelData& mage, bool lich) {
         t.addSkinned(hAccent, Part::Accent, Wear::Hat, k);
     }
 
-    // ---- emblems: large on the front and the back of the skirt, on a dark patch so that no pattern hides them
-    using V2 = glm::vec2;
-    auto turned = [](float a, float r) { return V2(std::sin(a) * r, std::cos(a) * r); };
-    for (int look = 0; look < (lich ? 0 : kEmblems); ++look) {
-        std::vector<std::array<V2, 3>> sign;
-        auto star = [&](int points, float in, float out) {
-            for (int i = 0; i < points * 2; ++i) sign.push_back({V2(0), turned(kTau * float(i) / float(points * 2), i % 2 ? in : out), turned(kTau * float(i + 1) / float(points * 2), i % 2 ? out : in)});
-        };
-        auto band = [&](int n, float in, float out, float turn) { // ring, square or triangle outline
-            for (int i = 0; i < n; ++i) {
-                float a = turn + kTau * float(i) / float(n), b = turn + kTau * float(i + 1) / float(n);
-                sign.push_back({turned(a, in), turned(a, out), turned(b, out)});
-                sign.push_back({turned(a, in), turned(b, out), turned(b, in)});
-            }
-        };
-        switch (look) {
-        case 0: star(5, 0.42f, 1); break;
-        case 1: // moon
-            for (int i = 0; i < 9; ++i) {
-                float a = 0.55f + 5.2f * float(i) / 9, b = 0.55f + 5.2f * float(i + 1) / 9;
-                auto inner = [&](float x) { return turned(x, 0.72f) + V2(0.36f, 0.10f); };
-                V2 p = turned(a, 1), q = turned(b, 1), u = i ? inner(a) : p, v = i < 8 ? inner(b) : q;
-                sign.push_back({p, q, v});
-                sign.push_back({p, v, u});
-            }
-            break;
-        case 2: star(8, 0.62f, 1); break;                                        // sun
-        case 3: band(4, 0.55f, 1, 0); star(4, 0.12f, 0.40f); break;              // diamond
-        case 4: band(3, 0.50f, 1.1f, 0); break;                                  // triangle
-        case 5: band(10, 0.66f, 1, 0); star(5, 0.36f, 0.38f); break;             // eye
-        case 6: sign = {{V2(-0.8f, 0.95f), V2(0.8f, 0.95f), V2(0)}, {V2(0), V2(0.8f, -0.95f), V2(-0.8f, -0.95f)}}; break; // hourglass
-        default: sign = {{V2(-1, 0.8f), V2(-0.45f, -0.7f), V2(-0.2f, -0.1f)}, {V2(0, 1), V2(0.42f, -0.7f), V2(-0.42f, -0.7f)}, {V2(1, 0.8f), V2(0.2f, -0.1f), V2(0.45f, -0.7f)}}; // crown
-        }
-        Shape emblem, patch;
-        for (bool front : {true, false}) {
-            const float size = front ? 0.21f : 0.25f, middle = front ? 0.36f : 0.41f, lift = front ? 0.045f : 0.024f; // in front below the buckle and over the two strips
-            std::function<void(Shape&, V2, V2, V2, float, int)> sew = [&](Shape& s, V2 a, V2 b, V2 c, float off, int finer) { // in small pieces, which follow the curve
-                if (finer) {
-                    const V2 ab = (a + b) / 2.f, bc = (b + c) / 2.f, ca = (c + a) / 2.f;
-                    for (auto [x, y, z] : {std::array{a, ab, ca}, {ab, b, bc}, {ca, bc, c}, {ab, bc, ca}}) sew(s, x, y, z, off, finer - 1);
-                    return;
-                }
-                auto place = [&](V2 p) { return onSkirt((front ? 0.f : 0.5f) + p.x * size / (kTau * (0.53f - p.y * 0.14f)), middle + p.y * size, off); };
-                both(s, place(a), place(b), place(c));
-            };
-            for (int i = 0; i < 12; ++i) sew(patch, V2(0), turned(kTau * float(i) / 12, 1.24f), turned(kTau * float(i + 1) / 12, 1.24f), lift, 2);
-            for (const auto& f : sign) sew(emblem, f[0], f[1], f[2], lift + 0.014f, 2);
-        }
-        t.addSkinned(patch, Part::ClothDark, Wear::Emblem, look);
-        t.addSkinned(emblem, Part::Trim, Wear::Emblem, look);
-    }
     t.addSkinned(cloth, Part::Cloth);
     t.addSkinned(dark, Part::ClothDark);
     t.addSkinned(trim, Part::Trim);

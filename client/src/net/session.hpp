@@ -79,17 +79,15 @@ public:
     void setReady(bool ready);       // during the results: for the next match already
     void toLobby();                  // seen enough of the results
     void kick(u8 slot);              // same
-    void setup(const SetupMsg& m);   // what is played next. Only for whoever started the server
     void joinMatch(); // from the lobby into the running match
     void watch(bool on);      // only watch from now on, or play again. In a running match too
     bool watching() const { return isWatcher(slot); } // no wizard is ours, and nothing that we press counts
     const RosterEntry* me() const; // in the list of the players or of those who watch
     void shuffleTeams();
-    void voteBots(u8 bots, BotLevel level = BotLevel::None); // both together. kNoVote and None = no opinion
+    void voteBots(BotGroup group, u8 bots, BotLevel level = BotLevel::None); // replaces what we wanted for this group. kNoVote and None = no opinion
     void vote(const std::string& map, u8 mode, bool rematch = false); // map: id or empty, mode: Mode or kNoVote
     void setLook(u16 code) { m_look = code; } // see looks.hpp. The others see it at once
-    void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in the sandbox at once. The server hears of it in update()
-    void leaveSandbox();
+    void setMagicks(MagickSet m) { m_magicks = m; } // to take along: from the next match on, in practice at once. The server hears of it in update()
     void training(const TrainingOptions& o, int reset = 0); // 1: health, cooldowns and dummies, 2: also the spells
 
     WorldView view(float alpha) const;     // alpha = progress towards the next input step, 0..1

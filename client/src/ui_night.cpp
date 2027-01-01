@@ -147,18 +147,4 @@ void Ui::nightList(int group, int mark, int rows) {
 }
 
 // Our own best nights, one small tile per size of the group. now: this one is chosen
-void Ui::nightTiles(int now) {
-    ImDrawList* d = ImGui::GetWindowDrawList();
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    const float full = ImGui::GetContentRegionAvail().x, between = px(8), w = (full - between * float(kMaxPlayers - 1)) / float(kMaxPlayers), h = px(66);
-    for (int g = 1; g <= kMaxPlayers; ++g) {
-        const float x = o.x + float(g - 1) * (w + between);
-        const NightBest& b = m_settings.nights[size_t(g - 1)];
-        plate(d, {x, o.y, x + w, o.y + h}, g == now ? raised : look::card, g == now ? gold : lineSoft, cornerSmall);
-        text(d, m_body, px(14), {x + w / 2, o.y + px(6)}, g == now ? goldLit : soft, g == 1 ? "alone" : std::format("{} wizards", g), 0.5f, false);
-        text(d, m_title, px(strong), {x + w / 2, o.y + px(28)}, b.wave ? white : quiet, b.wave ? std::format("Wave {}", b.wave) : "-", 0.5f, false);
-    }
-    ImGui::Dummy({full, h});
-}
-
 } // namespace wz

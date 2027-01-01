@@ -377,14 +377,14 @@ TEST(net_stats_early_ends_are_marked) {
     j = parseJson(readTextFile(u.files()[0]), "x");
     CHECK(j["end"] == "shutdown" && j["early"] == true && j["result"]["winner"].is_null());
 }
-TEST(net_stats_sandbox_leaves_no_file) {
+TEST(net_stats_practice_leaves_no_file) {
     TempFolder t;
     {
-        Server s(logging(t, "map"), WZ_DATA_DIR);
+        ServerConfig practice = logging(t, "map");
+        practice.training.emplace();
+        Server s(practice, WZ_DATA_DIR);
         auto c = join(s, 1);
         for (int i = 0; i < 60; ++i) serve(s, c, 1, [] { return true; });
-        c[0]->leaveSandbox();
-        serve(s, c, 5, [&] { return !s.match(); });
     }
     CHECK(!fs::exists(t.path));
 }
@@ -395,9 +395,14 @@ TEST(settings_of_a_server_are_on_by_default_and_can_be_switched_off) { // statis
         std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"])" << more << "}";
         return loadServerConfig(t.path / "s.json");
     };
-    for (const ServerConfig& c : {loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json"), with("")}) CHECK(c.matchLog == "matches" && c.nightRecords == "records/nights.json" && c.voteBots && c.watchers == kMaxWatchers); // ours, and a file from before
-    const ServerConfig off = with(R"(, "matchLog": "", "nightRecords": "", "voteBots": false, "watchers": 0)");
-    CHECK(off.matchLog.empty() && off.nightRecords.empty() && !off.voteBots && off.watchers == 0);
+    for (const ServerConfig& c : {loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json"), with("")}) CHECK(c.matchLog == "matches" && c.nightRecords == "records/nights.json" && c.voteBots && c.watchers == kMaxWatchers && (c.sides == std::array<BotChoice, 2>{})); // ours, and a file from before
+    const ServerConfig off = with(R"(, "matchLog": "", "nightRecords": "", "voteBots": false, "watchers": 0, "blueBots": 3, "redBots": 2, "redStrength": "hard")");
+    CHECK(off.matchLog.empty() && off.nightRecords.empty() && !off.voteBots && off.watchers == 0 && (off.sides == std::array<BotChoice, 2>{{{3, BotLevel::None}, {2, BotLevel::Hard}}}));
+    for (const char* wrong : {R"(, "blueBots": 8)", R"(, "redBots": -1)", R"(, "redStrength": "strong")", R"(, "blueStrength": 2)"}) {
+        bool refused = false;
+        try { with(wrong); } catch (const std::exception&) { refused = true; }
+        CHECK(refused);
+    }
 }
 
 // ---------------------------------------------------------------- summary

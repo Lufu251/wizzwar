@@ -149,26 +149,25 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 
 ### Alone
 
-- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. With two teams you choose how many bots are on each side and how strong each side is: alone against four, or with easy friends against hard enemies. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: again and again they ask what hurts them most right now, and drop what they are doing if something else helps more. So *Normal* and *Hard* ones raise a barrier against your sprays and beams, guard themselves against what you keep casting, put out their fire with water, dry themselves with fire before your lightning, and step out of the way. *Easy* ones do that only now and then, and often too late.
-- A **duel**, also under **Play**, is you against one bot: first to five, then a rematch or a stronger bot.
-- **Only watch:** let two teams of bots, or two of them in a duel, fight it out while you look on.
+- **Play** starts a match at once: up to seven bots fight with you and against you, in every mode and on every map. The Long Night is one of them, alone or with bots at your side. With two teams you choose how many bots are on each side and how strong each side is: alone against four, or with easy friends against hard enemies. *Easy*, *Normal* and *Hard* differ in how quickly they react, how well they aim, how cleverly they combine and how well they protect themselves, never in health or damage. They only know what you could see in their place, but they do watch: again and again they ask what hurts them most right now, and drop what they are doing if something else helps more. So *Normal* and *Hard* ones raise a barrier against your sprays and beams, guard themselves against what you keep casting, put out their fire with water, dry themselves with fire before your lightning, and step out of the way. *Easy* ones do that only now and then, and often too late.
+- **Only watch:** let two teams of bots fight it out while you look on.
 - **Practice** is for trying out spells, and nothing counts: on dummies that stand, walk, raise barriers or cast a spell of your choice at you, on up to 8 bots, or on the enemies of The Long Night.
 
 ## Made for game nights
 
-- **Too few friends tonight?** Bots fill the empty places, and you all vote on how many and how strong, or none. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
+- **Too few friends tonight?** Bots fill the empty places, and you all vote on how many and how strong, for each team: three normal ones against two hard ones, or all of you against the bots. Whoever joins later takes over the wizard of a bot, in the middle of the fight.
 - **No waiting for the last one.** When more than half are ready, a countdown starts. Whoever is late enters the running match.
 - **Fallen?** Watch the others until you are back.
-- **Just here to watch?** Up to four people can look on without taking a place from anybody, for example while two friends duel. Whoever finds a game full watches too, and can play along as soon as there is room.
+- **Just here to watch?** Join the spectators in the lobby, like a team. Up to four people can look on without taking a place from anybody, for example while two friends duel. Whoever finds a game full watches too, and can play along as soon as there is room.
 - **No headset needed.** Ping a place for your team, or say hello, thanks and (often) sorry with an emote.
-- **Your wizard.** Choose hat, robe, staff and emblem, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows friend and enemy.
+- **Your wizard.** Choose hat, robe and staff, large enough to recognise each other in a fight. The main colour belongs to the game, because it shows friend and enemy.
 - **You know what hit you.** An arc points at the attacker, you hear spells from outside the picture on the side they come from, and after a death a small card says what helps against it.
 - **After the match** you see your own numbers, your best spell and awards for the most memorable deeds, not only the good ones.
 
 ## Start playing
 
 1. **Get the launcher** for [Windows](../../releases/latest/download/wizzwar-launcher-windows-x64.zip) or [Linux](../../releases/latest/download/wizzwar-launcher-linux-x64.tar.gz), unpack it, start it and press **Play**. It downloads the game, keeps it up to date and puts Wizzwar into your menu. You need a graphics card and driver with Vulkan 1.3.
-2. **One of you hosts:** choose **With friends > Host a game** in the main menu. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
+2. **One of you hosts:** choose **With friends > Host a game** in the main menu. You choose the settings, and then you are in the same lobby as everybody. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
 3. **Everyone else** chooses **With friends > Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address.
 
 **New here?** Choose **Learn > Tutorial** in the main menu: twelve short lessons, then a first match against easy bots.

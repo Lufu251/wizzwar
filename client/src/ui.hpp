@@ -82,7 +82,7 @@ public:
     bool wantsMouse() const;
     bool wantsKeyboard() const;
 
-    void showTab(int settings) { m_settingsTab = glm::clamp(settings, 0, 3); }
+    void showTab(int n) { m_settingsTab = glm::clamp(n, 0, 3), m_hostTab = glm::clamp(n, 0, 2); }
     void showBook(int tab, const ElementSet& mix) { m_bookTab = glm::clamp(tab, 0, 4), m_bookMix = mix; }
     unsigned m_surprise = 0;
     Trail trail;                                   // which screen is open
@@ -130,7 +130,7 @@ private:
     bool segment(const char* name, glm::vec2 size, bool on, bool mine = false); // one of them, in pixels. mine: white frame
     void track(glm::vec2 size);                  // their ground, in pixels
     int stepper(const char* id, int now, int least, int most, const std::string& words, float width = -1); // a number, one more or one less
-    void row(const char* label, float column = 130, float height = 46); // what comes next in a menu is this. height: 40 for a field
+    void row(const char* label, float column = 130, float height = 46, ImU32 color = look::bright); // what comes next in a menu is this. height: 40 for a field
     void section(const char* text, const std::string& more = ""); // a part of a menu. more: at the right end
     void middle(const std::string& text, ImU32 color = look::soft); // a note in the middle, if it fits into one line
     std::string fit(ImFont* f, float size, const std::string& s, float width); // shortened with "..." if it is too long
@@ -147,7 +147,8 @@ private:
     void slot(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1); // icon on a dark tile
     float mix(ImDrawList* d, const ElementSet& s, glm::vec2 left, float r, float alpha = 1, bool magick = false); // tiles in a row. Returns the width; d may be null
     void ring(ImDrawList* d, glm::vec2 c, float r, float part, ImU32 col, float thick); // runs out clockwise
-    void teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col); // a moon or a sun
+    void teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col); // a moon or a sun, or an eye
+    static constexpr int kSpectators = 2;        // as a team for this
     void effectSign(ImDrawList* d, const Effect& e, glm::vec2 c, float r);
     void pingSign(ImDrawList* d, Signal s, glm::vec2 c, float r);
     void shapeSign(ImDrawList* d, SpellShape s, const ElementSet& e, glm::vec2 c, float r, bool circle = false); // how a spell looks, as a small drawing
@@ -155,7 +156,6 @@ private:
     void scoreboard(const WorldView& v);
     void summary(const WorldView& v);
     void summaryButtons();
-    bool duel() const { return m_training.playing() && m_training.duel; }
     void leaveMatch();                           // to the main menu
     void wizardMenu();                           // name and look
     void playerTable(const WorldView& v, bool details, bool narrow = false); // narrow: something else is beside it
@@ -172,7 +172,6 @@ private:
     std::pair<std::string, bool> nightGoal(const WorldView& v) const; // the wave to beat. true: that is done
     const NightRecord* firstHere(int group) const; // the best night of this server
     void nightList(int group, int mark, int rows);
-    void nightTiles(int now);
     std::string nameOf(u8 id) const;             // of a wizard or an enemy
     void connectionNews();
     void signals(ImDrawList* d, const WorldView& v, Input& in, float dt);
@@ -202,22 +201,23 @@ private:
     bool notice();
     void entry(const char* label, const char* more, Screen to, float height, bool primary = false);
     std::map<Screen, Screen> m_cameFrom; // which entry was opened last in a menu
-    void nightMenu();                            // The Long Night, alone or with bots
     void playMenu();                             // against bots, also to change a match that runs
     std::vector<std::string> mapList(bool night); // night: those of The Long Night, which no other mode uses
-    std::pair<std::string, std::string> mapWords(const std::string& id, bool vote);
-    bool mapGrid(const std::vector<std::string>& maps, std::string& chosen, int rowsInView, bool any, bool vote); // any: also a card for a map by chance, vote: which the players choose. true: one was clicked
+    std::pair<std::string, std::string> mapWords(const std::string& id);
+    std::optional<std::string> mapGrid(const std::vector<std::string>& maps, const std::function<bool(const std::string&)>& chosen, int rowsInView, bool several); // several: with ticks. "" is a map by chance
     enum class MapsFor { Play, Host, Practice };
     std::vector<std::string> mapsFor(MapsFor who);
-    void mapChoice(std::string& map, MapsFor who);
+    std::string playMap();
+    void mapChoice(std::string& map, MapsFor who, float height = 316);
     void mapsMenu();
     void startPlaying(const PlaySetup& setup);
-    void hostMenu();                             // before a game is open, and by its host from the lobby
+    void serverSettings();                       // before a game is opened
+    void openGame();
+    void spectators();
     void internetPage();                         // how friends from elsewhere get in
     std::vector<std::string> ownPlaces();        // what friends in the same network have to enter
     void invite();
     void lanGames();
-    bool host() const { return m_session.roster.host == m_session.slot && m_session.state != Session::State::Offline && !m_training.practising() && !m_training.playing(); }
     int others() const { // people, also those who only watch
         const auto& r = m_session.roster;
         return int(std::count_if(r.players.begin(), r.players.end(), [&](const RosterEntry& p) { return p.bot == BotLevel::None && p.slot != m_session.slot; }) + std::count_if(r.watchers.begin(), r.watchers.end(), [&](const RosterEntry& p) { return p.slot != m_session.slot; }));
@@ -235,7 +235,9 @@ private:
     void startTutorial(int step = 0);
     void lessonsMenu();
     void tutorialMenu();                         // while paused
-    bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine, bool votes = false); // true: clicked
+    bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked); // true: clicked
+    bool mapTile(const std::string& id, const std::string& title, const std::string& info, glm::vec2 size, bool marked, bool mine); // the same, lower. mine: white frame
+    void mapTags(glm::vec2 at, bool next, bool mine);
     const Arena* mapFile(const std::string& id);
     void mapPreview(const std::string& id, glm::vec2 size);
     ImTextureData* picture(const std::filesystem::path& file, float width); // null = there is none
@@ -245,9 +247,11 @@ private:
     void join(std::string host, int port);
     void recentServers();
     void lobby();
-    void lobbyRow(const RosterEntry& p, std::string state, ImU32 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
-    void runningMatch(); // the lobby, while others play
-    void voting();
+    void lobbyRow(const RosterEntry& p, const std::string& state, ImU32 color, int ready); // ready: 1 yes, 0 no, -1 does not matter
+    float meetingPlace();
+    void people(bool show); // the left side of the lobby. show: only bots play
+    void voting();          // the right side
+    void runningMatch();    // the same, while others play
     void connecting();
     // ui_hud.cpp
     void overhead(ImDrawList* d, const WorldView& v);
@@ -348,7 +352,7 @@ private:
     std::map<u8, std::string> m_lost; // whose connection is lost, by slot
     std::string m_lastBig;
     bool m_textInput = false, m_connectAttempted = false;
-    int m_settingsTab = 0;
+    int m_settingsTab = 0, m_hostTab = 0;
     int m_nextStep = 0;        // what we said on the results screen: 1 = the next match, 2 = to the lobby
     bool m_fromResults = false; // a menu that was opened there leads back there
     std::map<u8, std::pair<std::string, BotLevel>> m_seats; // who was on which place in the last frame
@@ -359,10 +363,10 @@ private:
     bool m_askPassword = false;                   // the cursor goes to the password
     std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
     MapsFor m_mapsFor = MapsFor::Play; // the list of maps is open for
-    float m_columnScale = 1, m_practiceHeight = 0; // of the interface before a column made it smaller. How high the options of the practice are
-    bool m_hostMore = false;    // the options that are seldom needed
-    int m_kick = -1;            // slot: this one goes at the next click
-    float m_kickAt = 0;
+    float m_columnScale = 1, m_practiceHeight = 0, m_playHeight = 0; // of the interface before a column made it smaller. How high the options of the practice are
+    const char* m_column = "";  // its window
+    u32 m_rightFrom = 0;        // what was selected there when somebody wanted to go further to the right
+    bool m_noMaps = false;      // no map is ticked at the moment
     std::unique_ptr<GameData> m_ownRules; // see rules()
     bool m_ownRulesRead = false;
     static constexpr int kFirstMatch = Tutorial::kSteps; // bit in Settings::lessons

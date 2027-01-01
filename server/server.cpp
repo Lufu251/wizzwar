@@ -26,24 +26,48 @@ ServerConfig loadServerConfig(const std::filesystem::path& file) {
         c.fitPlayers = j.value("fitMapsToPlayers", true);
         if (j.contains("reconnectSeconds")) c.reconnectSeconds = num(j, "reconnectSeconds", 0, kMaxReconnectSeconds);
         if (j.contains("bots")) c.botPlaces = int(num(j, "bots", 0, kMaxPlayers));
-        const std::string level = j.value("botStrength", "normal");
-        if (level != "easy" && level != "normal" && level != "hard") throw std::runtime_error("\"botStrength\" must be \"easy\", \"normal\" or \"hard\"");
-        c.bots = level == "easy" ? BotLevel::Easy : level == "normal" ? BotLevel::Normal : BotLevel::Hard;
-        if (j.contains("lobbyCountdownSeconds")) c.lobbyCountdown = num(j, "lobbyCountdownSeconds", 0, 60);
+        auto strength = [&](const std::string& key, BotLevel& level) {
+            if (!j.contains(key)) return;
+            const std::string s = j.at(key).get<std::string>();
+            if (s != "easy" && s != "normal" && s != "hard") throw std::runtime_error("\"" + key + "\" must be \"easy\", \"normal\" or \"hard\"");
+            level = s == "easy" ? BotLevel::Easy : s == "normal" ? BotLevel::Normal : BotLevel::Hard;
+        };
+        strength("botStrength", c.bots);
+        for (int t = 0; t < 2; ++t) {
+            const std::string team = t ? "red" : "blue";
+            if (j.contains(team + "Bots")) c.sides[size_t(t)].bots = u8(num(j, (team + "Bots").c_str(), 0, kMaxPlayers - 1));
+            strength(team + "Strength", c.sides[size_t(t)].level);
+        }
+        if (j.contains("lobbyCountdownSeconds")) c.lobbyCountdown = num(j, "lobbyCountdownSeconds", 0, HostSetup::kMostCountdown);
         const std::string folder = j.value("matchLog", "matches");
         c.matchLog = std::u8string(folder.begin(), folder.end()); // any language, on Windows too
         const std::string nights = j.value("nightRecords", "records/nights.json");
         c.nightRecords = std::u8string(nights.begin(), nights.end());
         c.voteBots = j.value("voteBots", true);
         c.watchers = j.contains("watchers") ? int(num(j, "watchers", 0, kMaxWatchers)) : kMaxWatchers;
-        if (j.contains("killsToWin")) c.limits.killsToWin = int(num(j, "killsToWin", 0, 1000));
-        if (j.contains("timeLimitSeconds")) c.limits.timeLimit = num(j, "timeLimitSeconds", 0, 36000);
-        if (j.contains("scoreToWin")) c.limits.scoreToWin = int(num(j, "scoreToWin", 0, 10000));
-        if (j.contains("roundsToWin")) c.limits.roundsToWin = int(num(j, "roundsToWin", 0, 100));
+        if (j.contains("killsToWin")) c.limits.killsToWin = int(num(j, "killsToWin", 0, HostSetup::kMostKills));
+        if (j.contains("timeLimitSeconds")) c.limits.timeLimit = num(j, "timeLimitSeconds", 0, HostSetup::kMostSeconds);
+        if (j.contains("scoreToWin")) c.limits.scoreToWin = int(num(j, "scoreToWin", 0, HostSetup::kMostScore));
+        if (j.contains("roundsToWin")) c.limits.roundsToWin = int(num(j, "roundsToWin", 0, HostSetup::kMostRounds));
     } catch (const std::exception& e) {
         throw std::runtime_error(file.string() + ": " + e.what());
     }
     return c;
+}
+
+std::array<int, 2> botsPerTeam(std::array<int, 2> people, std::array<int, 2> wanted, int fillTo, int places) {
+    const int all = people[0] + people[1], room = std::max(0, places - all);
+    std::array<int, 2> n{};
+    auto size = [&](size_t t) { return people[t] + n[t]; };
+    if (wanted[0] < 0 && wanted[1] < 0) {
+        for (int left = std::min(room, fillTo - all); left > 0; --left) ++n[size(1) < size(0)];
+        return n;
+    }
+    for (size_t t : {0u, 1u}) n[t] = std::max(0, wanted[t]);
+    for (size_t t : {0u, 1u})
+        if (wanted[t] < 0) n[t] = std::max(0, size(1 - t) - people[t]);
+    while (n[0] + n[1] > room) --n[n[1] && (!n[0] || size(1) > size(0) || (size(1) == size(0) && n[1] >= n[0]))];
+    return n;
 }
 
 Server::Server(ServerConfig cfg, std::filesystem::path dataDir) : m_cfg(std::move(cfg)), m_dataDir(std::move(dataDir)), m_seed(std::random_device{}()) {
@@ -106,10 +130,14 @@ std::vector<std::string> mapFiles(const std::filesystem::path& dataDir) {
 }
 
 u8 Server::smallerTeam() const {
-    int n[2] = {0, 0};
+    if (const auto side = peoplesSide(); side && people() + 1 < m_cfg.maxPlayers) return *side; // unless the last enemy had to go for them
+    int n[2] = {0, 0}, people[2] = {0, 0};
+    if (isTeamMode(nextMode())) // the bots who are chosen count too. All others go where they are needed
+        for (size_t t : {0u, 1u})
+            if (wanted(BotGroup(t)).bots != kNoVote) n[t] = botsWanted()[t];
     for (const Seat& s : m_seats)
-        if (s.used && s.bot == BotLevel::None) ++n[s.team]; // bots go where they are needed
-    return n[1] < n[0] ? 1 : 0;
+        if (s.used && s.bot == BotLevel::None) ++n[s.team], ++people[s.team];
+    return n[0] != n[1] ? n[1] < n[0] : people[1] < people[0];
 }
 
 template <class M> void Server::send(Client& c, const M& m, u8 channel, bool reliable) {
@@ -219,7 +247,7 @@ void Server::onDisconnect(Client& c, bool onPurpose) {
         s.until = m_now + double(m_cfg.reconnectSeconds);
         if (m_match && !isWatcher(slot)) {
             s.standIn = m_fill > 0 && anyone();
-            if (s.standIn) m_match->takeOver(u8(slot), m_botLevel, m_match->world.actors[size_t(slot)].magicks);
+            if (s.standIn) m_match->takeOver(u8(slot), m_botLevels[s.team], m_match->world.actors[size_t(slot)].magicks);
             else m_match->leaveField(u8(slot));
         }
         m_notice = s.name + (s.standIn ? " lost the connection, a bot takes over" : " lost the connection");
@@ -245,7 +273,7 @@ void Server::freeSeat(int slot) {
         const bool already = s.standIn;
         seatBot(slot, team);
         m_seats[size_t(slot)].playing = true;
-        if (!already) m_match->takeOver(u8(slot), m_botLevel, m_gd.allowedMagicks(m_seats[size_t(slot)].magicks));
+        if (!already) m_match->takeOver(u8(slot), m_botLevels[team], m_gd.allowedMagicks(m_seats[size_t(slot)].magicks));
         m_rosterDirty = true;
         return;
     }
@@ -332,8 +360,7 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
     case Msg::BotVote:
         if (auto m = decode<BotVoteMsg>(data, n)) {
             if (!m_cfg.voting || !m_cfg.voteBots || m_cfg.training) return;
-            c.botVote = m->bots; // during a match for the next one
-            c.levelVote = m->level;
+            c.botVotes[size_t(m->group)] = m->choice; // during a match for the next one
             dealBots();
             m_rosterDirty = true;
             return;
@@ -350,17 +377,8 @@ void Server::onPacket(Client& c, const u8* data, size_t n) {
     case Msg::Signal:
         if (auto m = decode<SignalMsg>(data, n)) return passOn(c, *m);
         break;
-    case Msg::Setup:
-        if (auto m = decode<SetupMsg>(data, n); m && c.host) return setup(*m);
-        break;
     case Msg::Kick:
         if (auto m = decode<KickMsg>(data, n); m && c.host) return kick(m->slot);
-        break;
-    case Msg::LeaveSandbox:
-        if (decode<LeaveSandboxMsg>(data, n)) {
-            if (m_match && m_match->mode == Mode::Sandbox) m_match->finish();
-            return;
-        }
         break;
     case Msg::Training:
         if (auto m = decode<TrainingMsg>(data, n); m && m_cfg.training && m_match && m_match->mode == Mode::Sandbox) {
@@ -438,8 +456,9 @@ int Server::openPlace() const {
     if (const int bot = openBot(); bot >= 0) return bot;
     for (int i = 0; i < m_cfg.maxPlayers; ++i)
         if (!m_seats[size_t(i)].used) return i;
-    for (int i = 0; i < m_cfg.maxPlayers; ++i)
-        if (m_seats[size_t(i)].bot != BotLevel::None && (!m_match || !m_seats[size_t(i)].playing)) return i;
+    for (bool waiting : {true, false}) // one who plays makes room only where everybody fights them
+        for (int i = 0; i < m_cfg.maxPlayers; ++i)
+            if (const Seat& s = m_seats[size_t(i)]; s.bot != BotLevel::None && (!m_match || !s.playing || (!waiting && m_together))) return i;
     return -1;
 }
 int Server::openStand() const {
@@ -451,7 +470,10 @@ int Server::openStand() const {
 // Somebody gets a place, to play or to watch. A match that is running goes on with them
 void Server::sit(Client& c, int slot, Seat s) {
     const Seat before = seatAt(slot); // of a bot, if anybody
-    const bool instead = before.bot != BotLevel::None && before.playing && m_match && m_match->mode != Mode::Sandbox;
+    const bool fights = before.bot != BotLevel::None && before.playing && m_match && m_match->mode != Mode::Sandbox;
+    // All people fight on one side, so a bot of the other one makes room. Only the last one has to be gone on with: a match with an empty side is over
+    const bool instead = fights && (!m_together || before.team == *m_together || std::count_if(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.playing && o.team == before.team; }) < 2);
+    if (fights && !instead) m_match->removePlayer(u8(slot));
     seatAt(slot) = {};
     s.used = true;
     s.playing = false;
@@ -463,16 +485,13 @@ void Server::sit(Client& c, int slot, Seat s) {
     c.late = m_startsAt > 0;
     welcome(c);
     if (isWatcher(slot)) {
-        m_notice = s.name + " watches";
+        m_notice = s.name + " joined the spectators";
         if (m_match) sendMatchStart(c);
         else dealBots();
         return;
     }
     m_notice = s.name + " joined";
-    if (m_match && m_match->mode == Mode::Sandbox) {
-        m_match->finish();
-        m_notice = s.name + " joined: sandbox ended, get ready for a real match!";
-    } else if (instead) {
+    if (instead) {
         takeOver(c);
         m_notice = s.name + " takes over from " + before.name;
     } else if (m_match) {
@@ -506,37 +525,46 @@ int Server::openBot() const {
     for (const Seat& s : m_seats)
         if (s.used && s.playing && s.bot == BotLevel::None) ++n[s.team];
     for (int i = 0; i < kMaxPlayers; ++i)
-        if (const Seat& s = m_seats[size_t(i)]; s.used && s.playing && s.bot != BotLevel::None && (best < 0 || n[s.team] < n[m_seats[size_t(best)].team])) best = i;
+        if (const Seat& s = m_seats[size_t(i)]; s.used && s.playing && s.bot != BotLevel::None && (!m_together || s.team == *m_together) && (best < 0 || n[s.team] < n[m_seats[size_t(best)].team])) best = i;
     return best;
 }
 
-// Most votes win. A tie goes to fewer bots, so that nobody has to put up with them
-int Server::votedBots() const {
-    std::array<int, kMaxPlayers> votes{};
-    if (m_cfg.voting && m_cfg.voteBots && !m_cfg.training)
-        for (const Client& c : m_clients)
-            if (c.slot >= 0 && c.botVote < votes.size()) ++votes[c.botVote];
-    const auto most = std::max_element(votes.begin(), votes.end()); // the first one of several
-    return *most ? int(most - votes.begin()) : -1;
+// Most votes win. A tie goes to fewer and to easier bots, so that nobody has to put up with them
+BotChoice Server::wanted(BotGroup group) const {
+    BotChoice w = group == BotGroup::All ? BotChoice{} : m_cfg.sides[size_t(group)];
+    if (w.level == BotLevel::None) w.level = m_cfg.bots;
+    if (!m_cfg.voting || !m_cfg.voteBots || m_cfg.training) return w;
+    std::array<int, kMaxPlayers> numbers{};
+    std::array<int, size_t(BotLevel::Count)> levels{};
+    for (const Client& c : m_clients) {
+        if (c.slot < 0) continue;
+        const BotChoice& v = c.botVotes[size_t(group)];
+        if (v.bots < numbers.size()) ++numbers[v.bots];
+        if (v.level != BotLevel::None) ++levels[size_t(v.level)];
+    }
+    const auto number = std::max_element(numbers.begin(), numbers.end()); // the first one of several
+    const auto level = std::max_element(levels.begin(), levels.end());
+    if (*number) w.bots = u8(number - numbers.begin());
+    if (*level) w.level = BotLevel(level - levels.begin());
+    return w;
 }
-BotLevel Server::wantedLevel() const { // a tie goes to the easier ones
-    std::array<int, size_t(BotLevel::Count)> votes{};
-    if (m_cfg.voting && m_cfg.voteBots && !m_cfg.training)
-        for (const Client& c : m_clients)
-            if (c.slot >= 0 && c.levelVote != BotLevel::None) ++votes[size_t(c.levelVote)];
-    const auto most = std::max_element(votes.begin(), votes.end());
-    return *most ? BotLevel(most - votes.begin()) : m_cfg.bots;
+bool Server::chosen() const {
+    return isTeamMode(nextMode()) ? wanted(BotGroup::Blue).bots != kNoVote || wanted(BotGroup::Red).bots != kNoVote : wanted(BotGroup::All).bots != kNoVote;
 }
-int Server::botsWanted() const {
-    if (!anyone() || m_cfg.training) return 0;
-    const int voted = votedBots(), room = m_cfg.maxPlayers - people();
-    return std::max(0, std::min(room, voted >= 0 ? voted : m_cfg.botPlaces - people()));
+std::optional<u8> Server::peoplesSide() const {
+    if (!isTeamMode(nextMode())) return {};
+    int people[2] = {0, 0}, bots[2] = {0, 0};
+    for (const Seat& s : m_seats)
+        if (s.used) ++(s.bot == BotLevel::None ? people : bots)[s.team];
+    for (u8 t : {u8(0), u8(1)})
+        if (wanted(BotGroup(t)).bots == 0 && people[t] && !bots[t] && !people[1 - t] && bots[1 - t]) return t;
+    return {};
 }
 
 void Server::seatBot(int slot, u8 team) {
     Seat s;
     s.used = true;
-    s.bot = m_botLevel;
+    s.bot = m_botLevels[team];
     s.team = team;
     s.magicks = botMagicks(m_seed++, m_gd.magickSlots);
     auto taken = [&](const std::string& name) { return std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); };
@@ -545,47 +573,39 @@ void Server::seatBot(int slot, u8 team) {
     m_seats[size_t(slot)] = s;
 }
 
-void Server::dealBots() {
-    if (m_match) return;
-    m_botLevel = wantedLevel();
-    const int want = botsWanted();
-    int have = filled() - people();
-    for (int i = 0; i < kMaxPlayers && have > want; ++i)
-        if (m_seats[size_t(i)].bot != BotLevel::None) m_seats[size_t(i)] = {}, --have, m_rosterDirty = true;
-    for (int i = m_cfg.maxPlayers - 1; i >= 0 && have < want; --i) // from the end: people get the first places
-        if (!m_seats[size_t(i)].used) seatBot(i, 0), ++have, m_rosterDirty = true;
-    int n[2] = {0, 0}, bots = 0;
+std::array<int, 2> Server::botsWanted() const {
+    if (m_cfg.training) return {};
+    std::array<int, 2> people{};
     for (const Seat& s : m_seats)
-        if (s.used && s.bot == BotLevel::None) ++n[s.team];
-    for (Seat& s : m_seats)
-        if (s.bot != BotLevel::None) {
-            const u8 team = m_cfg.sides ? bots++ >= (*m_cfg.sides)[0].bots : n[1] < n[0];
-            const BotLevel level = m_cfg.sides ? (*m_cfg.sides)[team].level : m_botLevel;
-            if (team != s.team || s.bot != level) m_rosterDirty = true;
-            s.team = team;
-            s.bot = level;
-            ++n[team];
-        }
+        if (s.used && s.bot == BotLevel::None) ++people[s.team];
+    auto number = [&](BotGroup g) { const u8 n = wanted(g).bots; return n == kNoVote ? -1 : int(n); };
+    if (isTeamMode(nextMode())) return botsPerTeam(people, {number(BotGroup::Blue), number(BotGroup::Red)}, m_cfg.botPlaces, m_cfg.maxPlayers);
+    const int all = number(BotGroup::All);
+    return botsPerTeam(people, {-1, -1}, all < 0 ? m_cfg.botPlaces : people[0] + people[1] + all, m_cfg.maxPlayers); // on both sides, so that little changes with the mode
 }
 
-void Server::setup(const SetupMsg& m) {
-    if (m.mode != kNoVote && (m.mode >= kModeCount || Mode(m.mode) == Mode::Sandbox)) return;
-    if (!m.map.empty() && std::none_of(m_maps.begin(), m_maps.end(), [&](const Map& o) { return o.arena.id == m.map; })) return;
-    if (m.mode == u8(Mode::LongNight) && !hasNight()) return;
-    const BotLevel level = m.bots == BotLevel::None ? BotLevel::Normal : m.bots;
-    for (Client& c : m_clients) { // what the host has decided anew. The others can vote again
-        if (m.places != m_cfg.botPlaces || !m.voteBots) c.botVote = kNoVote;
-        if (level != m_cfg.bots || !m.voteBots) c.levelVote = BotLevel::None;
-    }
-    m_cfg.botPlaces = m.places;
-    m_cfg.voteBots = m.voteBots;
-    m_cfg.bots = level;
-    m_cfg.mode = modeKey(m.mode);
-    m_cfg.map = m.map;
-    m_candidatesFor = -1;
-    dealBots(); // a running match goes on as it is
-    if (!m_match) pickMap();
-    m_rosterDirty = true;
+void Server::dealBots() {
+    if (m_match) return;
+    const bool teams = isTeamMode(nextMode());
+    for (size_t t : {0u, 1u}) m_botLevels[t] = wanted(teams ? BotGroup(t) : BotGroup::All).level;
+    std::array<int, 2> open = anyone() ? botsWanted() : std::array<int, 2>{};
+    // Whoever is here stays, if need be on the other side. From the end: people get the first places
+    std::array<bool, kMaxPlayers> stays{};
+    for (size_t i = m_seats.size(); i-- > 0;)
+        if (const Seat& s = m_seats[i]; s.bot != BotLevel::None && open[s.team] > 0) --open[s.team], stays[i] = true;
+    for (size_t i = m_seats.size(); i-- > 0;)
+        if (Seat& s = m_seats[i]; s.bot != BotLevel::None && !stays[i]) {
+            if (open[1 - s.team] > 0) s.team = 1 - s.team, --open[s.team];
+            else s = {};
+            m_rosterDirty = true;
+        }
+    for (int i = m_cfg.maxPlayers - 1; i >= 0 && open[0] + open[1] > 0; --i)
+        if (!m_seats[size_t(i)].used) {
+            const u8 team = open[1] > open[0];
+            seatBot(i, team), --open[team], m_rosterDirty = true;
+        }
+    for (Seat& s : m_seats)
+        if (s.bot != BotLevel::None && s.bot != m_botLevels[s.team]) s.bot = m_botLevels[s.team], m_rosterDirty = true;
 }
 
 void Server::kick(int slot) {
@@ -637,7 +657,8 @@ void Server::joinMatch(Client& c) {
         int n[2] = {0, 0};
         for (const Seat& o : m_seats)
             if (o.used && o.playing) ++n[o.team];
-        if (n[0] != n[1]) s.team = n[1] < n[0]; // otherwise they keep theirs
+        if (m_together) s.team = *m_together;
+        else if (n[0] != n[1]) s.team = n[1] < n[0]; // otherwise they keep theirs
     }
     s.playing = true;
     clearInputs(c);
@@ -655,8 +676,7 @@ void Server::onReturn(Client& c, int slot, const Token& token) {
         c.ready = old->ready;
         c.mapVote = old->mapVote;
         c.modeVote = old->modeVote;
-        c.botVote = old->botVote;
-        c.levelVote = old->levelVote;
+        c.botVotes = old->botVotes;
         c.rematch = old->rematch;
         c.late = old->late;
         c.next = old->next;
@@ -675,11 +695,6 @@ void Server::onReturn(Client& c, int slot, const Token& token) {
     if (!m_match) return;
     if (isWatcher(slot)) return sendMatchStart(c);
     if (s.standIn) return takeOver(c);
-    if (m_match->mode == Mode::Sandbox) {
-        if (!old) m_match->finish();
-        else sendMatchStart(c);
-        return;
-    }
     if (!old && !m_match->isReserved(u8(slot))) return joinMatch(c); // another match has started in the meantime
     if (!s.playing) return; // was in the lobby
     if (!old) m_match->returnPlayer(u8(slot));
@@ -706,8 +721,7 @@ void Server::sendRoster() {
     r.mode = m_match ? m_match->mode : nextMode();
     r.botPlaces = u8(m_cfg.training ? 0 : m_cfg.botPlaces);
     r.voteBots = m_cfg.voting && m_cfg.voteBots && !m_cfg.training;
-    r.votedBots = votedBots() < 0 ? kNoVote : u8(votedBots());
-    r.botLevel = m_botLevel;
+    for (size_t g = 0; g < kBotGroups; ++g) r.bots[g] = wanted(BotGroup(g));
     for (const Client& c : m_clients)
         if (c.slot >= 0 && c.host) r.host = u8(c.slot);
     if (!m_match && m_cfg.voting) {
@@ -715,9 +729,8 @@ void Server::sendRoster() {
             const Arena& a = m_maps[i].arena;
             r.candidates.push_back({a.id, a.title, u8(a.minPlayers), u8(a.maxPlayers), a.size, rematch, m_lastMode});
         };
-        if (m_offersRematch && m_cfg.map.empty()) offer(m_rematchMap, true);
-        if (m_cfg.map.empty())
-            for (size_t i : m_candidates) offer(i, false);
+        if (m_offersRematch) offer(m_rematchMap, true);
+        for (size_t i : m_candidates) offer(i, false);
         r.modeVote = m_cfg.mode == "map";
         r.nights = hasNight();
         if (m_maps.size() < 2 && !r.modeVote) r.candidates.clear(); // nothing to choose
@@ -757,8 +770,7 @@ void Server::sendRoster() {
             for (size_t i = 0; i < r.candidates.size(); ++i)
                 if (c && r.candidates[i].id == c->mapVote && bool(r.candidates[i].rematch) == c->rematch) e.mapVote = u8(i);
             e.modeVote = c && r.modeVote ? c->modeVote : kNoVote;
-            e.botVote = c && r.voteBots ? c->botVote : kNoVote;
-            e.levelVote = c && r.voteBots ? c->levelVote : BotLevel::None;
+            if (c && r.voteBots) e.botVotes = c->botVotes;
             if (c) e.ping = u16(std::min<u32>(c->peer->roundTripTime, 9999));
             e.playing = m_match && (seat.playing || isWatcher(s));
             if (e.playing && !isWatcher(s)) {
@@ -849,8 +861,8 @@ void Server::findCandidates() {
         if (std::find(seen.begin(), seen.end(), a.id) != seen.end()) continue; // listed twice in the rotation
         seen.push_back(a.id);
         if (!suits(m_maps[i])) continue;
-        if (!night && n > 1 && a.id == m_lastMap && m_maps.size() > 1) continue;
-        (n == 1 || !m_cfg.fitPlayers || fits(a, n) ? m_candidates : others).push_back(i); // alone it is only practice, any map will do
+        if (!night && n > 1 && a.id == m_lastMap) continue; // comes back below if there is no other
+        (n == 1 || !m_cfg.fitPlayers || fits(a, n) ? m_candidates : others).push_back(i); // alone nobody knows yet how many it will be
     }
     std::stable_sort(others.begin(), others.end(), [&](size_t x, size_t y) {
         auto off = [&](const Arena& a) { return std::max({a.minPlayers - n, n - a.maxPlayers, 0}); };
@@ -889,14 +901,6 @@ Mode Server::nextMode() const {
 
 void Server::pickMap() {
     int n = std::max({1, playerCount(), filled()});
-    if (!m_cfg.map.empty())
-        for (size_t i = 0; i < m_maps.size(); ++i)
-            if (m_maps[i].arena.id == m_cfg.map && suits(m_maps[i])) {
-                if (i != m_mapIndex) m_rosterDirty = true;
-                m_mapIndex = i;
-                m_rematch = false;
-                return;
-            }
     if (m_cfg.voting) {
         findCandidates();
         size_t best = m_candidates[0];
@@ -915,7 +919,7 @@ void Server::pickMap() {
     }
     size_t pick = m_nextMap % m_maps.size();
     for (size_t i = 0; i < m_maps.size() && !suits(m_maps[pick]); ++i) pick = (pick + 1) % m_maps.size();
-    if (m_cfg.fitPlayers && n > 1) // alone it is only practice, any map will do
+    if (m_cfg.fitPlayers && n > 1) // alone nobody knows yet how many it will be
         for (size_t i = 0; i < m_maps.size(); ++i) {
             const Arena& a = m_maps[(m_nextMap + i) % m_maps.size()].arena;
             if (!fits(a, n) || !suits(m_maps[(m_nextMap + i) % m_maps.size()])) continue;
@@ -941,7 +945,9 @@ void Server::lobbyTick() {
             early += c.ready || !c.late;
             if (!show) team[seat(c).team] += c.ready;
         }
-    for (const Seat& s : m_seats) team[s.team] += s.bot != BotLevel::None;
+    int fighters = show ? 0 : ready; // with the bots
+    for (const Seat& s : m_seats)
+        if (s.bot != BotLevel::None) ++team[s.team], ++fighters;
     const bool most = m_cfg.lobbyCountdown > 0 && ready >= 2 && ready * 2 > early, all = n > 0 && ready == n;
     if (most != (m_startsAt > 0)) {
         m_startsAt = most ? m_now + double(m_cfg.lobbyCountdown) : 0;
@@ -952,7 +958,8 @@ void Server::lobbyTick() {
     if ((most || all) && filled() > 1 && isTeamMode(nextMode())) waitFor = team[0] == 0 ? 0 : team[1] == 0 ? 1 : kNoTeam;
     if (waitFor != m_waitFor) m_rosterDirty = true;
     m_waitFor = waitFor;
-    if (waitFor == kNoTeam && (all || (most && m_now >= m_startsAt))) startMatch();
+    const bool enough = fighters > 1 || m_cfg.training || isNight(nextMode()); // nobody fights alone, except against the dead
+    if (enough && waitFor == kNoTeam && (all || (most && m_now >= m_startsAt))) startMatch();
 }
 
 int Server::shuffleIn() const {
@@ -979,7 +986,7 @@ void Server::shuffleTeams(Client& by) {
         for (size_t k = 0; k < order.size(); ++k) m_seats[order[k]].team = u8((k + first) % 2);
         // The same friends in the other colour would not be mixed
         const bool swapped = m_seats[order[0]].team != before[order[0]];
-        if (std::any_of(order.begin(), order.end(), [&](size_t i) { return (m_seats[i].team != before[i]) != swapped; })) break;
+        if (std::any_of(order.begin(), order.end(), [&](size_t i) { return m_seats[i].bot == BotLevel::None && (m_seats[i].team != before[i]) != swapped; })) break;
     }
     m_notice = seat(by).name + " mixed the teams";
     m_rosterDirty = true;
@@ -987,6 +994,7 @@ void Server::shuffleTeams(Client& by) {
 
 void Server::startMatch() {
     std::vector<Match::Entrant> players;
+    m_together = peoplesSide();
     for (Seat& s : m_seats) s.playing = false;
     for (Client& c : m_clients)
         if (c.slot >= 0 && c.ready && !isWatcher(c.slot)) {
@@ -1001,8 +1009,9 @@ void Server::startMatch() {
                 s.playing = true;
             }
     for (Client& c : m_clients) c.next = 0;
-    const int voted = votedBots();
-    m_fill = m_cfg.training ? 0 : voted < 0 ? m_cfg.botPlaces : voted == 0 ? 0 : int(players.size());
+    const bool some = std::any_of(players.begin(), players.end(), [](const Match::Entrant& p) { return p.bot != BotLevel::None; });
+    auto voted = [&](BotGroup g) { const u8 n = wanted(g).bots; return n > 0 && n != kNoVote; }; // also if there is no room for them now
+    m_fill = m_cfg.training ? 0 : !chosen() ? m_cfg.botPlaces : some || (isTeamMode(nextMode()) ? voted(BotGroup::Blue) || voted(BotGroup::Red) : voted(BotGroup::All)) ? int(players.size()) : 0;
     m_nightWaves.clear();
     m_countedWave = 0;
     m_nightRecorded = false;
@@ -1018,12 +1027,12 @@ void Server::startMatch() {
         logInfo("{} has no graves for The Long Night", arena.id);
         mode = arena.defaultMode;
     }
-    if (m_cfg.training || (players.size() == 1 && !isNight(mode))) mode = Mode::Sandbox;
+    if (m_cfg.training) mode = Mode::Sandbox;
     m_match = std::make_unique<Match>(m_gd, arena, mode, m_cfg.limits, players, m_seed++);
     m_match->world.tick = m_tick;
     m_matchStarted = std::time(nullptr);
     m_recorded = false;
-    if (mode == Mode::Sandbox && m_cfg.training) m_match->setTraining(*m_cfg.training);
+    if (m_cfg.training) m_match->setTraining(*m_cfg.training);
     ++m_matchId;
     m_events.clear();
     m_notice.clear();

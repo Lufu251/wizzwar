@@ -13,11 +13,11 @@ inline std::optional<WizardLook> readLook(const json& settings) {
     if (!p.is_object()) return {};
     try {
         auto part = [&](const char* key, int n) { return std::clamp(wholeNumber(p.at(key)), 0, n - 1); };
-        return WizardLook{part("hat", kHats), part("emblem", kEmblems), part("robe", kRobes), part("staff", kStaffs)};
+        return WizardLook{part("hat", kHats), part("robe", kRobes), part("staff", kStaffs)};
     } catch (const std::exception&) {
         return {};
     }
 }
-inline json writeLook(const WizardLook& l) { return {{"hat", l.hat}, {"emblem", l.emblem}, {"robe", l.robe}, {"staff", l.staff}}; }
+inline json writeLook(const WizardLook& l) { return {{"hat", l.hat}, {"robe", l.robe}, {"staff", l.staff}}; }
 
 } // namespace wz

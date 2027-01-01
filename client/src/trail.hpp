@@ -5,7 +5,7 @@
 
 namespace wz {
 
-enum class Screen { Main, Friends, Learn, Play, Night, Host, Internet, Maps, Training, Tutorial, Connect, Settings, Spellbook, Magicks, Wizard };
+enum class Screen { Main, Friends, Learn, Play, Host, Internet, Maps, Training, Tutorial, Connect, Settings, Spellbook, Magicks, Wizard };
 
 class Trail {
 public:

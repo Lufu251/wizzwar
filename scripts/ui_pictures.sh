@@ -27,6 +27,8 @@ menus() { # NAME SIZE
       for s in friends learn play night host internet connect maps training settings spellbook magicks wizard; do echo "screen $s"; echo "wait 0.5"; shot "$1_$s"; done
       echo "screen settings"
       for t in 1 2 3; do echo "tab $t"; echo "wait 0.3"; shot "$1_settings$t"; done
+      echo "screen host"
+      for t in 1 2; do echo "tab $t"; echo "wait 0.3"; shot "$1_host$t"; done
       echo "screen spellbook"
       i=0; for b in "0 shield arcane fire" "0 fire fire earth" "0 arcane cold" "1" "2" "3" "4"; do echo "book $b"; echo "wait 0.3"; shot "$1_book$((++i))"; done; } | play "$1"
 }
@@ -76,7 +78,7 @@ alone() { # NAME MODE MAP SIZE: against bots, to the results. The results come a
 }
 hosting() { # NAME PORT SIZE: a game from the menu with seven others in it, and one that finds the port in use
     (sleep 3.5; exec "$bin/wizzwar_bots" "127.0.0.1:$2" 7) >"$tmp/$1.bots" 2>&1 & local others=$!
-    { echo "ui $3"; echo "host $2 8 4"; echo "lobby wait"; echo "wait 0.6"; shot "$1_alone"; echo "players 8"; echo "wait 0.6"; shot "$1_lobby"; echo "screen host"; echo "wait 0.5"; shot "$1_settings"; echo "screen main"; echo leave; echo "wait 0.4"; shot "$1_leave"; echo "wait 2"; } | play "$1" & local host=$!
+    { echo "ui $3"; echo "host $2 8 4"; echo "lobby wait"; echo "wait 0.6"; shot "$1_alone"; echo "players 8"; echo "wait 0.6"; shot "$1_lobby"; echo leave; echo "wait 0.4"; shot "$1_leave"; echo "wait 2"; } | play "$1" & local host=$!
     sleep 2.5
     { echo "ui $3"; echo "wait 0.3"; echo "host $2 8 4"; echo "wait 0.8"; shot "$1_inuse"; } | play "$1_second"
     wait $host || true; kill $others 2>/dev/null || true; wait 2>/dev/null || true

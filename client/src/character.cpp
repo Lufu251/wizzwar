@@ -510,7 +510,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     glm::vec3 glow = glm::vec3(l.flash * 0.9f * fx.flashScale) + (a.status & StBurning ? glm::vec3(0.10f, 0.03f, 0) : glm::vec3(0));
     for (size_t i = 0; i < c.model.prims.size(); ++i) {
         const ModelPrimitive& p = d.primitives[i];
-        if (p.wear == Wear::Hat ? p.variant != look.hat : p.wear == Wear::Emblem ? p.variant != look.emblem : p.wear == Wear::Robe ? p.variant != look.robe : p.wear == Wear::Staff && p.variant != look.staff) continue;
+        if (p.wear == Wear::Hat ? p.variant != look.hat : p.wear == Wear::Robe ? p.variant != look.robe : p.wear == Wear::Staff && p.variant != look.staff) continue;
         if (p.part == Part::Original && c.hidden.contains(d.nodes[size_t(p.node)].name)) continue;
         MeshInstance m;
         m.prim = c.model.prims[i];

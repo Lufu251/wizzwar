@@ -52,6 +52,7 @@ void Ui::style() {
     s.WindowPadding = {34, 28};
     s.FramePadding = {inside, 9};
     s.ItemSpacing = {12, 11};
+    s.ItemInnerSpacing = {inside, 6};
     s.ScrollbarSize = 14;
     s.GrabMinSize = 18;
     s.ScaleAllSizes(m_scale);

@@ -405,7 +405,7 @@ TEST(net_magicks_are_chosen_before_a_fight_and_stay_until_it_ends) {
 }
 TEST(net_looks_are_seen_by_the_others_at_once) {
     Lobby l(counting(0), 2);
-    const u16 tall = packLook({1, 5, 2, 3}), broad = packLook({2, 0, 0, 1});
+    const u16 tall = packLook({1, 2, 3}), broad = packLook({2, 0, 1});
     auto seen = [&](size_t who, size_t of) { const RosterEntry* p = l.all[who]->player(l.all[of]->slot); return p ? int(p->look) : -1; };
     CHECK(seen(0, 1) == 0); // did not choose
     l.all[1]->setLook(tall);
@@ -437,11 +437,13 @@ TEST(net_magicks_come_along_when_joining_later) {
     CHECK(late.self.magicks == kSwapRain);
 }
 TEST(net_magicks_swap_is_predicted_like_on_the_server) {
-    Lobby l(counting(0), 1);
+    ServerConfig c = counting(0);
+    c.training.emplace(); // with dummies
+    Lobby l(c, 1);
     Session& s = *l.all[0];
     s.setMagicks(kSwapRain);
     wait(l, 0.1f);
-    s.setReady(true); // alone: the sandbox
+    s.setReady(true);
     REQUIRE(l.until(6, [&] { return l.server.match() && s.state == S::Match && s.self.alive; }));
     World& w = l.server.match()->world;
     const u8 dummy = u8(std::find_if(w.actors.begin(), w.actors.end(), [](const Actor& a) { return a.dummy && a.core.alive; }) - w.actors.begin());
@@ -474,7 +476,7 @@ TEST(net_magicks_swap_is_predicted_like_on_the_server) {
     });
     CHECK(rejected == 0 && worst < 0.05f);
     CHECK(glm::length(w.actors[l.all[0]->slot].core.pos - theirs) < 0.1f && glm::length(w.actors[dummy].core.pos - mine) < 0.1f);
-    // In the sandbox another choice counts at once
+    // In practice another choice counts at once
     s.setMagicks(magickBit(Magick::Nullify));
     CHECK(l.until(1, [&] { return s.self.magicks == magickBit(Magick::Nullify); }));
 }
@@ -592,15 +594,14 @@ TEST(net_night_never_starts_on_a_map_without_graves) {
         REQUIRE(play(8));
         n.server.match()->finish();
         REQUIRE(n.until(4, [&] { return host.state == S::Lobby && !host.roster.inMatch && host.roster.candidates[0].rematch; }));
-        const SetupMsg night{0, BotLevel::Easy, u8(Mode::LongNight), ""};
         if (voteFirst) guest.vote("pumpkin_hollow", kNoVote, true), wait(n, 0.2f);
-        host.setup(night);
+        host.vote("", u8(Mode::LongNight)); // against a rematch in another mode
         wait(n, 0.2f);
         if (!voteFirst) guest.vote("pumpkin_hollow", kNoVote, true);
         wait(n, 0.3f);
-        CHECK(host.roster.mapId == "ruined_chapel" && host.roster.mode == Mode::LongNight);
+        CHECK((host.roster.mapId == "ruined_chapel") == (host.roster.mode == Mode::LongNight));
         REQUIRE(play(8));
-        CHECK(n.server.match()->arena.id == "ruined_chapel" && !n.server.match()->arena.graves.empty());
+        CHECK((n.server.match()->arena.id == "ruined_chapel") == isNight(n.server.match()->mode));
     }
 }
 TEST(net_night_cannot_be_voted_for_without_a_map_for_it) {

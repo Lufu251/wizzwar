@@ -824,12 +824,7 @@ void Session::setTeam(int team) {
     m.team = u8(team);
     send(m, kChControl, true);
 }
-void Session::voteBots(u8 bots, BotLevel level) {
-    BotVoteMsg m;
-    m.bots = bots;
-    m.level = level;
-    send(m, kChControl, true);
-}
+void Session::voteBots(BotGroup group, u8 bots, BotLevel level) { send(BotVoteMsg{group, {bots, level}}, kChControl, true); }
 void Session::vote(const std::string& map, u8 mode, bool rematch) {
     VoteMsg m;
     m.map = map;
@@ -862,7 +857,6 @@ void Session::kick(u8 id) {
     m.slot = id;
     send(m, kChControl, true);
 }
-void Session::setup(const SetupMsg& m) { send(m, kChControl, true); }
 void Session::shuffleTeams() { send(ShuffleMsg{}, kChControl, true); }
 void Session::signal(Signal kind, vec2 pos) {
     SignalMsg m;
@@ -872,7 +866,6 @@ void Session::signal(Signal kind, vec2 pos) {
     send(m, kChControl, true);
 }
 std::vector<SignalMsg> Session::takeSignals() { return std::exchange(m_signals, {}); }
-void Session::leaveSandbox() { send(LeaveSandboxMsg{}, kChControl, true); }
 void Session::training(const TrainingOptions& o, int reset) {
     TrainingMsg m;
     m.dummies = u8(glm::clamp(o.dummies, 0, kMaxDummies));

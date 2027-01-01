@@ -8,7 +8,7 @@
 
 namespace wz {
 
-struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; float respawnDelay = 0; }; // 0 = from the balance data
+struct MatchLimits { int killsToWin = 0; float timeLimit = 0; int roundsToWin = 0; int scoreToWin = 0; }; // 0 = from the balance data
 
 struct TrainingOptions { // what a player can choose in training
     int dummies = 5;

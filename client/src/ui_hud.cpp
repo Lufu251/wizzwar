@@ -336,7 +336,7 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         }
     } else if (!tutorial.on() || tutorial.finished()) {
         plate(d, {cx - px(130), y, cx + px(130), y + h});
-        text(d, m_title, px(34), {cx, y + px(12)}, white, tutorial.on() ? "Tutorial" : m_training.practising() ? "Practice" : "Sandbox", 0.5f, false);
+        text(d, m_title, px(34), {cx, y + px(12)}, white, tutorial.on() ? "Tutorial" : "Practice", 0.5f, false);
         if (!tutorial.on()) below(m_training.practising() ? "Esc: dummies, bots, enemies and maps" : "A match starts once friends join");
     }
     points(d, v);

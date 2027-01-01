@@ -41,7 +41,7 @@ MagickSet Ui::taken() {
 void Ui::magickRow(const char* label, bool look, float column) { // look: with a button for the looks of the wizard
     const GameData* gd = rules();
     if (!gd) return;
-    const float w = look ? 160 : 120, h = 40, top = ImGui::GetCursorPosY(), left = ImGui::GetCursorPosX();
+    const float w = look ? 150 : 120, h = 40, top = ImGui::GetCursorPosY(), left = ImGui::GetCursorPosX();
     row(label, 0, h);
     // Its elements and its name, one magick after the other, in as many lines as it takes
     const float x0 = left + (column > 0 ? px(column) : wide(m_body, px(body), label) + px(24)), x1 = ImGui::GetContentRegionMax().x - px((look ? 2 * w + 10 : w) + 14), line = px(36), r = px(13);

@@ -8,7 +8,9 @@
   "voting": true,             // players vote for the next map and mode in the lobby. false = the rotation decides
   "bots": 4,                  // bots fill up to this many places and make room for everyone who joins. 0 = no bots
   "botStrength": "normal",    // "easy", "normal" or "hard"
-  "voteBots": true,           // players vote on the bots in the lobby: how many and how strong. "bots" and "botStrength" only count until somebody has voted. Needs "voting"
+  // In modes with two teams each can have its own bots instead: how many (0 to 7), and how strong. What is left out follows from the two lines above
+  // "blueBots": 3, "blueStrength": "normal", "redBots": 2, "redStrength": "hard",
+  "voteBots": true,           // players vote on the bots in the lobby: how many and how strong, for each team. The settings above only count until somebody has voted. Needs "voting"
   "mode": "map",              // "map" = by vote, or the mode each map was built for. "tdm", "lws", "capture" or "night" to force one mode
   "mapRotation": ["shattered_span", "sunken_courtyard", "ember_rift", "frostmere", "pumpkin_hollow", "harvest_vale", "moonwell",
                   "sunken_ruins", "forgotten_citadel", "overgrown_monastery", "crystal_cavern",

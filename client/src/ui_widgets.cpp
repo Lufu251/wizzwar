@@ -198,10 +198,10 @@ int Ui::stepper(const char* id, int now, int least, int most, const std::string&
     return now;
 }
 
-void Ui::row(const char* label, float column, float height) {
+void Ui::row(const char* label, float column, float height, ImU32 color) {
     const ImVec2 at = ImGui::GetCursorPos();
     const ImVec2 o = ImGui::GetCursorScreenPos();
-    text(ImGui::GetWindowDrawList(), m_body, px(body), {o.x, o.y + px(height - body) / 2 - px(1)}, faded(bright, ImGui::GetStyle().Alpha), label, 0, false);
+    text(ImGui::GetWindowDrawList(), m_body, px(body), {o.x, o.y + px(height - body) / 2 - px(1)}, faded(color, ImGui::GetStyle().Alpha), label, 0, false);
     ImGui::SetCursorPos({at.x + px(column), at.y});
 }
 
@@ -479,6 +479,16 @@ float Ui::mix(ImDrawList* d, const ElementSet& s, glm::vec2 left, float r, float
 }
 
 void Ui::teamSign(ImDrawList* d, int team, glm::vec2 c, float r, ImU32 col) {
+    if (team == kSpectators) { // an eye
+        const float w = r * 1.1f, turn = std::asin(w / (r * 1.45f)), down = r * 1.45f * std::cos(turn);
+        for (float side : {-1.f, 1.f}) {
+            const float middle = side * kPi / 2;
+            d->PathArcTo({c.x, c.y - side * down}, r * 1.45f, middle - turn, middle + turn, 16);
+            d->PathStroke(col, 0, r * 0.2f);
+        }
+        d->AddCircleFilled(im(c), r * 0.34f, col, 16);
+        return;
+    }
     if (look::side(team) == 0) { // a moon. The signs go with the colours
         constexpr int n = 14;
         ImVec2 p[2 * n];

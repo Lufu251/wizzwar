@@ -17,10 +17,8 @@ template <class F> static void everyMessage(F&& f) {
     f(ShuffleMsg{});
     f(WatchMsg{1});
     f(VoteMsg{"frostmere", u8(Mode::Capture), 1});
-    f(BotVoteMsg{3, BotLevel::Hard});
-    f(SetupMsg{4, BotLevel::Easy, u8(Mode::LongNight), "ruined_chapel", 1});
+    f(BotVoteMsg{BotGroup::Red, {3, BotLevel::Hard}});
     f(KickMsg{7});
-    f(LeaveSandboxMsg{});
     TrainingMsg training;
     training.dummies = 8, training.mode = DummyMode::Barrier, training.spell = DummySpell::Lightning, training.comeBack = 0;
     f(training);
@@ -111,7 +109,6 @@ TEST(messages_arrive_as_they_were_sent) {
         if constexpr (std::is_same_v<M, HelloMsg>) CHECK(r->token == m.token && r->hostKey == m.hostKey && r->name == "Lukas" && r->password == "secret");
         if constexpr (std::is_same_v<M, WelcomeMsg>) CHECK(r->token == m.token && r->balance == "abc" && r->maps.size() == 2 && r->maps[1].checksum == 2);
         if constexpr (std::is_same_v<M, TrainingMsg>) CHECK(r->mode == DummyMode::Barrier && r->spell == DummySpell::Lightning && !r->comeBack && r->dummies == 8);
-        if constexpr (std::is_same_v<M, SetupMsg>) CHECK(r->places == 4 && r->bots == BotLevel::Easy && r->mode == u8(Mode::LongNight) && r->map == "ruined_chapel");
         if constexpr (std::is_same_v<M, InputsMsg>) CHECK(r->cmds.size() == 2 && r->cmds[1].seq == 77 && r->cmds[1].aim == vec2(3, -4) && r->cmds[1].pressCount == 1 && r->cmds[1].presses[0] == Fire);
         if constexpr (std::is_same_v<M, RosterMsg>) {
             REQUIRE(r->candidates.size() == 2 && r->players.size() == 2);
@@ -141,9 +138,15 @@ TEST(messages_with_values_out_of_range_are_refused) {
     limit("team", SetTeamMsg{}, [](auto& m, int v) { m.team = u8(v); }, 2);
     limit("ready", SetReadyMsg{}, [](auto& m, int v) { m.ready = u8(v); }, kToLobby + 1);
     limit("rematch", VoteMsg{}, [](auto& m, int v) { m.rematch = u8(v); }, 2);
-    limit("number of bots", BotVoteMsg{}, [](auto& m, int v) { m.bots = u8(v); }, kMaxPlayers);
-    limit("strength of the bots", BotVoteMsg{3}, [](auto& m, int v) { m.level = BotLevel(v); }, int(BotLevel::Count));
-    limit("places", SetupMsg{}, [](auto& m, int v) { m.places = u8(v); }, kMaxPlayers + 1);
+    limit("number of bots", BotVoteMsg{}, [](auto& m, int v) { m.choice.bots = u8(v); }, kMaxPlayers);
+    limit("strength of the bots", BotVoteMsg{}, [](auto& m, int v) { m.choice.level = BotLevel(v); }, int(BotLevel::Count));
+    limit("group of the bots", BotVoteMsg{}, [](auto& m, int v) { m.group = BotGroup(v); }, int(BotGroup::Count));
+    for (size_t g = 0; g < kBotGroups; ++g) {
+        limit("voted bots", RosterMsg{}, [g](auto& m, int v) { m.players.resize(1), m.players[0].botVotes[g].bots = u8(v); }, kMaxPlayers);
+        limit("voted strength", RosterMsg{}, [g](auto& m, int v) { m.players.resize(1), m.players[0].botVotes[g].level = BotLevel(v); }, int(BotLevel::Count));
+        limit("bots of a group", RosterMsg{}, [g](auto& m, int v) { m.bots[g].bots = u8(v); }, kMaxPlayers);
+        limit("their strength", RosterMsg{}, [g](auto& m, int v) { m.bots[g].level = BotLevel(v); }, int(BotLevel::Count));
+    }
     limit("whom to kick", KickMsg{}, [](auto& m, int v) { m.slot = u8(v); }, kMaxPlayers);
     limit("who watches", KickMsg{}, [](auto& m, int v) { m.slot = u8(v); }, kFirstWatcher + kMaxWatchers);
     limit("places to watch", RosterMsg{}, [](auto& m, int v) { m.watchPlaces = u8(v); }, kMaxWatchers + 1);

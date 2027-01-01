@@ -3,21 +3,20 @@
 #include <fstream>
 #include <random>
 
-TEST(net_join_lobby_and_sandbox) {
+TEST(net_join_lobby_and_nobody_starts_alone) {
     Net n(config());
     Session& a = n.add("Ada");
     REQUIRE(n.until(3, [&] { return a.state == S::Lobby && a.roster.players.size() == 1; }));
     CHECK(a.roster.players[0].name == "Ada");
     a.setReady(true);
-    REQUIRE(n.until(3, [&] { return a.state == S::Match && a.self.alive; }));
-    CHECK(a.matchInfo.mode == Mode::Sandbox);
-    // A second player ends the sandbox and brings everyone to the lobby
+    CHECK(!n.until(1, [&] { return a.state != S::Lobby || n.server.match(); }) && a.me()->ready);
     Session& b = n.add("Ada");
-    REQUIRE(n.until(3, [&] { return a.state == S::Lobby && b.state == S::Lobby && a.roster.players.size() == 2; }));
-    CHECK(a.roster.players[1].name == "Ada (2)");
+    REQUIRE(n.until(3, [&] { return b.state == S::Lobby && a.roster.players.size() == 2; }));
+    CHECK(a.state == S::Lobby && a.roster.players[1].name == "Ada (2)");
     CHECK(a.roster.players[0].team != a.roster.players[1].team);
     b.disconnect();
     REQUIRE(n.until(3, [&] { return a.roster.players.size() == 1; }));
+    CHECK(!n.until(0.5f, [&] { return n.server.match() != nullptr; }));
 }
 TEST(net_long_names_stay_different_and_fit) {
     Net n(config());

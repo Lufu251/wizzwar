@@ -14,10 +14,10 @@
 namespace wz {
 
 // A line-based script that plays the game, used for automated checks and screenshots:
-//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play [watch] WIZARDS|1v4 easy|normal|hard[/FRIENDS] duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard] | duel 0|1 | best GROUP WAVE | lobby ready|unready|mix|join|watch|play|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
+//   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play [watch] WIZARDS|1v4 easy|normal|hard[/FRIENDS] tdm|lws|capture|night [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard|-] [even|against] | best GROUP WAVE | lobby ready|unready|mix|join|watch|play|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z (gallery) | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
-//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | clean | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
+//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | clean | circle R | look 0-7 | wear HAT ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
     explicit Script(const std::filesystem::path& p) {
@@ -120,7 +120,7 @@ int runApp(const AppOptions& opt) {
     const auto afterAudio = Clock::now();
     Session session;
     Training training(session, opt.base / "data");
-    if (!settingsFile.empty()) training.records = settingsFile.parent_path() / "night_records.json";
+    if (!settingsFile.empty()) training.records = settingsFile.parent_path() / "night_records.json", training.matches = settingsFile.parent_path() / "matches";
     RejoinFile rejoin(settingsFile.empty() ? settingsFile : settingsFile.parent_path() / "rejoin.json");
     Ui ui(settings, session, training, rejoin, scene, audio, opt.base / "assets");
     Input input;
@@ -362,16 +362,17 @@ int runApp(const AppOptions& opt) {
                     auto named = [](const std::string& t) { return t == "easy" ? BotLevel::Easy : t == "hard" ? BotLevel::Hard : BotLevel::Normal; };
                     p.bots = named(level.substr(0, slash));
                     p.friendLevel = slash == std::string::npos ? p.bots : named(level.substr(slash + 1));
-                    p.duel = m == "duel"; // for two
-                    p.mode = p.duel ? u8(Mode::TeamDeathmatch) : modeFromKey(m);
+                    p.mode = modeFromKey(m);
+                    if (p.mode == kNoVote) throw std::runtime_error("script: unknown mode " + m);
                     l >> p.map;
                     training.play(p, settings.name);
                     if (!training.active()) throw std::runtime_error("script: " + training.error);
                 }
-                else if (cmd == "host") { // host PORT PLACES BOTS [PASSWORD]: like the button "Open the game"
+                else if (cmd == "host") { // host PORT PLACES BOTS [PASSWORD]: like "Host a game"
                     int bots = 0;
-                    l >> settings.host.port >> settings.host.places >> bots >> settings.host.password;
-                    settings.host.play.places = u8(bots);
+                    int places = kMaxPlayers;
+                    l >> settings.host.port >> places >> bots >> settings.host.password;
+                    settings.host.places = u8(places), settings.host.botPlaces = u8(bots);
                     training.host(settings.host, settings.name);
                     if (!training.active()) ui.trail.open(Screen::Host); // which says why
                 }
@@ -421,8 +422,11 @@ int runApp(const AppOptions& opt) {
                     l >> a >> m >> r;
                     session.vote(a == "-" ? "" : a, modeFromKey(m), r == "rematch");
                 }
-                else if (cmd == "duel") l >> settings.play.duel; // 0 or 1: what the screen "play" shows
-                else if (cmd == "votebots") { int n = 0; std::string v; l >> n >> v; session.voteBots(n < 0 ? kNoVote : u8(n), v == "easy" ? BotLevel::Easy : v == "normal" ? BotLevel::Normal : v == "hard" ? BotLevel::Hard : BotLevel::None); } // -1: no opinion
+                else if (cmd == "votebots") { // blue|red|all N|- easy|normal|hard|-
+                    std::string g, n, v;
+                    l >> g >> n >> v;
+                    session.voteBots(g == "blue" ? BotGroup::Blue : g == "red" ? BotGroup::Red : BotGroup::All, n == "-" ? kNoVote : u8(std::stoi(n)), v == "easy" ? BotLevel::Easy : v == "normal" ? BotLevel::Normal : v == "hard" ? BotLevel::Hard : BotLevel::None);
+                }
                 else if (cmd == "best") { int group = 1; l >> group; l >> settings.nights[size_t(glm::clamp(group, 1, kMaxPlayers) - 1)].wave; } // best GROUP WAVE: as if we had been there
                 else if (cmd == "lobby") { // like the buttons there, without waiting for anything
                     l >> a;
@@ -467,7 +471,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "friends" ? Screen::Friends : a == "learn" ? Screen::Learn : a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "maps" ? Screen::Maps : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
+                else if (cmd == "screen") { l >> a; if (a == "night") settings.play.mode = u8(Mode::LongNight); ui.trail.home(); ui.trail.open(a == "friends" ? Screen::Friends : a == "learn" ? Screen::Learn : a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" || a == "night" ? Screen::Play : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "maps" ? Screen::Maps : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
                 else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
                     settings.magicks = 0;
                     while (l >> a) {
@@ -549,7 +553,7 @@ int runApp(const AppOptions& opt) {
                 }
                 else if (cmd == "circle") l >> gallery->circle;
                 else if (cmd == "look") l >> gallery->look;
-                else if (cmd == "wear") { WizardLook w; l >> w.hat >> w.emblem >> w.robe >> w.staff; gallery->wear = unpackLook(packLook(w), 0); }
+                else if (cmd == "wear") { WizardLook w; l >> w.hat >> w.robe >> w.staff; gallery->wear = unpackLook(packLook(w), 0); }
                 else if (cmd == "turn") l >> gallery->turn;
                 else if (cmd == "victory") l >> gallery->victory;
                 else if (cmd == "perf") {
@@ -579,7 +583,6 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "preset") { l >> a; settings.applyPreset(a == "low" ? Settings::Low : a == "medium" ? Settings::Medium : Settings::High); ui.graphicsChanged = true; }
                 else if (cmd == "comfort") { l >> settings.flash >> settings.cameraShake >> settings.gfx.bloomAmount >> settings.gfx.brightness; ui.graphicsChanged = true; }
                 else if (cmd == "advise") { l >> a; ui.advice = a == "low" ? Settings::Low : Settings::Medium; }
-                else if (cmd == "leave") session.leaveSandbox();
                 else if (cmd == "status") logInfo("state {} ping {} pos {:.1f} {:.1f} queue {} correction {:.4f}", int(session.state), session.stats().ping, session.self.pos.x, session.self.pos.y, int(session.self.queue.n), session.stats().correction);
                 else if (cmd == "quit") running = false;
                 else throw std::runtime_error("script: unknown command " + cmd);

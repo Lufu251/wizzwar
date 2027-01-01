@@ -2,6 +2,7 @@
 #include "matchlog.hpp"
 #include "protocol.hpp"
 #include "records.hpp"
+#include <optional>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -28,20 +29,22 @@ struct ServerConfig {
     int botPlaces = 0;           // bots fill up to this many places, 0 = no bots
     bool voteBots = true;        // the players choose how many bots there are and how strong. Only together with "voting"
     BotLevel bots = BotLevel::Normal;
+    std::array<BotChoice, 2> sides;   // with two teams: so many bots for blue and for red, and how strong. What is left out follows from the values above
     int watchers = 0;            // places for those who only watch, next to those of the players
     std::filesystem::path matchLog; // folder for one file per match, empty = none
     std::filesystem::path nightRecords; // file with the best nights and the names of the players, empty = none
     // Not in the settings file, only for the training that a client starts for its own player:
     bool localOnly = false;                  // cannot be reached from other computers
     std::optional<TrainingOptions> training; // the player may change the sandbox
-    Token hostKey;                           // whoever knows it decides what is played. None on a server program
-    std::string map;                         // what the host has chosen, empty = by vote or rotation
+    Token hostKey;                           // whoever knows it has started this server. None on a server program
     bool patient = false;                    // the results stay until the player goes on
-    struct Side { int bots = 0; BotLevel level = BotLevel::Normal; };
-    std::optional<std::array<Side, 2>> sides; // so many bots on each side, instead of even teams
     bool onlyBots = false;                   // whoever comes can only watch
 };
 ServerConfig loadServerConfig(const std::filesystem::path& file);
+
+// How many bots each team gets. wanted: -1 = as many as make the teams equal. If that holds for both, they fill up to so many wizards.
+// Never more than there are places, and people always have theirs: the larger team gives up a bot first
+std::array<int, 2> botsPerTeam(std::array<int, 2> people, std::array<int, 2> wanted, int fillTo, int places);
 
 std::vector<std::string> mapFiles(const std::filesystem::path& dataDir); // ids, sorted
 
@@ -86,8 +89,7 @@ private:
         u8 next = 0;            // during the results: 0 = still looks at them, 1 = ready for the next match, kToLobby
         std::string mapVote;    // id, empty = none
         u8 modeVote = kNoVote;
-        u8 botVote = kNoVote;   // stays for all matches
-        BotLevel levelVote = BotLevel::None; // same
+        std::array<BotChoice, kBotGroups> botVotes; // stay for all matches
         bool rematch = false;   // mapVote means the card for the rematch
         bool late = false;      // came while the countdown was running: cannot stop it
         std::deque<InputCmd> inputs;
@@ -137,15 +139,15 @@ private:
     u8 smallerTeam() const;
     void joinMatch(Client& c);
     void takeOver(Client& c); // the wizard of a bot, on the same place
-    int votedBots() const;    // -1 = nobody has voted
-    BotLevel wantedLevel() const; // by votes or the settings
-    int botsWanted() const;   // in the lobby, with the people who are there
+    BotChoice wanted(BotGroup group) const; // by votes or the settings. kNoVote = nobody has said how many
+    std::array<int, 2> botsWanted() const; // in the lobby, for each team, with the people who are there
+    bool chosen() const;      // somebody has said how many bots the next match has, so they do not only fill up
+    std::optional<u8> peoplesSide() const; // in the lobby: all people are here, where no bots are wanted, and the other side has only bots
     int people() const;       // places that are theirs, connected or not
     int filled() const;       // with bots
-    int openBot() const;      // the best one to take over in the running match, -1 = none
+    int openBot() const;      // the best one to take over in the running match, -1 = none. Never one of those whom all people fight together
     void seatBot(int slot, u8 team);
-    void dealBots();          // in the lobby: as many as are wanted, on even teams
-    void setup(const SetupMsg& m);
+    void dealBots();          // in the lobby: as many as are wanted, and on their sides
     void kick(int slot);
     static int onForeign(ENetHost* host, ENetEvent*); // packets that are no connection: somebody looks for games
     void answer();
@@ -201,7 +203,8 @@ private:
     double m_startsAt = 0;                // end of the countdown in the lobby, 0 = none is running
     u8 m_waitFor = kNoTeam;
     double m_shuffledAt = -1000;
-    BotLevel m_botLevel = BotLevel::Normal; // of the bots who are here. During a match it stays as it is
+    std::array<BotLevel, 2> m_botLevels{BotLevel::Normal, BotLevel::Normal}; // on each side. During a match it stays as it is
+    std::optional<u8> m_together; // the running match: the side of all people, if they fight together against bots
     int m_fill = 0; // the running match: bots go on for those who leave until there are fewer wizards than this, 0 = without bots
     std::vector<Award> m_awards;
     std::vector<MatchLine> m_lines;

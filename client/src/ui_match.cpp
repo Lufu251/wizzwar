@@ -128,9 +128,7 @@ void Ui::connectionNews() {
 
 std::string Ui::sideName(int t) const {
     const RosterEntry* me = m_session.player(m_session.slot);
-    if (!m_session.watching()) return duel() ? t == (me ? me->team : 0) ? "You" : "Your rival" : t == (me ? me->team : 0) ? "Your team" : "The enemy team";
-    for (const RosterEntry& p : m_session.roster.players)
-        if (duel() && p.team == t) return p.name;
+    if (!m_session.watching()) return t == (me ? me->team : 0) ? "Your team" : "The enemy team";
     return std::format("The {}{} team", char(std::tolower(look::team(t).name[0])), look::team(t).name + 1);
 }
 
@@ -141,14 +139,12 @@ void Ui::matchNews(const WorldView& v) {
     if (isNight(mode)) return nightNews(v);
     const auto passed = [&](float at) { return m_lastTimer > at && v.timer <= at; };
     if (isTeamMode(mode)) {
-        const RosterEntry* p = m_session.player(m_session.slot);
-        const int mine = p ? p->team : -1;
         for (auto [at, text] : {std::pair{60.f, "One minute left"}, {30.f, "30 seconds left"}, {10.f, "10 seconds left"}})
             if (passed(at)) m_banner.tell({.text = text, .colour = warn, .stays = 2, .weight = 2, .key = "time"});
         const int goal = mode == Mode::Capture ? m_session.matchInfo.scoreToWin : m_session.matchInfo.killsToWin;
         const int now = v.teamScore[0] == v.teamScore[1] ? -1 : v.teamScore[1] > v.teamScore[0];
         if (now >= 0 && now != m_leader) { // only when it turns, and not all the time in a close match
-            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = sideName(now) + (duel() && now == mine ? " take the lead" : " takes the lead"), .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
+            if (m_leader >= 0 && m_sinceLead > 8) m_banner.tell({.text = sideName(now) + " takes the lead", .colour = look::team(now).text, .stays = 2, .key = "lead"}), m_sinceLead = 0;
             m_leader = now;
         }
         for (int t = 0; t < 2 && !m_toldPoint; ++t) {
@@ -156,7 +152,7 @@ void Ui::matchNews(const WorldView& v) {
             if (goal < 3 || left <= 0 || left > (mode == Mode::Capture ? goal / 10 : 1)) continue;
             m_toldPoint = true;
             const std::string who = sideName(t);
-            m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + (duel() && t == mine ? " need one more kill" : " needs one more kill"), .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
+            m_banner.tell({.text = mode == Mode::Capture ? who + " has almost won" : who + " needs one more kill", .colour = look::team(t).text, .stays = 2.5f, .weight = 3});
         }
     } else {
         int alive = 0;
@@ -194,7 +190,6 @@ void Ui::banner(ImDrawList* d, const WorldView& v, float dt) {
               : mode == Mode::LastWizardStanding && m_session.connected() < 2 ? "Waiting for the others to come back"
               : mode == Mode::LastWizardStanding ? std::format("Be the last one standing. {} {} to win the match", rounds, rounds == 1 ? "round" : "rounds")
               : mode == Mode::Capture ? std::format("Stand in the circles to hold them. First to {}. Spells hurt friends too", score)
-              : duel() ? std::format("First to {}", kills)
                                       : std::format("First to {} kills. Spells hurt friends too", kills);
     } else if (v.phase == Phase::RoundEnd && isNight(mode)) { // first the good news, then what comes next
         const float pause = m_session.gd ? m_session.gd->night.pause : 12, since = pause - v.timer;
@@ -479,7 +474,7 @@ static std::vector<RosterEntry> ranking(const Session& s) {
 
 void Ui::playerTable(const WorldView& v, bool details, bool narrow) {
     const Mode mode = m_session.matchInfo.mode;
-    const bool rounds = mode == Mode::LastWizardStanding, teams = isTeamMode(mode) && !duel();
+    const bool rounds = mode == Mode::LastWizardStanding, teams = isTeamMode(mode);
     details &= !m_session.lines.empty();
     auto lineOf = [&](u8 slot) -> const MatchLine* {
         for (const MatchLine& l : m_session.lines)
@@ -566,7 +561,7 @@ void Ui::scoreboard(const WorldView& v) {
     if (beginPanel("##score", 800, 0, 0.47f)) {
         title(m_session.roster.mapTitle.c_str(), number);
         const MatchStartMsg& m = m_session.matchInfo;
-        const std::string goal = duel() ? std::format("Duel: first to {}", m.killsToWin) : m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
+        const std::string goal = m.mode == Mode::TeamDeathmatch ? std::format("{}: first to {} kills. A team kill costs a point", modeTitle(m.mode), m.killsToWin) : m.mode == Mode::Capture ? std::format("{}: hold the circles, first to {}", modeTitle(m.mode), m.scoreToWin)
                                : m.mode == Mode::LastWizardStanding ? std::format("{}: first to {} rounds", modeTitle(m.mode), m.roundsToWin) : isNight(m.mode) ? std::format("The Long Night: wave {}, {} enemies defeated", std::max(v.round, 1), v.felled) : "Practice: nothing counts";
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(goal.c_str()).x) / 2);
         note(goal);
@@ -582,30 +577,6 @@ void Ui::summaryButtons() {
     m_menu = true;
     const bool night = isNight(m_session.matchInfo.mode);
     const float third = (ImGui::GetContentRegionAvail().x - 2 * ImGui::GetStyle().ItemSpacing.x) / 3 / m_scale;
-    if (duel() && !m_session.watching()) {
-        const float quarter = (ImGui::GetContentRegionAvail().x - 3 * ImGui::GetStyle().ItemSpacing.x) / 4 / m_scale;
-        if (calmButton("Main menu", {quarter, 58})) return leaveMatch();
-        ImGui::SameLine();
-        if (button("Change the duel", {quarter, 58})) paused = m_fromResults = true, trail.open(Screen::Play);
-        ImGui::SameLine();
-        const RosterEntry* rival = nullptr;
-        for (const RosterEntry& p : m_session.roster.players)
-            if (p.bot != BotLevel::None) rival = &p;
-        const BotLevel now = rival ? rival->bot : m_settings.play.bots;
-        const bool harder = now != BotLevel::Hard;
-        if (button(harder ? "Stronger bot" : "Weaker bot", {quarter, 58})) {
-            m_settings.play.bots = BotLevel(int(now) + (harder ? 1 : -1));
-            PlaySetup again = m_settings.play;
-            again.duel = true;
-            again.map = m_session.matchInfo.mapId; // the same one, but whoever wants another every time keeps that
-            return startPlaying(again);
-        }
-        ImGui::SameLine();
-        ImGui::BeginDisabled(m_nextStep != 0);
-        if (button("Rematch", {quarter, 58}, true)) m_nextStep = 1, m_session.setReady(true);
-        ImGui::EndDisabled();
-        return;
-    }
     if (m_training.playing()) {
         if (calmButton("Main menu", {third, 58})) return leaveMatch();
         ImGui::SameLine();
@@ -614,9 +585,9 @@ void Ui::summaryButtons() {
                 leaveMatch();
                 return trail.open(Screen::Host);
             }
-        } else if (button(night ? "Change the group" : duel() ? "Change the duel" : "Change the match", {third, 58})) {
+        } else if (button("Change the match", {third, 58})) {
             paused = m_fromResults = true;
-            trail.open(night ? Screen::Night : Screen::Play);
+            trail.open(Screen::Play);
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(m_nextStep != 0);
@@ -631,7 +602,7 @@ void Ui::summaryButtons() {
     if (show)
         for (const RosterEntry& p : m_session.roster.watchers)
             if (!p.lostFor) ++here, ready += p.ready;
-    if (calmButton(m_training.hosting() ? "End the game" : "Leave", {third, 58})) {
+    if (calmButton("Leave", {third, 58})) {
         if (!m_training.hosting() || !others()) return leaveMatch();
         paused = m_askLeave = m_fromResults = true; // that would be the end for the others too
     }
@@ -669,10 +640,6 @@ void Ui::summary(const WorldView& v) {
         who = (me && me->team != v.winner ? "The enemy team" : look::teamTitle(v.winner)) + " wins!";
         col = look::team(v.winner).text;
         won = me && me->team == v.winner;
-        if (duel()) who = won ? "You win the duel!" : sideName(v.winner) + " wins the duel";
-        if (duel() && !won && !m_session.watching())
-            for (const RosterEntry& p : m_session.roster.players)
-                if (p.slot != m_session.slot) who = p.name + " wins the duel";
     } else if (v.winner != kNoActor) {
         const RosterEntry* p = m_session.known(v.winner);
         won = v.winner == m_session.slot;
@@ -687,7 +654,6 @@ void Ui::summary(const WorldView& v) {
     ImGui::Dummy({1, px(56)});
     std::string result = teams ? std::format("{}  {} : {}", v.winner == kNoActor ? "Nobody" : won ? "Victory" : "Defeat", v.teamScore[0], v.teamScore[1]) : won ? "Victory" : v.winner == kNoActor ? "Nobody" : "Defeat";
     if (m_session.watching()) result = teams ? std::format("{} : {}", v.teamScore[0], v.teamScore[1]) : std::format("After {} {}", v.round, v.round == 1 ? "round" : "rounds");
-    else if (duel()) result = std::format("{} : {}", v.teamScore[me ? me->team & 1 : 0], v.teamScore[me ? 1 - (me->team & 1) : 1]);
     if (night) {
         const int before = !m_session.watching() && v.group > 0 && v.group <= kMaxPlayers ? m_bestBefore[size_t(v.group - 1)].wave : 0;
         result = std::format("{} enemies defeated in {}", v.felled, clock(float(m_session.fought)));

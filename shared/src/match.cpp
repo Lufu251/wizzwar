@@ -12,7 +12,6 @@ Match::Match(const GameData& g, const Arena& a, Mode m, const MatchLimits& lim, 
     killsToWin = lim.killsToWin > 0 ? lim.killsToWin : gd.tdm.killsToWin;
     timeLimit = lim.timeLimit > 0 ? lim.timeLimit : mode == Mode::Capture ? gd.capture.timeLimit : gd.tdm.timeLimit;
     scoreToWin = lim.scoreToWin > 0 ? lim.scoreToWin : arena.points.size() < 2 ? gd.capture.scoreToWinOnePoint : gd.capture.scoreToWin;
-    respawnTime = lim.respawnDelay;
     world.capture = mode == Mode::Capture;
     if (mode == Mode::Capture) points.resize(arena.points.size());
     roundsToWin = lim.roundsToWin > 0 ? lim.roundsToWin : gd.lws.roundsToWin;
@@ -373,7 +372,7 @@ void Match::stepPoints() {
     for (int t = 0; t < 2; ++t) teamScore[t] = int(m_held[t] + 0.001f);
 }
 
-float Match::respawnDelay() const { return respawnTime > 0 ? respawnTime : mode == Mode::Sandbox ? gd.sandbox.respawnDelay : mode == Mode::Capture ? gd.capture.respawnDelay : gd.tdm.respawnDelay; }
+float Match::respawnDelay() const { return mode == Mode::Sandbox ? gd.sandbox.respawnDelay : mode == Mode::Capture ? gd.capture.respawnDelay : gd.tdm.respawnDelay; }
 
 void Match::countTime() {
     record.seconds += kDt;

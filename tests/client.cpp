@@ -2,6 +2,7 @@
 #include "test.hpp"
 #include "advice.hpp"
 #include "conductor.hpp"
+#include "hostfile.hpp"
 #include "lookfile.hpp"
 #include "loudness.hpp"
 #include "parallel.hpp"
@@ -149,31 +150,56 @@ TEST(whole_numbers_from_edited_files_stay_in_range) {
 
 // ---- what the wizards wear
 TEST(looks_every_combination_survives_the_way_through_the_network) {
-    CHECK(packLook(WizardLook{}) == 1 && kLookCodes == 512);
+    CHECK(packLook(WizardLook{}) == 1 && kLookCodes == 64 && packLook({kHats - 1, kRobes - 1, kStaffs - 1}) == kLookCodes);
     std::set<u16> codes;
     for (int h = 0; h < kHats; ++h)
-        for (int e = 0; e < kEmblems; ++e)
-            for (int r = 0; r < kRobes; ++r)
-                for (int s = 0; s < kStaffs; ++s) {
-                    const WizardLook l{h, e, r, s};
-                    const u16 code = packLook(l);
-                    CHECK(validLook(code) && code > 0 && unpackLook(code, 3) == l && readLook({{"look", writeLook(l)}}) == l);
-                    codes.insert(code);
-                }
-    CHECK(codes.size() == kLookCodes);
+        for (int r = 0; r < kRobes; ++r)
+            for (int s = 0; s < kStaffs; ++s) {
+                const WizardLook l{h, r, s};
+                const u16 code = packLook(l);
+                CHECK(validLook(code) && code > 0 && unpackLook(code, 3) == l && readLook({{"look", writeLook(l)}}) == l);
+                codes.insert(code);
+            }
+    CHECK(codes.size() == kHats * kRobes * kStaffs);
 }
 TEST(looks_from_old_and_edited_settings) {
-    CHECK(!readLook(json::parse(R"({"name": "Old"})")) && !readLook(json::parse(R"({"look": 3})")) && !readLook(json::parse(R"({"look": {"hat": 1}})")) && !readLook(json::parse(R"({"look": {"hat": "x", "emblem": 1, "robe": 1, "staff": 1}})")));
-    CHECK(readLook(json::parse(R"({"look": {"hat": 99, "emblem": -4, "robe": 1.7, "staff": 1e30}})")) == (WizardLook{kHats - 1, 0, 1, kStaffs - 1}));
+    CHECK(!readLook(json::parse(R"({"name": "Old"})")) && !readLook(json::parse(R"({"look": 3})")) && !readLook(json::parse(R"({"look": {"hat": 1}})")) && !readLook(json::parse(R"({"look": {"hat": "x", "robe": 1, "staff": 1}})")));
+    CHECK(readLook(json::parse(R"({"look": {"hat": 99, "emblem": -4, "robe": 1.7, "staff": 1e30}})")) == (WizardLook{kHats - 1, 1, kStaffs - 1})); // the emblem is from 2.12.0 or before
 }
 TEST(looks_without_a_choice_differ_within_every_group) {
     for (u16 code : {u16(0), u16(kLookCodes + 1), u16(0xffff)}) CHECK(unpackLook(code, 5) == lookOfPlace(5)); // nor do broken ones hurt
     for (int a = 0; a < kMaxPlayers; ++a)
         for (int b = a + 1; b < kMaxPlayers; ++b) {
             const WizardLook x = lookOfPlace(a), y = lookOfPlace(b);
-            CHECK(x.emblem != y.emblem && (x.hat != y.hat) + (x.robe != y.robe) + (x.staff != y.staff) >= 1);
+            CHECK(x != y);
             if (b < 4) CHECK(x.hat != y.hat && x.robe != y.robe && x.staff != y.staff);
         }
+}
+
+// ---- the last game for friends
+TEST(host_settings_are_kept_without_the_password) {
+    HostSetup s;
+    s.port = 4000;
+    HostSetup& m = s;
+    m.name = "Ours", m.password = "moon", m.places = 6, m.watchers = 1, m.voting = false, m.voteBots = false, m.botPlaces = 5, m.bots = BotLevel::Hard, m.teamBots = true, m.sides = {{{0, BotLevel::Easy}, {7, BotLevel::Hard}}}, m.mode = u8(Mode::Capture), m.maps = {"a", "b"}, m.fitMaps = false;
+    m.kills = 3, m.score = 4, m.rounds = 5, m.seconds = 600, m.countdown = 0, m.reconnect = 0, m.nights = false, m.matchLog = true;
+    const json j = {{"host", writeHost(s)}};
+    CHECK(j.dump().find("moon") == std::string::npos);
+    const auto r = readHost(j);
+    REQUIRE(r);
+    m.password.clear();
+    CHECK(r->port == 4000 && *r == m);
+}
+TEST(host_settings_from_old_and_edited_files) {
+    const auto old = readHost(json::parse(R"({"host": {"name": "Old", "port": 27501, "places": 6, "bots": 3, "strength": 3, "mode": 3, "map": "frostmere", "voteBots": false, "records": false}})")); // 2.12.0
+    REQUIRE(old);
+    HostSetup m;
+    m.name = "Old", m.port = 27501, m.places = 6, m.voteBots = false, m.botPlaces = 3, m.bots = BotLevel::Hard, m.mode = u8(Mode::Capture), m.maps = {"frostmere"}, m.nights = false;
+    CHECK(old->port == 27501 && *old == m);
+    const auto odd = readHost(json::parse(R"({"host": {"places": 99, "watchers": -3, "mode": 77, "kills": 1e30, "countdown": 300, "blueBots": 40, "redBots": -1, "blueStrength": 0, "redStrength": 9, "maps": [1, "x", null]}})"));
+    REQUIRE(odd);
+    CHECK(odd->places == kMaxPlayers && odd->kills == HostSetup::kMostKills && odd->countdown == HostSetup::kMostCountdown && odd->watchers == 0 && !odd->teamBots && (odd->sides == std::array<BotChoice, 2>{{{7, BotLevel::Easy}, {0, BotLevel::Hard}}}) && odd->maps == std::vector<std::string>{"x"});
+    CHECK(!readHost(json::parse(R"({})")) && !readHost(json::parse(R"({"host": 3})")) && !readHost(json::parse(R"({"host": {"places": "x"}})")));
 }
 
 // ---- the maps in memory

@@ -1,6 +1,7 @@
 #include "settings.hpp"
 #include "elements.hpp"
 #include "find.hpp"
+#include "hostfile.hpp"
 #include "lookfile.hpp"
 #include "log.hpp"
 #include "style.hpp"
@@ -122,23 +123,18 @@ void Settings::load(const std::filesystem::path& file) {
         look = readLook(j);
         if (const json p = j.value("play", json()); p.is_object()) try {
             PlaySetup s;
-            s.wizards = glm::clamp(wholeNumber(p.at("wizards")), 2, kMaxPlayers);
+            s.wizards = glm::clamp(wholeNumber(p.at("wizards")), 1, kMaxPlayers);
             s.bots = BotLevel(glm::clamp(wholeNumber(p.at("bots")), int(BotLevel::Easy), int(BotLevel::Hard)));
             const int mode = wholeNumber(p.at("mode"));
-            s.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
+            if (mode > 0 && mode < kModeCount) s.mode = u8(mode); // 0 up to 2.12.0: as the map
             s.map = plainText(p.value("map", ""), 64);
-            if (s.duel = p.value("duel", false); s.duel) s.mode = u8(Mode::TeamDeathmatch);
             s.watch = p.value("watch", false);
             s.friends = (s.wizards - 1) / 2, s.foes = s.wizards / 2, s.friendLevel = s.bots; // from before there were sides to choose
             if (p.contains("friends")) s.friends = wholeNumber(p["friends"]), s.foes = wholeNumber(p.at("foes"));
             if (p.contains("friendBots")) s.friendLevel = BotLevel(glm::clamp(wholeNumber(p["friendBots"]), int(BotLevel::Easy), int(BotLevel::Hard)));
+            if (p.value("duel", false)) s.mode = u8(Mode::TeamDeathmatch), s.friends = s.watch, s.foes = 1; // up to 2.12.0: one against one
             s.fit();
             play = s;
-        } catch (const std::exception&) {}
-        if (const json p = j.value("night", json()); p.is_object()) try {
-            const int wizards = glm::clamp(wholeNumber(p.at("wizards")), 1, kMaxPlayers), bots = glm::clamp(wholeNumber(p.at("bots")), int(BotLevel::Easy), int(BotLevel::Hard));
-            night.wizards = wizards;
-            night.bots = BotLevel(bots);
         } catch (const std::exception&) {}
         if (const json p = j.value("practice", json()); p.is_object()) try {
             PracticeSetup s;
@@ -152,20 +148,7 @@ void Settings::load(const std::filesystem::path& file) {
             for (size_t i = 0; i < std::min(m.size(), nights.size()); ++i) try {
                 nights[i] = {glm::clamp(wholeNumber(m[i].at(0)), 0, 65535), glm::clamp(wholeNumber(m[i].at(1)), 0, 65535)};
             } catch (const std::exception&) {}
-        if (const json p = j.value("host", json()); p.is_object()) try {
-            HostSetup s;
-            s.name = plainText(p.value("name", ""), 32);
-            s.port = glm::clamp(wholeNumber(p.at("port")), 1, 65535);
-            s.places = glm::clamp(wholeNumber(p.at("places")), 2, kMaxPlayers);
-            s.play.places = u8(glm::clamp(wholeNumber(p.at("bots")), 0, kMaxPlayers));
-            s.play.bots = BotLevel(glm::clamp(wholeNumber(p.at("strength")), int(BotLevel::Easy), int(BotLevel::Hard)));
-            const int mode = wholeNumber(p.at("mode"));
-            s.play.mode = mode > 0 && mode < kModeCount ? u8(mode) : kNoVote;
-            s.play.map = plainText(p.value("map", ""), 64);
-            s.play.voteBots = p.value("voteBots", true);
-            s.records = p.value("records", true);
-            host = s;
-        } catch (const std::exception&) {}
+        if (const auto h = readHost(j)) host = *h;
         if (const json m = j.value("servers", json()); m.is_array())
             for (auto it = m.rbegin(); it != m.rend(); ++it) // the newest is remembered last
                 if (it->is_object()) try {
@@ -210,9 +193,8 @@ void Settings::save(const std::filesystem::path& file) const {
     for (int i = 0; i < kMagickCount; ++i)
         if (hasMagick(magicks, Magick(i))) j["magicks"].push_back(magickKey(Magick(i)));
     if (look) j["look"] = writeLook(*look);
-    j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", play.mode == kNoVote ? 0 : int(play.mode)}, {"map", play.map}, {"duel", play.duel}, {"friends", play.friends}, {"foes", play.foes}, {"friendBots", int(play.friendLevel)}, {"watch", play.watch}};
-    j["night"] = {{"wizards", night.wizards}, {"bots", int(night.bots)}};
-    j["host"] = {{"name", host.name}, {"port", host.port}, {"places", host.places}, {"bots", int(host.play.places)}, {"strength", int(host.play.bots)}, {"mode", host.play.mode == kNoVote ? 0 : int(host.play.mode)}, {"map", host.play.map}, {"voteBots", host.play.voteBots != 0}, {"records", host.records}};
+    j["play"] = {{"wizards", play.wizards}, {"bots", int(play.bots)}, {"mode", int(play.mode)}, {"map", play.map}, {"friends", play.friends}, {"foes", play.foes}, {"friendBots", int(play.friendLevel)}, {"watch", play.watch}};
+    j["host"] = writeHost(host);
     j["practice"] = {{"map", practice.map}, {"many", practice.options.dummies}, {"foe", int(practice.options.foe)}, {"bot", int(practice.options.bot)}};
     j["nights"] = json::array();
     for (const NightBest& n : nights) j["nights"].push_back({n.wave, n.felled});
