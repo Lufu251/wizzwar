@@ -181,7 +181,7 @@ bool Ui::beginPanel(const char* id, float w, float h, float yCenter, float xCent
     auto& [seen, open] = m_panelSeen[id];
     open = seen >= ImGui::GetFrameCount() - 1 ? open + ImGui::GetIO().DeltaTime : 0;
     seen = ImGui::GetFrameCount();
-    if (open == 0) m_audio.play(Sound::Page, 0.22f);
+    if (open == 0) play("page", Sound::Page);
     m_wantedScale = m_scale;
     float most = m_size.x * (xCenter > 0.5f ? 0.6f : 0.98f) / w; // beside the panel there is something to see
     if (h <= 0 && m_panelNeed[id] > 0) most = std::min(most, m_size.y * 0.97f / m_panelNeed[id]);

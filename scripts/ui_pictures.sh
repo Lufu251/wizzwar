@@ -24,7 +24,7 @@ play() { # NAME, the script comes from the standard input
 }
 menus() { # NAME SIZE
     { echo "ui $2"; echo "wait 0.8"; shot "$1_main"
-      for s in play night host internet connect maps training settings spellbook magicks wizard; do echo "screen $s"; echo "wait 0.5"; shot "$1_$s"; done
+      for s in friends learn play night host internet connect maps training settings spellbook magicks wizard; do echo "screen $s"; echo "wait 0.5"; shot "$1_$s"; done
       echo "screen settings"
       for t in 1 2 3; do echo "tab $t"; echo "wait 0.3"; shot "$1_settings$t"; done
       echo "screen spellbook"

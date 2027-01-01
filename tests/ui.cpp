@@ -135,6 +135,28 @@ TEST(colours_of_the_teams_stay_apart_for_the_colour_blind) {
         for (glm::vec3 b : look::teamColours[2].team[1].robe) CHECK(lab(b).x - lab(a).x > 40);
 }
 
+TEST(colours_of_the_elements_stay_apart) {
+    auto linear = [](look::Colour c) {
+        glm::vec3 v;
+        for (int i = 0; i < 3; ++i) {
+            const float x = float(c >> (8 * i) & 255) / 255;
+            v[i] = x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
+        }
+        return v;
+    };
+    float least = 1000, blind = 1000;
+    for (int a = 0; a < kElementCount; ++a)
+        for (int b = a + 1; b < kElementCount; ++b) {
+            const glm::vec3 x = linear(look::element[a]), y = linear(look::element[b]);
+            const float d = glm::distance(lab(x), lab(y));
+            if (d < 30) std::printf("    %s and %s: %.0f\n", elementName(Element(a)), elementName(Element(b)), double(d));
+            least = std::min(least, d);
+            blind = std::min({blind, glm::distance(lab(seenBy(0, x)), lab(seenBy(0, y))), glm::distance(lab(seenBy(1, x)), lab(seenBy(1, y)))});
+        }
+    CHECK(least > 30); // 2 can just be seen side by side
+    CHECK(blind > 11); // here the shape has to help: every element has its own
+}
+
 TEST(red_is_always_the_enemy) {
     const look::Team* t = look::teamColours[0].team; // blue, red
     for (int own : {0, 1}) {
@@ -444,6 +466,16 @@ TEST(death_says_who_or_what_it_was) {
              f.w.damage(champion, kNoActor, 9999);
              f.run(testData().night.endless.championFuse + 0.3f);
              CHECK(f.story().tip.find("ring") != std::string::npos);
+         }},
+        {"You stood where a champion fell", "", [](Field& f) {
+             const u8 champion = f.w.addFoe(Foe::Thrower, 1, kNoActor, Steam);
+             REQUIRE(champion != kNoActor);
+             f.w.spawn(champion, {{12, 0}, 0});
+             f.w.actors[champion].protect = 0;
+             f.w.damage(champion, kNoActor, 9999);
+             f.run(testData().night.endless.championFuse + 0.3f);
+             f.w.actors[0].health = 1, f.w.actors[0].core.pos = {12, 0};
+             f.run(1);
          }},
     };
     for (const Case& c : cases) {

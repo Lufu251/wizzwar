@@ -79,7 +79,7 @@ Some mixes are also **magicks**, cast with `Space`. There are twelve, and you ta
 | **Sanctuary** `W W E` | heals your side, and nothing can throw or freeze them there |
 | **Nullify** `S S E` | ends all walls, mines, storms and effects around you |
 
-The full rules are in the game, under **Spellbook**. Its **mixing table** shows what any three elements do, with real numbers, before you try them on your friends.
+The full rules are in the game, under **Learn > Spellbook**. Its **mixing table** shows what any three elements do, with real numbers, before you try them on your friends.
 
 ## The maps
 
@@ -166,10 +166,10 @@ A ruined chapel, sixteen graves, and one to eight wizards. Dawn never comes: the
 ## Start playing
 
 1. **Get the launcher** for [Windows](../../releases/latest/download/wizzwar-launcher-windows-x64.zip) or [Linux](../../releases/latest/download/wizzwar-launcher-linux-x64.tar.gz), unpack it, start it and press **Play**. It downloads the game, keeps it up to date and puts Wizzwar into your menu. You need a graphics card and driver with Vulkan 1.3.
-2. **One of you hosts:** choose **Host a game** in the main menu. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
-3. **Everyone else** chooses **Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address.
+2. **One of you hosts:** choose **With friends > Host a game** in the main menu. For friends over the internet the game explains the three steps to let them in. There is also a server program for a machine that is always on. [How to host](docs/hosting.md)
+3. **Everyone else** chooses **With friends > Join a game**. Games in the same network are in the list; from elsewhere you enter the host's address.
 
-**New here?** Choose **Tutorial** in the main menu: twelve short lessons, then a first match against easy bots.
+**New here?** Choose **Learn > Tutorial** in the main menu: twelve short lessons, then a first match against easy bots.
 
 Everybody needs the same version of the game, and the launcher takes care of that. If you lose the connection during a match, the game brings you back by itself, with your team and score. After a crash, start it again and choose **Return to match**. Leaving to escape does not work: if an enemy has just hit you, they get the kill.
 

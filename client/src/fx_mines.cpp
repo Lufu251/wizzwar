@@ -148,11 +148,11 @@ void Fx::mine(SceneFrame& f, const StructureState& s, float grow, float dt) {
         break;
     }
     // The rune shows Arcane or Life, the ring where it goes off
-    fxDecal(f, pos, 0.80f, time * 0.6f + phase, 10, glm::vec4(base * 1.6f, armed ? 0.95f : 0.3f), 0.075f);
-    if (armed) fxRing(f, pos, trigger * 0.95f, trigger, 4, glm::vec4(color * 1.2f, 0.26f + 0.22f * pulse), 0.07f);
+    fxDecal(f, pos, 0.80f, time * 0.15f + phase, 10, glm::vec4(base * 1.6f, armed ? 0.75f : 0.2f), 0.075f);
+    if (armed) fxRing(f, pos, trigger * 0.94f, trigger, 4, glm::vec4(color * 1.3f, 0.42f + 0.10f * pulse), 0.07f);
     ParticleInstance p; // symbol, so the element is readable without its colour
     p.pos = at(pos, symbol);
-    p.size = 0.19f;
+    p.size = armed ? 0.24f : 0.16f;
     p.shape = uint32_t(type);
     p.color = glm::vec4(elementColor(type) * 1.9f, armed ? 1.f : 0.4f);
     p.additive = 0.3f;

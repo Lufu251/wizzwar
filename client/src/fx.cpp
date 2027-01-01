@@ -6,16 +6,16 @@ namespace wz {
 
 glm::vec3 elementColor(Element e) {
     switch (e) {
-    case Element::Water: return {0.10f, 0.38f, 1.0f};
+    case Element::Water: return {0.03f, 0.24f, 1.0f};
     case Element::Life: return {0.18f, 0.95f, 0.22f};
     case Element::Shield: return {1.0f, 0.72f, 0.12f};
-    case Element::Cold: return {0.50f, 0.90f, 1.0f};
-    case Element::Lightning: return {0.42f, 0.56f, 1.0f};
+    case Element::Cold: return {0.66f, 0.88f, 1.0f};
+    case Element::Lightning: return {0.62f, 0.40f, 1.0f};
     case Element::Arcane: return {0.50f, 0.012f, 0.30f};
     case Element::Earth: return {0.62f, 0.36f, 0.14f};
     case Element::Fire: return {1.0f, 0.22f, 0.01f};
-    case Element::Steam: return {0.72f, 0.76f, 0.82f};
-    case Element::Ice: return {0.05f, 0.75f, 0.80f};
+    case Element::Steam: return {0.80f, 0.72f, 0.64f};
+    case Element::Ice: return {0.01f, 0.78f, 0.62f};
     default: return {1, 1, 1};
     }
 }
@@ -299,7 +299,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         m_lastImpact = e.pos;
         m_lastImpactAt = time;
         if (own && e.other != kNoActor && (e.flags & ImpactProtected) && std::none_of(texts.begin(), texts.end(), [&](const FloatText& t) { return t.guarded && t.actor == e.other && t.age < 0.5f; }))
-            texts.push_back({at(e.pos, 2.6f), 0, 0, 0, false, false, e.other, true});
+            texts.push_back({at(e.pos, 1.5f), 0, 0, 0, false, false, e.other, true});
         if (rock) {
             earthImpact(e.pos, e.pos2, e.elems, e.a - 1);
             break;
@@ -323,7 +323,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         break;
     case EventType::MeteorFall:
         meteors.push_back({e.pos, e.a, std::max(e.a, 0.05f)});
-        m_audio.playAt(Sound::MeteorFall, e.pos, 0.35f, rnd(0.9f, 1.2f));
+        sound("meteorFall", Sound::MeteorFall, e.pos);
         break;
     case EventType::MeteorHit:
         if (fallsIn(e.pos, e.a)) {
@@ -341,7 +341,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
     case EventType::Heal: {
         FloatText t;
         t.actor = e.actor;
-        t.pos = at(e.pos + vec2(rnd(-0.5f, 0.5f), 0), 2.6f);
+        t.pos = at(e.pos + vec2(rnd(-0.3f, 0.3f), 0), 1.5f);
         t.value = float(e.value) / 10;
         t.heal = e.type == EventType::Heal;
         t.mine = own;
@@ -355,7 +355,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
             same->pos.z = e.pos.y;
         } else texts.push_back(t);
         if (own && !t.heal) {
-            m_audio.play(Sound::Hurt, 0.3f, rnd(0.9f, 1.1f));
+            m_audio.play(Sound::Hurt, tune("sound.hurt.volume"), rnd(0.9f, 1.1f));
         }
         break;
     }
@@ -412,14 +412,14 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         } else smoke(at(e.pos, 1), {0.5f, 0.45f, 0.6f}, 14, 3, 1, 0.9f);
         if (!isWizard(e.actor)) bones(e.pos, m_blow.contains(e.actor) ? m_blow[e.actor] : vec2(0));
         m_blow.erase(e.actor);
-        m_audio.playAt(isWizard(e.actor) ? Sound::Death : Sound::Bones, e.pos, isWizard(e.actor) ? 0.35f : 0.8f, rnd(0.88f, 1.12f));
+        sound(isWizard(e.actor) ? "death" : "bones", isWizard(e.actor) ? Sound::Death : Sound::Bones, e.pos);
         break;
     case EventType::Respawn:
         ring(e.pos, 1.8f, {0.8f, 0.9f, 1.4f}, 0.6f);
         column(e.pos, 0.7f, 5, {0.7f, 0.9f, 1.6f}, 0.6f);
         rune(e.pos, 1.5f, 1.2f, {0.5f, 0.7f, 1.4f});
         scatter(Element::Life, at(e.pos, 0.3f), {0, 0}, 14, 3, 0.26f, 0.8f);
-        if (own) m_audio.play(Sound::Respawn, 0.6f);
+        if (own) m_audio.play(Sound::Respawn, tune("sound.respawn.volume"));
         break;
     case EventType::Rising: // somebody is about to climb out of the ground here
         graves.push_back({e.pos, 0, std::max(e.a, 0.1f)});
@@ -432,7 +432,7 @@ void Fx::onEvent(const GameEvent& e, u8 me) {
         column(e.pos, 1.1f, 9, {0.7f, 0.5f, 1.8f}, 0.9f);
         warp(at(e.pos, 1.5f), 4, -0.35f, 0.7f);
         trauma = std::min(1.f, trauma + 0.45f);
-        m_audio.playAt(Sound::LichRage, e.pos, 1.3f);
+        sound("lichRage", Sound::LichRage, e.pos);
         break;
     default: break;
     }

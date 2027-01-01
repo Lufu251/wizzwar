@@ -2,7 +2,7 @@
 
 namespace wz {
 
-std::string cleanName(const std::string& s) {
+std::string cleanName(const std::string& s, size_t most) {
     std::string r;
     for (size_t i = 0; i < s.size();) {
         u8 c = u8(s[i]);
@@ -11,7 +11,7 @@ std::string cleanName(const std::string& s) {
         bool good = len > 0 && i + len <= s.size() && c >= 0x20 && c != 0x7f;
         for (size_t k = 1; good && k < len; ++k) good = (u8(s[i + k]) & 0xC0) == 0x80;
         if (!good) { ++i; continue; }
-        if (r.size() + len > kMaxName) break;
+        if (r.size() + len > most) break;
         r.append(s, i, len);
         i += len;
     }

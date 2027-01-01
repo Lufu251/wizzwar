@@ -34,6 +34,17 @@ void Fx::chunk(Chunk c) {
 }
 void Fx::mark(int pattern, vec2 pos, float size, float life, float heat) {
     if (hole(pos) < -size) return; // nothing of it would lie on the ground
+    if (pattern == 8 && arena && arena->inWater(pos)) return; // nothing burns in water
+    if (pattern == 8 || pattern == 13 || pattern == 15) { // no dark heaps: one that is already there gets fresh again, and a little larger
+        int close = 0;
+        for (Mark& m : m_marks) {
+            if (m.pattern != pattern || glm::length(m.pos - pos) > 0.45f * std::max(m.size, size)) continue;
+            if (size <= m.size * 1.15f && ++close > 1) {
+                m.age = std::min(m.age, 0.25f * m.life), m.heat = std::max(m.heat, heat);
+                return;
+            }
+        }
+    }
     if (m_marks.size() >= size_t(std::max(1.f, tune("limits.marks")))) m_marks.erase(m_marks.begin());
     m_marks.push_back({pattern, pos, size, rnd(0, 6.28f), rnd(), life * m_markStay, 0, heat, m_tag});
 }
@@ -394,13 +405,30 @@ void Fx::motes(vec2 around, float rate, glm::vec3 color, float dt) {
 
 // ---------------------------------------------------------------- Earth projectile
 
+// A rock shines in the colour of what else is in it
+static glm::vec3 rockGlow(const Tuning& tune, const ElementSet& s) {
+    glm::vec3 c = tune.vec("earth.glow");
+    for (int i = 0; i < s.n; ++i)
+        if (s.e[size_t(i)] != Element::Earth) c = glm::mix(c, lightColor(s.e[size_t(i)]), 0.75f);
+    return c;
+}
 void Fx::boulder(SceneFrame& f, glm::vec3 pos, glm::vec3 axis, float angle, float size, const ElementSet& s, float heat) const {
     glm::mat4 m = glm::rotate(glm::translate(glm::mat4(1), pos), angle, glm::normalize(axis));
     MeshInstance i;
     i.prim = prims.rock;
     i.model = glm::scale(m, glm::vec3(size));
-    i.tint = glm::vec4(0.40f, 0.30f, 0.215f, 1);
+    // What else is in it changes the stone itself: frosted, wet, glowing, overgrown
+    const ElementSet extra = without(s, Element::Earth);
+    glm::vec3 stone(0.40f, 0.30f, 0.215f);
     i.flags = MeshFissure;
+    for (int e = 0; e < extra.n; ++e) {
+        const Element x = extra.e[size_t(e)];
+        stone = glm::mix(stone, x == Element::Steam ? glm::vec3(0.62f, 0.54f, 0.47f) : elementColor(x) * 0.55f, x == Element::Fire ? 0.15f : 0.42f);
+        if (x == Element::Cold) i.flags |= MeshFrost;
+        if (x == Element::Water) i.flags |= MeshWet;
+        if (x == Element::Fire) heat = std::max(heat, 0.55f) * 1.5f;
+    }
+    i.tint = glm::vec4(stone, 1);
     i.param = heat;
     f.meshes.push_back(i);
     // Smaller lumps on its surface break up the round outline
@@ -408,19 +436,18 @@ void Fx::boulder(SceneFrame& f, glm::vec3 pos, glm::vec3 axis, float angle, floa
         float a = float(k) * 2.4f;
         glm::vec3 d(std::cos(a) * 0.75f, float(k) * 0.38f - 0.75f, std::sin(a) * 0.75f);
         i.model = glm::scale(glm::rotate(glm::translate(m, d * size), a, glm::vec3(0.4f, 1, 0.2f)), glm::vec3(size * (0.42f + 0.07f * float(k % 3))));
-        i.tint = glm::vec4(glm::vec3(0.46f, 0.35f, 0.25f) * (0.85f + 0.1f * float(k % 3)), 1);
+        i.tint = glm::vec4(stone * 1.15f * (0.85f + 0.1f * float(k % 3)), 1);
         i.param = heat * 0.5f;
         f.meshes.push_back(i);
     }
     // Every other element of the spell sits on the boulder as glowing pieces
-    ElementSet extra = without(s, Element::Earth);
     for (int e = 0; e < extra.n; ++e)
-        for (int k = 0; k < 4; ++k) {
-            float a = float(k) * 1.57f + float(e) * 0.8f;
+        for (int k = 0; k < 5; ++k) {
+            float a = float(k) * 1.257f + float(e) * 0.8f;
             glm::vec3 d(std::cos(a), std::sin(a * 1.7f + float(e)) * 0.7f, std::sin(a));
             MeshInstance g;
             g.prim = prims.crystal;
-            g.model = glm::scale(glm::translate(m, glm::normalize(d) * size * 0.8f) * glm::rotate(glm::mat4(1), a * 2, glm::vec3(d.z, 0.3f, -d.x)), glm::vec3(size * 0.75f));
+            g.model = glm::scale(glm::translate(m, glm::normalize(d) * size * 0.8f) * glm::rotate(glm::mat4(1), a * 2, glm::vec3(d.z, 0.3f, -d.x)), glm::vec3(size * (extra.e[size_t(e)] == Element::Ice ? 1.5f : 1.05f)));
             glm::vec3 c = elementColor(extra.e[size_t(e)]);
             g.tint = glm::vec4(c, 1);
             g.glow = c * 1.6f;
@@ -483,12 +510,12 @@ void Fx::earthCharge(SceneFrame& f, u8 actor, vec2 from, float facing, glm::vec3
     float& last = m_charge[actor];
     if (k >= 1 && last < 1) { // fully charged: one clear signal
         sound("earthReady", Sound::EarthReady, from);
-        flash(p0, tune.vec("earth.glow"), 16, 6, 0.22f);
+        flash(p0, rockGlow(tune, s), 16, 6, 0.22f);
         ring(from, 1.5f, glm::vec3(1.8f, 1.05f, 0.4f), 0.35f);
         chips(p0, {0, 0}, 5, 3, 0.07f, 1);
     }
     last = k;
-    light(f, p0 - glm::vec3(0, 0.25f, 0) + at(dir * (size + 0.25f), 0), tune.vec("earth.glow"), tune("earth.charge.power") * (0.12f + 0.88f * ready), tune("earth.charge.radius"), 1.1f, false);
+    light(f, p0 - glm::vec3(0, 0.25f, 0) + at(dir * (size + 0.25f), 0), rockGlow(tune, s), tune("earth.charge.power") * (0.12f + 0.88f * ready), tune("earth.charge.radius"), 1.1f, false);
     soundLoop("earthCharge", Sound::EarthCharge, actor * 8 + 1, from, 0.45f + 0.55f * k, 0.75f + 0.45f * k);
     if (ElementSet rest = without(s, Element::Earth); !rest.empty()) trail(p0, rest, dt * (0.3f + k), true);
 }
@@ -498,7 +525,7 @@ void Fx::earthRelease(vec2 from, float facing, const ElementSet& s, float charge
     glm::vec3 p = at(from + dir * 1.0f, 1.3f);
     float k = 0.35f + 0.65f * charge;
     sound("earthCast", Sound::EarthCast, from, 0.55f + 0.45f * charge, 1.22f - 0.3f * charge);
-    flash(p, tune.vec("earth.glow"), tune("earth.release.power") * k, 6, 0.14f);
+    flash(p, rockGlow(tune, s), tune("earth.release.power") * k, 6, 0.14f);
     chips(p, dir, int(tune("earth.release.chips") * k), 6, 0.075f, 0.4f * charge);
     dust(from, int(tune("earth.release.dust") * k), 3.5f + 3 * charge, 0.55f + 0.4f * charge);
     Particle b; // burst at the staff
@@ -557,7 +584,7 @@ void Fx::earthFly(SceneFrame& f, const ProjectileState& p, float charge, float d
         glm::vec3 a = pos + at(side * w * size * 0.75f, 0.1f);
         fxRibbon(f, a - at(dir * (0.9f + 1.7f * charge), 0), a, 0.05f + 0.05f * charge, 0, glm::vec4(1.0f, 0.72f, 0.45f, 0.35f + 0.25f * charge), 0, 0.2f);
     }
-    light(f, pos + glm::vec3(0, 0.5f, 0), tune.vec("earth.glow"), tune("earth.fly.power") * (0.35f + 0.65f * charge), tune("earth.fly.radius"), 1, false);
+    light(f, pos + glm::vec3(0, 0.5f, 0), rockGlow(tune, p.spell), tune("earth.fly.power") * (0.35f + 0.65f * charge), tune("earth.fly.radius"), 1, false);
     soundLoop("earthFly", Sound::EarthFly, 1000 + p.id % 1000, p.pos, 0.6f + 0.4f * charge, 0.8f + 0.5f * charge);
     if (ElementSet rest = without(p.spell, Element::Earth); !rest.empty()) trail(pos, rest, dt, true);
 }
@@ -595,7 +622,7 @@ void Fx::earthImpact(vec2 pos, vec2 dir, const ElementSet& s, float charge) {
     b.rotation = rnd(0, 6);
     b.additive = 0.95f;
     add(b);
-    flash(p, tune.vec("earth.glow"), tune("earth.impact.power") * k, tune("earth.impact.radius"), 0.20f);
+    flash(p, rockGlow(tune, s), tune("earth.impact.power") * k, tune("earth.impact.radius"), 0.20f);
     mark(9, pos, tune("earth.impact.cracks") * (0.45f + 0.55f * charge) * size, tune("earth.impact.crackLife") * k, charge);
     sound("earthImpact", Sound::EarthImpact, pos, 0.45f + 0.55f * charge, 1.3f - 0.38f * charge);
     sound("debris", Sound::Debris, pos, 0.4f + 0.6f * charge, 1.25f - 0.3f * charge);

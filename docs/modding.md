@@ -24,7 +24,7 @@ A wave of The Long Night is one line, for example `{ "thrower": [4, 2], "sapper"
 
 ## Maps
 
-A new map is one new file in `data/maps`: start with a copy of the map closest to your idea. You can try it at once under **Practice** or **Play**. To play it with others, add its name to `mapRotation` in `data/server.json`. Players get it from the server.
+A new map is one new file in `data/maps`: start with a copy of the map closest to your idea. You can try it at once under **Learn > Practice** or **Play**. To play it with others, add its name to `mapRotation` in `data/server.json`. Players get it from the server.
 
 | Field | Meaning |
 | --- | --- |
@@ -47,6 +47,9 @@ A new map is one new file in `data/maps`: start with a copy of the map closest t
 
 ## Look, feel and sound
 
-`data/effects/effects.json` holds light, particles, camera, hit reactions and volumes of the spells, `data/effects/arenas.json` the look of the maps. They never change the rules, so every player can have their own.
+`data/effects/effects.json` holds light, particles, camera, hit reactions and the volume of every sound, `data/effects/arenas.json` the look of the maps. They never change the rules, so every player can have their own.
+
+- **Spells must stay easy to tell apart.** Every element has a colour and a sign of its own. `scripts/pictures.sh NAME spells` photographs all spells, then `scripts/pictures.sh --sheets NAME` puts all of one kind side by side: in colour, in grey, and as somebody sees them who cannot tell red from green.
+- **No sound may be much louder than others of its kind.** `build/linux/bin/wizzwar_sounds` measures how loud each one seems and marks those that stick out. A new sound belongs into the list in `tests/loudness.hpp`.
 
 **F4** in the main menu or in practice opens the **spell gallery**. It repeats any spell, in slow motion if you like, with a free camera. While it is open, the effect files are read again whenever you save them. `--effects data/effects` does the same with the source files during normal play.

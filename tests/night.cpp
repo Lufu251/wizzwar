@@ -622,6 +622,30 @@ TEST(night_a_champion_is_stronger_and_blows_up_when_it_falls) {
     x.run(2);
     CHECK(x.seen[EventType::MineBlast] == 0);
 }
+TEST(night_the_ground_burns_on_after_the_body_of_a_champion_is_gone) {
+    const GameData& gd = testData();
+    const Arena a = loadMap("ruined_chapel");
+    for (Element e : {Element::Fire, Element::Steam}) {
+        Match m(gd, a, Mode::LongNight, {}, {{0, 0}}, 4);
+        while (m.phase != Phase::Playing) m.tick();
+        const u8 id = m.world.addFoe(Foe::Thrower, 1, kNoActor, e);
+        REQUIRE(id != kNoActor);
+        m.world.spawn(id, {a.graves[0], 0});
+        m.world.actors[id].protect = 0;
+        m.world.damage(id, 0, 1e6f);
+        auto run = [&](float seconds) {
+            for (int i = 0; i < int(seconds * kTickRate); ++i) m.world.actors[0].protect = 1, m.tick();
+            REQUIRE(m.phase == Phase::Playing);
+            return std::count_if(m.world.structures.begin(), m.world.structures.end(), [](const Structure& s) { return s.kind == StructureKind::Field; });
+        };
+        ElementSet spell;
+        spell.add(Element::Arcane), spell.add(e);
+        const float lasts = gd.mineType(spell).fieldDuration;
+        CHECK(run(gd.night.endless.championFuse + 0.2f) == 1);
+        CHECK(run(lasts - 0.6f) == 1);
+        CHECK(run(0.8f) == 0);
+    }
+}
 TEST(night_their_blows_get_harder_but_not_against_each_other) {
     auto rock = [](u8 victimSlot, float damage) {
         Fight x(field());

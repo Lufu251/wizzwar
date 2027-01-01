@@ -411,8 +411,10 @@ void Server::onHello(Client& c, const u8* data, size_t n) {
     m_seats[size_t(slot)] = {};
 
     std::string name = cleanName(m->name), base = name;
-    for (int i = 2; std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); ++i)
-        name = base + " (" + std::to_string(i) + ")";
+    for (int i = 2; std::any_of(m_seats.begin(), m_seats.end(), [&](const Seat& o) { return o.used && o.name == name; }); ++i) {
+        const std::string number = " (" + std::to_string(i) + ")";
+        name = cleanName(base, kMaxName - number.size()) + number;
+    }
     Seat& mine = m_seats[size_t(slot)];
     mine.team = instead ? bot.team : smallerTeam();
     mine.used = true;
@@ -1074,6 +1076,7 @@ void Server::runInputs(Client& c) {
         // Nothing for 200 ms: keep the wizard subject to knockback and timers instead of freezing them in place.
         InputCmd idle;
         idle.aim = c.lastAim;
+        idle.viewTick = m_match->world.tick; // a rock that is let go of now flies past where the others are, not where they were
         m_match->applyInput(u8(c.slot), idle);
         c.budget -= 1;
     }

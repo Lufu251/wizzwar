@@ -80,6 +80,7 @@ It only installs a higher number than the one it has. To try it without touching
 | `scripts/ui_pictures.sh NAME [PART...]` | photographs every screen in several sizes. `--side A B` puts two results next to each other |
 | `scripts/readme_pictures.sh [NAME...]` | makes the moving pictures of the README again. Needs ffmpeg |
 | `wizzwar_music OUT.wav SECONDS MOOD...` | writes the music into a file |
+| `wizzwar_sounds` | measures how loud every sound seems, and marks those that stick out |
 
 ### Performance
 

@@ -41,8 +41,8 @@ constexpr float gap = 10, inside = 14, margin = 22, corner = 12, cornerSmall = 8
 
 // The elements as symbols: the hue of the spell, light enough to be told apart on a dark tile
 constexpr Colour element[kElementCount] = {
-    rgba(92, 160, 255), rgba(116, 240, 122), rgba(255, 214, 92), rgba(188, 240, 255), rgba(176, 178, 255),
-    rgba(240, 92, 196), rgba(212, 156, 98), rgba(255, 132, 52), rgba(214, 220, 232), rgba(70, 224, 230)};
+    rgba(58, 138, 255), rgba(116, 240, 122), rgba(255, 218, 84), rgba(206, 242, 255), rgba(206, 160, 255),
+    rgba(253, 62, 183), rgba(201, 118, 74), rgba(255, 116, 36), rgba(194, 194, 154), rgba(19, 212, 181)};
 constexpr Colour of(Element e) { return int(e) < kElementCount ? element[size_t(e)] : quiet; }
 
 // ---- teams. Always shown together with a sign, a moon or a sun, for whoever cannot tell the colours apart

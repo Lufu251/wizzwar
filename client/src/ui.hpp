@@ -17,6 +17,7 @@
 #include "trail.hpp"
 #include "tutorial.hpp"
 #include "wheel.hpp"
+#include <map>
 #include <functional>
 #include <imgui.h>
 
@@ -111,6 +112,10 @@ private:
     // Three weights: gold is what to press next, and there is one of it. calm: the way back and what is seldom needed
     bool button(const char* label, glm::vec2 size, bool primary = false, bool calm = false);
     bool calmButton(const char* label, glm::vec2 size) { return button(label, size, false, true); }
+    // The foot of every screen: the way back at the lower left, and what the screen is for at the lower right, in gold. Everything else stands in between
+    bool footBack(const char* label = "Back", float width = 180);
+    bool footMore(const char* label, float width = 240);
+    bool footMain(const char* label, float width = 320);
     bool twoLines(const char* label, const char* more, glm::vec2 size, bool primary = false); // a button that says what is behind it
     bool cross(const char* id, float size, const char* tip, bool sure = false); // takes something away. size in pixels
     void title(const char* text, float size = look::title);
@@ -119,6 +124,7 @@ private:
     bool tabs(const char* const* names, int count, int& now); // true: another one
     void toRight(float width, float height, bool down = false); // moves the cursor so that something of this size ends at the right
     float feel();                                // for the item just made: a quiet tick when the mouse reaches it. Returns how much it shines, 0 to 1
+    void play(const std::string& name, Sound s, float volume = 1, float pitch = 1); // one of our own sounds, as loud as "sound" in effects.json says
     bool card(const char* id, glm::vec2 size, bool chosen, bool room = true, bool mine = false); // the ground of something to click on. room: it can be chosen
     int choice(const char* id, const char* const* names, int n, int now, float width = -1, int columns = 0); // one of several, side by side on a dark ground. Returns which
     bool segment(const char* name, glm::vec2 size, bool on, bool mine = false); // one of them, in pixels. mine: white frame
@@ -135,6 +141,7 @@ private:
     void keyNote(const std::string& s, ImU32 col = look::soft); // the same in a menu
     std::string keyName(Action a) const { return shortKey(bindingName(m_settings.keys[size_t(a)])); }
     void plate(ImDrawList* d, const Box& b, ImU32 fill = look::plate, ImU32 edge = look::faded(look::lineSoft, 0.8f), float corner = look::corner);
+    void bar(ImDrawList* d, const Box& b, float part, ImU32 col, float trail = 0, bool fromRight = false); // how much is left of something, with depth. trail: what has just gone
     void frame(ImDrawList* d, const Box& b);     // of a panel: ink, a fine golden line and a rune in every corner
     void icon(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1);
     void slot(ImDrawList* d, Element e, glm::vec2 center, float r, float alpha = 1); // icon on a dark tile
@@ -188,6 +195,13 @@ private:
     std::string countdownTitle(const char* otherwise) const; // of screens that can be open while the lobby counts down
     // ui_menu.cpp
     void mainMenu();
+    void friendsMenu();
+    void learnMenu();
+    bool beginColumn(const char* id, float header);
+    void endColumn();
+    bool notice();
+    void entry(const char* label, const char* more, Screen to, float height, bool primary = false);
+    std::map<Screen, Screen> m_cameFrom; // which entry was opened last in a menu
     void nightMenu();                            // The Long Night, alone or with bots
     void playMenu();                             // against bots, also to change a match that runs
     std::vector<std::string> mapList(bool night); // night: those of The Long Night, which no other mode uses
@@ -213,7 +227,7 @@ private:
     void startTutorial(int step = 0);
     void lessonsMenu();
     void tutorialMenu();                         // while paused
-    bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine); // true: clicked
+    bool mapCard(const std::string& id, const std::string& title, const std::string& info, bool marked, bool mine, bool votes = false); // true: clicked
     const Arena* mapFile(const std::string& id);
     void mapPreview(const std::string& id, glm::vec2 size);
     ImTextureData* picture(const std::filesystem::path& file, float width); // null = there is none
@@ -335,6 +349,7 @@ private:
     bool m_askPassword = false;                   // the cursor goes to the password
     std::string m_passwordFor;                    // the server that it was typed for: no other one gets it
     MapsFor m_mapsFor = MapsFor::Play; // the list of maps is open for
+    float m_columnScale = 1, m_practiceHeight = 0; // of the interface before a column made it smaller. How high the options of the practice are
     bool m_hostMore = false;    // the options that are seldom needed
     int m_kick = -1;            // slot: this one goes at the next click
     float m_kickAt = 0;

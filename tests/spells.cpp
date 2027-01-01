@@ -1326,6 +1326,19 @@ TEST(what_each_mine_leaves_behind) {
         if (g_failures != before) std::printf("    a mine with %s: %g to %g health, moved %g\n", elementName(m.e), double(after), double(s.a(t).health), double(moved));
     }
 }
+TEST(mines_leave_nothing_behind_where_the_data_allows_no_ground) {
+    GameData gd = testData();
+    const Arena a = emptyArena();
+    for (int most : {0, 1}) {
+        gd.maxFields = most;
+        World w(gd, a);
+        const u8 id = w.addActor(0, false);
+        w.spawn(id, {{0, 0}, 0});
+        for (int i = 0; i < 2; ++i) w.structures.push_back({u16(90 + i), id, StructureKind::Mine, spell({Arcane, Fire}), {{10.f + 8.f * float(i), 0}, 0, {0.3f, 0.3f}}, 0, 10, 5}); // both go off at once
+        w.step();
+        CHECK(fields(w) == most && int(w.structures.size()) == most);
+    }
+}
 TEST(lightning_mines_strike_the_nearest_from_afar) {
     Stage s;
     mine(s, {Arcane, Lightning});

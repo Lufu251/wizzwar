@@ -3,6 +3,8 @@
 #include "advice.hpp"
 #include "conductor.hpp"
 #include "lookfile.hpp"
+#include "loudness.hpp"
+#include "parallel.hpp"
 #include "maplook.hpp"
 #include "pacer.hpp"
 #include "recent.hpp"
@@ -67,6 +69,36 @@ TEST(every_sound_in_the_effects_has_a_volume) {
             }
     }
     CHECK(found > 50); // otherwise the search is broken
+}
+TEST(no_sound_is_much_louder_than_others_of_its_kind) {
+    const json volumes = parseJson(readTextFile(std::filesystem::path(WZ_DATA_DIR) / "effects/effects.json"), "effects.json").at("sound");
+    const std::vector<Cue>& all = cues();
+    std::vector<double> loud(all.size());
+    for (const Cue& c : all) REQUIRE(volumes.contains(c.name));
+    parallel(all.size(), [&](size_t i) { loud[i] = heard(all[i], volumes[all[i].name].at("volume").get<float>(), synth(all[i].sound)); });
+    double middles[size_t(Group::Count)];
+    for (size_t g = 0; g < size_t(Group::Count); ++g) {
+        std::vector<double> x;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (size_t(all[i].group) == g && !all[i].quiet) x.push_back(loud[i]);
+        std::sort(x.begin(), x.end());
+        middles[g] = x[x.size() / 2];
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (size_t(all[i].group) != g) continue;
+            const double off = loud[i] - middles[g];
+            if (off > 3 || (off < -6 && !all[i].quiet)) std::printf("    %s (%d) is %.1f LU off\n", all[i].name, int(all[i].sound), off);
+            CHECK(off <= 3 && (off >= -6 || all[i].quiet));
+        }
+    }
+    // The order of the groups: what matters is louder than what only accompanies
+    auto middle = [&](Group g) { return middles[size_t(g)]; };
+    CHECK(middle(Group::Big) > middle(Group::Cast) + 3 && middle(Group::Cast) > middle(Group::Around) + 10 && middle(Group::Feedback) > middle(Group::Interface) + 3);
+    for (const auto& [name, entry] : volumes.items()) { // a new sound has to be added to cues(), so that it is measured too
+        if (!entry.is_object()) continue;
+        const bool measured = std::any_of(all.begin(), all.end(), [&](const Cue& c) { return name == c.name; });
+        if (!measured) std::printf("    %s is not measured\n", name.c_str());
+        CHECK(measured);
+    }
 }
 TEST(frame_limit_is_met_although_every_wait_takes_too_long) {
     FramePacer p;
@@ -530,7 +562,7 @@ TEST(music_goes_through_all_moods_without_clicks_or_overload) {
 
 TEST(menus_go_back_one_step_at_a_time_and_never_in_circles) {
     using enum Screen;
-    for (auto way : {std::vector<Screen>{}, {Training, Magicks, Spellbook}, {Play, Maps}, {Host, Maps}}) {
+    for (auto way : {std::vector<Screen>{}, {Learn, Training, Magicks, Spellbook}, {Learn, Tutorial}, {Play, Maps}, {Friends, Host, Maps}, {Friends, Connect}}) {
         Trail t;
         for (Screen s : way) t.open(s);
         for (; !way.empty(); way.pop_back()) {

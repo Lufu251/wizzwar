@@ -628,8 +628,8 @@ inline std::optional<u32> helloVersion(const u8* data, size_t n) {
     return v;
 }
 
-// Printable name of at most kMaxName bytes, never empty.
-std::string cleanName(const std::string& s);
+// Printable name of at most "most" bytes, never empty.
+std::string cleanName(const std::string& s, size_t most = kMaxName);
 
 SnapshotMsg makeSnapshot(const Match& m, u8 matchId);                                // shared part
 void personalize(SnapshotMsg& s, const Match& m, u8 slot, u32 ackSeq);               // per client part

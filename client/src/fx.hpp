@@ -148,12 +148,14 @@ private:
     void hitSound(Element e, vec2 pos, float volume);
     void areaSound(Element e, vec2 pos);
     void ember(glm::vec3 pos, vec2 dir, float speed);
-    void rune(vec2 pos, float size, float life, glm::vec3 color);
+    void rune(vec2 pos, float size, float life, glm::vec3 color, float pattern = 10);
+    void sigil(Element e, vec2 pos, float radius, float life); // the sign of an element, out to where it ends
     void warp(glm::vec3 pos, float radius, float strength, float life);
     void column(vec2 pos, float width, float height, glm::vec3 color, float life);
     void spike(bool ice, vec2 pos, vec2 lean, float height, float life, float delay = 0);
     void strike(glm::vec3 a, glm::vec3 b, glm::vec3 color, float width, float delay);
     void arc(SceneFrame& f, glm::vec3 a, glm::vec3 b, glm::vec3 color, float width, uint32_t seed, float power, bool branches) const;
+    void stream(SceneFrame& f, Element e, glm::vec3 a, glm::vec3 b, float phase, float alpha); // pieces of an element that travel along a beam
     void coneSheets(SceneFrame& f, u8 actor, vec2 from, float facing, glm::vec3 staff, float range, float grow, float pattern, glm::vec4 color, int layers) const;
     void iceRelease(vec2 from, float facing, const ElementSet& s, float charge);
     void iceImpact(vec2 pos, vec2 dir, const ElementSet& s);
@@ -186,7 +188,7 @@ private:
     float rnd(float a = 0, float b = 1) { return std::uniform_real_distribution<float>(a, b)(m_rng); }
 
     struct Bolt { glm::vec3 from, to, color; float width, age; uint32_t seed; u32 tag; };
-    struct Rune { vec2 pos; float size, life, age; glm::vec3 color; u32 tag; };
+    struct Rune { vec2 pos; float size, life, age; glm::vec3 color; float pattern; u32 tag; };
     struct Warp { glm::vec3 pos; float radius, strength, life, age; u32 tag; };
     struct Column { vec2 pos; float width, height, life, age; glm::vec3 color; u32 tag; };
     struct Spike { bool ice; vec2 pos, lean; float height, life, age, turn; u32 tag; };
@@ -229,6 +231,7 @@ private:
 };
 
 // Geometry helpers for coloured, glowing surfaces. pattern: see fx.frag
+constexpr float kSigil = 32, kSwapSign = 42, kTeleportSign = 43; // + Element: its sign on the ground
 constexpr float kLying = 64; // added to the pattern: lies on the ground and is not drawn over holes
 void fxQuad(SceneFrame& f, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, float pattern, glm::vec2 uvA, glm::vec2 uvC, glm::vec4 color);
 void fxRibbon(SceneFrame& f, glm::vec3 a, glm::vec3 b, float width, float pattern, glm::vec4 color, float u0 = 0, float u1 = 1);

@@ -12,7 +12,7 @@ static float smooth(float a, float b, float x) {
     x = glm::clamp((x - a) / (b - a), 0.f, 1.f);
     return x * x * (3 - 2 * x);
 }
-glm::vec3 lightColor(Element e) { return e == Element::Steam ? glm::vec3(0.50f, 0.40f, 0.34f) : e == Element::Ice ? glm::vec3(0.25f, 0.75f, 0.9f) : elementColor(e); }
+glm::vec3 lightColor(Element e) { return e == Element::Steam ? glm::vec3(0.50f, 0.40f, 0.34f) : e == Element::Ice ? glm::vec3(0.08f, 0.78f, 0.70f) : elementColor(e); }
 
 // ---------------------------------------------------------------- the vocabulary
 
@@ -34,7 +34,7 @@ void Fx::emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life) {
         c.size = size * 0.55f;
         c.gravity = 13;
         c.spin = 0;
-        c.color = glm::mix(glm::vec3(0.05f, 0.24f, 0.95f), glm::vec3(0.25f, 0.65f, 1.5f), rnd());
+        c.color = glm::mix(glm::vec3(0.02f, 0.16f, 0.90f), glm::vec3(0.10f, 0.48f, 1.45f), rnd());
         return chunk(c);
     case Element::Life:
         if (rnd() < 0.55f) {
@@ -61,20 +61,20 @@ void Fx::emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life) {
         c.color = {1.5f, 0.92f, 0.20f};
         return chunk(c);
     case Element::Cold:
-        if (rnd() < 0.5f) { // breath
+        if (rnd() < 0.22f) { // breath: little of it, clouds belong to Steam
             p.shape = ShapeCloud;
-            p.color = {0.55f, 0.72f, 0.86f};
-            p.size = size * 0.9f;
-            p.endSize = size * 2.6f;
-            p.additive = 0.25f;
-            p.alpha = 0.34f;
+            p.color = {0.50f, 0.72f, 0.92f};
+            p.size = size * 0.8f;
+            p.endSize = size * 2.0f;
+            p.additive = 0.3f;
+            p.alpha = 0.24f;
             p.lit = 1;
             p.drag = 2.2f;
             return add(p);
         }
         p.shape = uint32_t(Element::Cold);
-        p.color = {0.85f, 1.25f, 1.5f};
-        p.size = p.endSize = size * rnd(0.22f, 0.5f);
+        p.color = {1.05f, 1.35f, 1.6f};
+        p.size = p.endSize = size * rnd(0.30f, 0.66f);
         p.spin = rnd(-3, 3);
         p.gravity = 1.5f;
         p.drag = 1.4f;
@@ -83,7 +83,7 @@ void Fx::emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life) {
         return add(p);
     case Element::Lightning:
         p.shape = ShapeSpark;
-        p.color = {1.9f, 2.4f, 4.4f};
+        p.color = {2.9f, 2.1f, 4.6f};
         p.size = size * 0.16f;
         p.endSize = 0.01f;
         p.stretch = 4;
@@ -122,7 +122,7 @@ void Fx::emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life) {
         return chunk(c);
     case Element::Steam:
         p.shape = ShapeCloud;
-        p.color = glm::mix(glm::vec3(0.62f, 0.66f, 0.72f), glm::vec3(1.0f, 0.62f, 0.42f), 0.75f * std::pow(rnd(), 3.f)); // some edges still warm
+        p.color = glm::mix(glm::vec3(0.72f, 0.66f, 0.60f), glm::vec3(1.0f, 0.62f, 0.42f), 0.75f * std::pow(rnd(), 3.f)); // some edges still warm
         p.size = size * 1.1f;
         p.endSize = size * 2.9f;
         p.additive = 0.05f;
@@ -137,7 +137,7 @@ void Fx::emit(Element e, glm::vec3 pos, glm::vec3 vel, float size, float life) {
         c.size = size * 0.9f;
         c.gravity = 17;
         c.life *= 1.8f;
-        c.color = {0.42f, 0.80f, 0.98f};
+        c.color = {0.10f, 0.80f, 0.74f};
         return chunk(c);
     default: return;
     }
@@ -162,12 +162,28 @@ void Fx::groundMark(Element e, vec2 pos, float size) {
     case Element::Fire: mark(8, pos, size * (size > 1.5f ? 0.8f : 1.f), tune("fire.scorch.life") * stay, 1); break;
     case Element::Lightning: mark(8, pos, size * 0.55f, 3, 0.25f); break;
     case Element::Earth: mark(9, pos, size, tune("earth.impact.crackLife") * stay, 0.3f); break;
-    case Element::Arcane: rune(pos, size * 0.8f, 1.6f, {0.85f, 0.03f, 0.48f}); break;
-    case Element::Life: rune(pos, size * 0.8f, 1.4f, {0.25f, 1.1f, 0.25f}); break;
+    case Element::Arcane: if (size < 2) rune(pos, size * 0.8f, 1.6f, {0.85f, 0.03f, 0.48f}); break; // large ones have their sign, see burst()
+    case Element::Life: if (size < 2) rune(pos, size * 0.8f, 1.4f, {0.25f, 1.1f, 0.25f}); break;
     default: break;
     }
 }
-void Fx::rune(vec2 pos, float size, float life, glm::vec3 color) { m_runes.push_back({pos, size, life, 0, color, m_tag}); }
+void Fx::rune(vec2 pos, float size, float life, glm::vec3 color, float pattern) { m_runes.push_back({pos, size, life, 0, color, pattern, m_tag}); }
+// How bright the sign of an element is: none may drown the others
+static glm::vec3 signColor(Element e) {
+    switch (e) {
+    case Element::Water: return {0.06f, 0.42f, 1.7f};
+    case Element::Arcane: return {1.9f, 0.16f, 1.05f};
+    case Element::Lightning: return {1.15f, 0.80f, 2.1f};
+    case Element::Steam: return {0.85f, 0.74f, 0.64f};
+    case Element::Cold: return {0.85f, 1.15f, 1.35f};
+    case Element::Ice: return {0.03f, 1.15f, 0.95f};
+    case Element::Earth: return {0.72f, 0.46f, 0.22f};
+    case Element::Fire: return {1.8f, 0.46f, 0.04f};
+    case Element::Life: return {0.26f, 1.3f, 0.28f};
+    default: return elementColor(e) * 1.4f;
+    }
+}
+void Fx::sigil(Element e, vec2 pos, float radius, float life) { rune(pos, radius / 0.95f, life, signColor(e), kSigil + float(int(e))); }
 void Fx::warp(glm::vec3 pos, float radius, float strength, float life) { m_warps.push_back({pos, radius, strength, life, 0, m_tag}); }
 void Fx::column(vec2 pos, float width, float height, glm::vec3 color, float life) { m_columns.push_back({pos, width, height, life, 0, color, m_tag}); }
 void Fx::spike(bool ice, vec2 pos, vec2 lean, float height, float life, float delay) {
@@ -212,6 +228,7 @@ void Fx::burst(Element e, vec2 pos, float radius, float power) {
         }
     };
     groundMark(e, pos, radius * 0.95f);
+    sigil(e, pos, radius, 0.75f);
     switch (e) {
     case Element::Water:
         outward(n(46), 2.5f, 6, 0.34f, 0.55f);
@@ -283,7 +300,7 @@ void Fx::ember(glm::vec3 pos, vec2 dir, float speed) {
 void Fx::hitSound(Element e, vec2 pos, float volume) {
     switch (e) {
     case Element::Water: sound("waterHit", Sound::WaterHit, pos, volume); break;
-    case Element::Steam: sound("steamHit", Sound::FireHit, pos, volume, 0.7f); break;
+    case Element::Steam: sound("steamHit", Sound::SteamHit, pos, volume); break;
     case Element::Cold: sound("coldHit", Sound::ColdHit, pos, volume); break;
     case Element::Ice: sound("iceShatter", Sound::IceShatter, pos, volume); break;
     case Element::Fire: sound("fireHit", Sound::FireHit, pos, volume); break;
@@ -339,8 +356,8 @@ void Fx::elementSpray(SceneFrame& f, u8 actor, vec2 from, float facing, glm::vec
         float strength = 0.65f + 0.18f * float(s.count(e)), share = kinds.n > 1 ? 0.7f : 1.f;
         float rate = 0;
         if (e == Element::Water) coneSheets(f, actor, from, facing, staff, range, grow, 14, glm::vec4(glm::vec3(strength), 0.95f), 2), rate = tune("water.drops");
-        else if (e == Element::Cold) coneSheets(f, actor, from, facing, staff, range, grow, 18, glm::vec4(glm::vec3(0.42f, 0.66f, 0.85f) * strength, 0.9f), 3), rate = tune("cold.flakes");
-        else if (e == Element::Steam) coneSheets(f, actor, from, facing, staff, range, grow, 18, glm::vec4(glm::vec3(0.56f, 0.55f, 0.56f) * strength, 0.8f), 2), rate = tune("steam.clouds");
+        else if (e == Element::Cold) coneSheets(f, actor, from, facing, staff, range, grow, 18, glm::vec4(glm::vec3(0.55f, 0.85f, 1.15f) * strength, 0.9f), 3), rate = tune("cold.flakes");
+        else if (e == Element::Steam) coneSheets(f, actor, from, facing, staff, range, grow, 24, glm::vec4(glm::vec3(0.66f, 0.58f, 0.50f) * std::min(strength, 1.f), 0.95f), 3), rate = tune("steam.clouds");
         else rate = 30;
         for (int i = count(rate * strength * share, dt); i > 0; --i) {
             vec2 d = dirFromAngle(facing + rnd(-half, half) * 0.95f);
@@ -366,7 +383,7 @@ void Fx::elementSpray(SceneFrame& f, u8 actor, vec2 from, float facing, glm::vec
     }
     if (s.has(Element::Water)) soundLoop("waterLoop", Sound::WaterLoop, actor * 8, from, grow);
     if (s.has(Element::Cold)) soundLoop("coldLoop", Sound::ColdLoop, actor * 8 + 4, from, grow);
-    if (s.has(Element::Steam)) soundLoop("steamLoop", Sound::ColdLoop, actor * 8 + 5, from, grow, 0.55f);
+    if (s.has(Element::Steam)) soundLoop("steamLoop", Sound::SteamLoop, actor * 8 + 5, from, grow);
 }
 
 // ---------------------------------------------------------------- beams
@@ -423,6 +440,33 @@ void Fx::beamBounce(SceneFrame& f, u8 actor, int leg, vec2 pos, vec2 in, vec2 ou
     soundLoop("bounceLoop", Sound::BounceLoop, 9300 + actor * 8 + leg, pos, grow, 1 + 0.12f * float(leg));
 }
 
+// What else is in a beam travels along it as large pieces with the shape of their element: a mixed beam is known by them, not by a tint
+void Fx::stream(SceneFrame& f, Element e, glm::vec3 a, glm::vec3 b, float phase, float alpha) {
+    const float len = glm::length(b - a), gap = e == Element::Steam ? 0.85f : 1.35f;
+    const glm::vec3 dir = (b - a) / std::max(len, 0.01f), side = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)));
+    const int n = int(len / gap) + 1;
+    for (int i = 0; i < n; ++i) {
+        const float d = std::fmod(float(i) * gap + time * 7.5f + phase, float(n) * gap), t = d / len;
+        if (t >= 1 || t < 0.04f) continue;
+        const float in = std::min(1.f, std::min(t * 8, (1 - t) * 6)) * alpha, turn = time * 5 + float(i) * 2.2f + phase;
+        const glm::vec3 p = a + dir * d + (side * std::cos(turn) + glm::vec3(0, 1, 0) * std::sin(turn)) * 0.24f;
+        ParticleInstance q{p, 0.30f, glm::vec4(1, 1, 1, in), 0, uint32_t(e)};
+        q.additive = 0;
+        switch (e) {
+        case Element::Fire: q.size = 0.36f, q.color = glm::vec4(3.0f, 0.95f, 0.08f, in); break;
+        case Element::Water: q.size = 0.33f, q.color = glm::vec4(0.06f, 0.42f, 1.9f, in), q.rotation = 0.3f * std::sin(turn); break;
+        case Element::Cold: q.size = 0.34f, q.color = glm::vec4(1.5f, 1.9f, 2.2f, in), q.rotation = turn; break;
+        case Element::Lightning: q.size = 0.34f, q.color = glm::vec4(2.2f, 1.7f, 3.6f, in), q.rotation = float(i % 2) * 0.7f - 0.35f; break;
+        case Element::Life: q.size = 0.30f, q.color = glm::vec4(0.5f, 1.9f, 0.5f, in); break;
+        case Element::Steam:
+            q.shape = ShapeCloud, q.size = 0.34f + 0.30f * t, q.color = glm::vec4(0.86f, 0.76f, 0.67f, 0.9f * in), q.seed = float(i % 7) * 0.13f, q.erode = 0.1f, q.rotation = turn * 0.3f;
+            break;
+        default: continue;
+        }
+        f.particles.push_back(q);
+    }
+}
+
 void Fx::beam(SceneFrame& f, u8 actor, vec2 from, vec2 to, glm::vec3 staff, const ElementSet& s, float castTime, float dt, bool touching, bool inAir, int leg, float start) {
     m_tag = 0;
     float len = glm::length(to - from), grow = smooth(0, 0.12f, castTime);
@@ -449,10 +493,18 @@ void Fx::beam(SceneFrame& f, u8 actor, vec2 from, vec2 to, glm::vec3 staff, cons
     for (int k = 0; k < s.n; ++k) {
         Element e = s.e[size_t(k)];
         if (e == Element::Arcane) continue;
+        if (k == 0 || e != s.e[size_t(k - 1)]) stream(f, e, a, inAir ? full : b, float(k) * 0.6f, grow);
         if (e == Element::Lightning) {
             uint32_t step = uint32_t(time * 24);
             glm::vec3 tip = inAir ? b - dir * fade * (0.15f + 0.6f * float(step * 7 % 11) / 10.f) + side * (0.3f * std::sin(float(step) * 2.4f)) : b; // reaches a little less far every time
-            arc(f, a, tip, elementColor(e), 0.055f, step * 17 + uint32_t(k) * 7 + actor * 131u, 0.9f, true);
+            arc(f, a, tip, elementColor(e), 0.075f, step * 17 + uint32_t(k) * 7 + actor * 131u, 1.1f, true);
+            for (uint32_t j = 0; j < 2; ++j) { // jumps far off the beam and back, the edge of it is never smooth
+                const uint32_t jump = step / 2 * 13 + j * 29 + actor * 7u;
+                const float from01 = 0.08f + 0.42f * float(jump % 9) / 8, to01 = std::min(0.97f, from01 + 0.35f + 0.15f * float(jump % 4) / 3), out = (j ? -1.f : 1.f) * (0.55f + 0.25f * float(jump % 5) / 4);
+                const glm::vec3 peak = glm::mix(a, tip, (from01 + to01) * 0.5f) + side * out + up * 0.25f;
+                arc(f, glm::mix(a, tip, from01), peak, elementColor(e), 0.06f, jump * 3, 1.0f, false);
+                arc(f, peak, glm::mix(a, tip, to01), elementColor(e), 0.06f, jump * 5, 1.0f, false);
+            }
             continue;
         }
         int steps = std::clamp(int(len * 3.2f), 3, 60);
@@ -598,8 +650,10 @@ void Fx::lightningBolt(vec2 from, vec2 to, const ElementSet& s, float shine) {
     for (int i = 0; i < s.n; ++i)
         if (Element e = s.e[size_t(i)]; e != Element::Lightning) { // the others ride along
             strike(a, b, lightColor(e), 0.06f, 0.02f * float(i));
-            for (int k = 0; k < 7; ++k) emit(e, glm::mix(a, b, rnd()), at(dirFromAngle(rnd(0, 6.28f)) * 1.5f, rnd(0, 1.5f)), 0.26f, 0.45f);
-            scatter(e, b, {0, 0}, 6, 4, 0.28f, 0.4f);
+            const int pieces = std::clamp(int(glm::length(b - a) / 0.55f), 4, 24); // all along it, and they stay when the flash is gone
+            for (int k = 0; k < pieces; ++k) emit(e, glm::mix(a, b, (float(k) + rnd(0.2f, 0.8f)) / float(pieces)), at(dirFromAngle(rnd(0, 6.28f)) * 0.9f, rnd(0, 1.0f)), 0.44f, 0.6f);
+            scatter(e, b, {0, 0}, 9, 4, 0.36f, 0.5f);
+            sigil(e, to, 1.0f, 0.5f);
         }
     scatter(Element::Lightning, b, {0, 0}, 12 + 4 * power, 7, 0.34f, 0.5f);
     groundMark(Element::Lightning, to, 0.9f);
@@ -636,7 +690,7 @@ void Fx::areaSound(Element e, vec2 pos) {
     case Element::Arcane: sound("arcaneCast", Sound::ArcaneCast, pos, 1.1f, 0.9f); break;
     case Element::Earth: sound("earthImpact", Sound::EarthImpact, pos, 0.7f, 0.95f); break;
     case Element::Fire: sound("fireCast", Sound::FireCast, pos, 1.2f, 0.9f); break;
-    case Element::Steam: sound("steamHit", Sound::FireEnd, pos, 1.6f, 0.8f); break;
+    case Element::Steam: sound("steamHit", Sound::SteamHit, pos, 1.4f, 0.8f); break;
     case Element::Ice: sound("iceShatter", Sound::IceShatter, pos, 1.2f, 0.8f); break;
     default: break;
     }
@@ -716,12 +770,12 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         }
         warp(at(from, 1), 2.6f, -0.35f, 0.4f);
         column(from, 0.5f, 5, violet, 0.3f);
-        rune(from, 1.5f, 0.9f, violet);
+        rune(from, 1.5f, 0.9f, violet * 1.3f, kTeleportSign);
         for (float t = 0.08f; t < 1; t += 0.09f) emit(Element::Lightning, at(glm::mix(from, to, t), 1.1f), at((to - from) * 0.4f, rnd(0, 1.5f)), 0.36f, 0.45f);
         strike(at(from, 1.1f), at(to, 1.1f), violet * 0.7f, 0.05f, 0);
         for (int i = 0; i < 3; ++i) strike(at(to + dirFromAngle(rnd(0, 6.28f)) * 0.7f, 9), at(to + dirFromAngle(rnd(0, 6.28f)) * 0.3f, 0.1f), blue, 0.11f, 0.035f * float(i));
         column(to, 0.8f, 8, {0.9f, 0.6f, 1.9f}, 0.35f);
-        rune(to, 2.0f, 1.5f, violet);
+        rune(to, 2.0f, 1.5f, violet * 1.3f, kTeleportSign);
         scatter(Element::Arcane, at(to, 0.8f), {0, 0}, 26, 6, 0.36f, 0.55f);
         scatter(Element::Lightning, at(to, 0.8f), {0, 0}, 18, 8, 0.34f, 0.5f);
         warp(at(to, 1), 3.0f, 0.28f, 0.5f);
@@ -743,6 +797,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
             ember(at(from + d * 0.7f, 0.1f + 0.07f * float(i)), vec2(-d.y, d.x), 7);
         }
         column(from, 0.9f, 3.2f, {1.7f, 0.9f, 0.2f}, 0.35f);
+        rune(from, 2.1f, 0.7f, {1.9f, 1.15f, 0.25f}, kSigil + float(int(Element::Lightning))); // golden rays
         scatter(Element::Arcane, at(from, 0.8f), {0, 0}, 8, 4, 0.26f, 0.5f);
         flash(at(from, 1.5f), {1, 0.6f, 0.15f}, 20, 8, 0.35f);
         sound("haste", Sound::HasteUp, from);
@@ -769,7 +824,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         }
         m_rings.push_back({from, r, 0, 0.45f, {0.55f, 1.25f, 1.7f}, m_tag});
         burst(Element::Cold, from, r, 0.9f);
-        rune(from, 2.2f, 1.2f, violet);
+        sigil(Element::Ice, from, r, 1.3f);
         scatter(Element::Arcane, at(from, 1), {0, 0}, 14, 7, 0.32f, 0.5f);
         warp(at(from, 0.8f), r * 1.15f, 0.22f, 0.5f);
         flash(at(from, 1.8f), {0.45f, 0.85f, 1.1f}, 42, 14, 0.45f);
@@ -785,7 +840,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
                 emit(Element::Arcane, at(p + d * 1.6f, rnd(0.2f, 2.2f)), at(vec2(-d.y, d.x) * 4.f - d * 3.f, 0), 0.34f, 0.4f);
             }
             column(p, 0.7f, 6, {0.9f, 0.25f, 1.5f}, 0.35f);
-            rune(p, 1.8f, 1.2f, violet);
+            rune(p, 1.9f, 1.3f, {1.5f, 0.35f, 1.1f}, kSwapSign);
             warp(at(p, 1), 2.6f, -0.3f, 0.4f);
             flash(at(p, 1.6f), {0.8f, 0.25f, 1.1f}, 22, 8, 0.3f);
         }
@@ -837,6 +892,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
             m_rings.push_back({from, r, -0.09f * float(ringNo), 0.5f, {0.95f, 0.62f, 0.30f}, m_tag});
         }
         mark(9, from, r * 0.75f, 4, 0.15f);
+        sigil(Element::Earth, from, r, 1.6f);
         chips(at(from, 0.4f), {0, 0}, 30, 9, 0.24f, 0);
         dust(from, 16, 7, 1.4f);
         flash(at(from, 1.2f), {1, 0.6f, 0.25f}, 16, 10, 0.3f);
@@ -864,7 +920,7 @@ void Fx::magick(Magick m, vec2 from, vec2 to) {
         }
         m_rings.push_back({from, r, 0, 0.5f, {1.5f, 1.4f, 1.9f}, m_tag});
         m_rings.push_back({from, r, -0.08f, 0.5f, violet, m_tag});
-        rune(from, r / 0.95f, 0.9f, gold * 0.7f);
+        sigil(Element::Shield, from, r, 1.1f);
         scatter(Element::Shield, at(from, 1), {0, 0}, 14, 8, 0.36f, 0.6f);
         warp(at(from, 0.9f), r * 1.1f, -0.25f, 0.45f);
         flash(at(from, 1.8f), {0.9f, 0.8f, 1.1f}, 34, 13, 0.4f);
@@ -912,22 +968,22 @@ void Fx::drawStorm(SceneFrame& f, const Storm& s, int key, float dt) {
     // The end that can still be waited for does not fade: it comes with a bang
     const bool bang = s.kind == Magick::Thunderbolt || s.kind == Magick::Vortex;
     const float in = smooth(0, 0.3f, s.age), out = bang ? 1.f : 1 - smooth(s.life - 0.6f, s.life, s.age), on = in * out, pulse = 0.85f + 0.15f * std::sin(time * 5);
-    auto circle = [&](glm::vec3 color, float turn, float alpha) { // its true reach, readable on every ground
-        fxDecal(f, s.pos, s.radius * (1.25f - 0.25f * in) / 0.95f, time * turn, 10, glm::vec4(color * pulse, alpha * on), 0.07f);
+    auto circle = [&](glm::vec3 color, float turn, float alpha, Element e) { // its true reach and its element, readable on every ground
+        fxDecal(f, s.pos, s.radius * (1.25f - 0.25f * in) / 0.95f, time * turn, kSigil + float(int(e)), glm::vec4(color * pulse, alpha * on), 0.07f);
     };
     auto area = [&](glm::vec3 color, float alpha) { fxRing(f, s.pos, 0, s.radius, 6, glm::vec4(color, alpha * on)); };
     auto somewhere = [&] { return s.pos + dirFromAngle(rnd(0, 6.28f)) * s.radius * std::sqrt(rnd()); };
     const float size = s.radius * s.radius / 25; // how much there is to fill
     switch (s.kind) {
     case Magick::MeteorStorm: // the ground it will hit, and a glow in the sky above
-        circle({1.7f, 0.42f, 0.06f}, 0.25f, 0.8f);
+        circle({1.7f, 0.42f, 0.06f}, 0.12f, 0.75f, Element::Fire);
         light(f, at(s.pos, 7), {1, 0.36f, 0.08f}, 13 * on * pulse, 12, 0.8f, false);
         soundLoop("meteorRumble", Sound::FireLoop, key, s.pos, on, 0.55f);
         break;
     case Magick::Thunderbolt: {
         const float k = std::min(1.f, s.age / std::max(s.life, 0.05f)); // closes in until it strikes
         const glm::vec3 blue = elementColor(Element::Lightning);
-        circle(blue * 1.4f, 1.5f, 0.9f);
+        circle(blue * 1.6f, 0, 0.95f, Element::Lightning);
         area(blue, 0.25f + 0.3f * k);
         fxRing(f, s.pos, s.radius * (1.05f - k), s.radius * (1.13f - k), 3, glm::vec4(blue * 1.7f, 0.9f));
         if (count(10 + 30 * k, dt)) strike(at(somewhere(), rnd(2, 5)), at(somewhere(), 0.1f), blue, 0.035f, 0);
@@ -936,8 +992,8 @@ void Fx::drawStorm(SceneFrame& f, const Storm& s, int key, float dt) {
         break;
     }
     case Magick::Blizzard:
-        circle({0.45f, 1.05f, 1.6f}, -0.35f, 0.7f);
-        area({0.30f, 0.60f, 0.85f}, 0.22f);
+        circle({0.85f, 1.25f, 1.6f}, -0.25f, 0.75f, Element::Cold);
+        area({0.30f, 0.60f, 0.85f}, 0.10f);
         for (int i = count(60 * size * (0.4f + 0.6f * amount), dt); i > 0; --i) { // driven around by the wind
             vec2 p = somewhere(), d = (p - s.pos) / s.radius;
             emit(Element::Cold, at(p, rnd(0.6f, 3.2f)), at(vec2(-d.y, d.x) * 7.f, -2.6f), 0.36f, 0.7f);
@@ -947,15 +1003,15 @@ void Fx::drawStorm(SceneFrame& f, const Storm& s, int key, float dt) {
         soundLoop("blizzardLoop", Sound::ColdLoop, key, s.pos, on, 0.7f);
         break;
     case Magick::Rain:
-        circle({0.12f, 0.42f, 1.5f}, 0.12f, 0.6f);
-        area({0.04f, 0.14f, 0.42f}, 0.28f);
+        circle({0.06f, 0.36f, 1.6f}, 0.05f, 0.75f, Element::Water);
+        area({0.02f, 0.08f, 0.40f}, 0.30f);
         for (int i = count(85 * size * (0.4f + 0.6f * amount), dt); i > 0; --i) emit(Element::Water, at(somewhere(), 6.5f), {0.8f, -9, 0.4f}, 0.20f, 0.5f);
         if (count(9 * size, dt)) m_rings.push_back({somewhere(), 0.45f, 0, 0.35f, {0.35f, 0.7f, 1.5f}, 0}); // drops on the ground
         soundLoop("rainLoop", Sound::WaterLoop, key, s.pos, on, 1.25f);
         break;
     case Magick::Vortex: {
         const float k = std::min(1.f, s.age / std::max(s.life, 0.05f));
-        circle({1.5f, 0.07f, 0.85f}, -2.2f, 0.8f);
+        circle({1.5f, 0.07f, 0.85f}, -2.2f, 0.85f, Element::Arcane);
         fxDecal(f, s.pos, s.radius * 0.5f, time * -4.5f, 10, glm::vec4(1.2f, 0.10f, 1.3f, 0.6f * on), 0.075f);
         area({0.35f, 0.01f, 0.25f}, 0.35f);
         for (int i = count(75 * (0.4f + 0.6f * amount), dt); i > 0; --i) { // spirals in
@@ -969,7 +1025,7 @@ void Fx::drawStorm(SceneFrame& f, const Storm& s, int key, float dt) {
         break;
     }
     case Magick::Sanctuary:
-        circle({0.65f, 1.45f, 0.30f}, 0.3f, 0.95f);
+        circle({0.45f, 1.45f, 0.30f}, 0.3f, 0.95f, Element::Life);
         area({0.16f, 0.42f, 0.08f}, 0.35f);
         fxRing(f, s.pos, s.radius * 0.96f, s.radius * 1.02f, 3, glm::vec4(1.6f, 1.2f, 0.3f, 0.7f * on));
         for (int i = count(16 * (0.4f + 0.6f * amount), dt); i > 0; --i) emit(Element::Life, at(somewhere(), 0.1f), at(dirFromAngle(rnd(0, 6.28f)) * 0.4f, rnd(1.2f, 2.4f)), 0.28f, 1.0f);
@@ -1059,12 +1115,26 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         glm::vec4 c(l.where, 1.1f, since, 0.45f + 0.55f * s.health);
         vec2 thick = across * std::max(s.box.half.y, 0.12f);
         for (float side : {-1.f, 1.f}) fxQuad(f, at(a + thick * side, 0.05f), at(b + thick * side, 0.05f), at(b + thick * side, h), at(a + thick * side, h), 17, {0, 0}, {len, h}, c);
-        fxQuad(f, at(a - thick, h), at(b - thick, h), at(b + thick, h), at(a + thick, h), 0, {0, 0}, {1, 1}, glm::vec4(1.6f, 0.95f, 0.2f, 0.8f)); // solid top, so it also reads edge-on
+        fxQuad(f, at(a - thick, h), at(b - thick, h), at(b + thick, h), at(a + thick, h), 17, {0, 0}, {len, 0.3f}, c); // glass on top too, so that it has a body from every side
         glm::vec4 edge(1.7f, 1.05f, 0.24f, 0.9f);
-        fxRibbon(f, at(a, 0), at(a, h), 0.07f, 0, edge, 0, 0.2f);
-        fxRibbon(f, at(b, 0), at(b, h), 0.07f, 0, edge, 0, 0.2f);
-        fxRibbon(f, at(a, h), at(b, h), 0.06f, 0, edge, 0, 0.2f);
-        fxQuad(f, at(a - across * 0.35f, 0.075f), at(b - across * 0.35f, 0.075f), at(b + across * 0.35f, 0.075f), at(a + across * 0.35f, 0.075f), 4 + kLying, {0, 0}, {1, 1}, glm::vec4(1.0f, 0.55f, 0.08f, 0.25f * grow));
+        for (float side : {-1.f, 1.f}) fxRibbon(f, at(a + thick * side, h), at(b + thick * side, h), 0.035f, 0, edge, 0, 0.2f);
+        // A post of gold at either end, with a crystal on it, and a rail on the ground that holds the glass
+        for (vec2 end : {a, b}) {
+            auto post = [&](uint32_t prim, glm::vec3 p, glm::vec3 size, glm::vec3 tint, glm::vec3 glow, uint32_t flags, float turn) {
+                MeshInstance m;
+                m.prim = prim;
+                m.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p), s.box.angle + turn, {0, 1, 0}), size);
+                m.tint = glm::vec4(tint, 1);
+                m.glow = glow;
+                m.flags = flags;
+                f.meshes.push_back(m);
+            };
+            const glm::vec3 metal{0.80f, 0.48f, 0.10f};
+            post(prims.rock, at(end, 0.07f), glm::vec3(0.24f, 0.15f, 0.24f) * grow, metal * 0.7f, metal * 0.06f, MeshMetal, 0.4f);
+            post(prims.crystal, at(end, 0.05f), {0.62f, h * 0.96f, 0.62f}, metal, metal * 0.25f, MeshMetal, 0);
+            post(prims.crystal, at(end, h * 0.92f), glm::vec3(1.0f, 0.42f, 1.0f) * grow, {1.0f, 0.78f, 0.25f}, {0.95f, 0.55f, 0.08f}, 0, time * 0.8f);
+        }
+        fxQuad(f, at(a - across * 0.30f, 0.075f), at(b - across * 0.30f, 0.075f), at(b + across * 0.30f, 0.075f), at(a + across * 0.30f, 0.075f), 17 + kLying, {0, 0}, {len, 0.6f}, glm::vec4(-9, -9, 1, 0.6f * grow));
         if (count(5 * amount, dt)) emit(Element::Shield, at(glm::mix(a, b, rnd()), rnd(0.2f, 1.8f)), at(across * rnd(-0.5f, 0.5f), 0.6f), 0.13f, 0.6f);
         break;
     }
@@ -1088,21 +1158,36 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
                 MeshInstance m;
                 m.prim = prims.rock;
                 m.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p + glm::vec3(0, h * 0.42f, 0)), float(s.id) + float(i) * 1.9f, {0, 1, 0}), {0.50f, h * 0.66f, 0.50f});
-                m.tint = glm::vec4(glm::vec3(0.40f, 0.31f, 0.225f) * (0.85f + 0.2f * wob), 1);
-                m.flags = MeshFissure;
+                const glm::vec3 stone = glm::mix(glm::vec3(0.34f, 0.25f, 0.18f), glm::vec3(0.47f, 0.37f, 0.26f), 0.5f + 0.5f * std::sin(float(i) * 2.7f + float(s.id)));
+                m.tint = glm::vec4(stone, 1);
+                m.flags = MeshFissure | MeshStone;
                 m.param = (1 - s.health) * 0.9f; // glows from the cracks as it gives way
                 f.meshes.push_back(m);
+                // A paler cap leans on top, rubble lies at the foot: layers instead of one lump
+                m.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p + at(along * 0.10f * wob, h * 0.86f)), float(i) * 2.9f, glm::normalize(glm::vec3(0.25f * wob, 1, 0.2f))), {0.38f, h * 0.24f, 0.36f});
+                m.tint = glm::vec4(stone * 1.45f + 0.02f, 1);
+                f.meshes.push_back(m);
+                for (float side : {-1.f, 1.f}) {
+                    m.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p + at(across * side * (0.40f + 0.06f * wob) + along * 0.16f * side, 0.10f * rise)), float(i) * 1.3f + side, {0.2f, 1, 0.1f}), glm::vec3(0.20f, 0.17f, 0.20f) * rise);
+                    m.tint = glm::vec4(stone * 0.72f, 1);
+                    f.meshes.push_back(m);
+                }
             }
             for (int k = 0; k < s.spell.n; ++k) { // the other elements sit in the wall
                 Element e = s.spell.e[size_t(k)];
                 if (e == Element::Earth || e == Element::Ice) continue;
-                if ((i + k) % 2 == 0) {
+                for (float side : {-1.f, 1.f}) { // on both faces, whoever looks at it
                     MeshInstance g;
                     g.prim = prims.crystal;
-                    g.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p + at(across * 0.36f, h * 0.45f)), 1.1f, at(along, 0)), glm::vec3(0.9f, 0.5f * rise, 0.9f));
+                    g.model = glm::scale(glm::rotate(glm::translate(glm::mat4(1), p + at(across * 0.34f * side, h * (0.38f + 0.22f * float((i + k) % 2)))), 1.1f * side, at(along, 0)), glm::vec3(1.05f, 0.5f * rise, 1.05f));
                     g.tint = glm::vec4(elementColor(e), 1);
-                    g.glow = elementColor(e) * 1.4f;
+                    g.glow = elementColor(e) * 1.1f;
                     f.meshes.push_back(g);
+                }
+                if ((i + k) % 2 == 0) { // and its sign above
+                    ParticleInstance q{p + glm::vec3(0, h * 1.02f + 0.28f, 0), 0.20f, glm::vec4(elementColor(e) * 1.8f, 0.95f * rise), 0, uint32_t(e)};
+                    q.additive = 0.15f;
+                    f.particles.push_back(q);
                 }
                 if (count(3.5f, dt)) emit(e, p + glm::vec3(rnd(-0.3f, 0.3f), h, rnd(-0.3f, 0.3f)), {0, rnd(0.4f, 1.2f), 0}, 0.28f, 0.6f);
             }
@@ -1115,9 +1200,24 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
             Element e = elem(k);
             vec2 off = across * (float(k) - float(s.spell.n - 1) * 0.5f) * 0.3f, w = across * s.box.half.y;
             glm::vec4 c(e == Element::Fire ? glm::vec3(1.9f, 0.45f, 0.04f) : e == Element::Steam ? glm::vec3(0.75f, 0.62f, 0.55f) : lightColor(e) * 1.4f, 0.75f * in);
-            float u = float(k) * 3 + float(s.id % 13);
-            fxQuad(f, at(a + off, 0.05f), at(b + off, 0.05f), at(b + off, 2.1f), at(a + off, 2.1f), 5, {u, 0}, {u + len, 2.2f}, c);
-            fxQuad(f, at(a - w, 0.075f), at(b - w, 0.075f), at(b + w, 0.075f), at(a + w, 0.075f), 5 + kLying, {u + 5, 0}, {u + 5 + len, 0.9f}, c); // its true width on the ground
+            const float u = float(k) * 3 + float(s.id % 13);
+            const float pattern = e == Element::Water ? 25.f : e == Element::Cold ? 26.f : e == Element::Lightning ? 27.f : e == Element::Steam ? 28.f : e == Element::Fire ? 29.f : 5.f;
+            c = glm::vec4(e == Element::Water ? glm::vec3(0.02f, 0.17f, 0.85f) : e == Element::Cold ? glm::vec3(0.60f, 0.90f, 1.20f) : e == Element::Steam ? glm::vec3(0.72f, 0.62f, 0.53f) : e == Element::Lightning ? glm::vec3(1.0f, 0.66f, 1.9f) : lightColor(e) * 1.4f, in);
+            // Three sheets, the outer ones lean away from the middle: it has a thickness. The ends fade out a little beyond the wall, so that pieces next to each other flow together
+            auto sheet = [&](vec2 foot, vec2 top, float height, float shift, float alpha) {
+                const float x[4] = {-0.22f, 0.30f, len - 0.30f, len + 0.22f};
+                for (int i = 0; i < 3; ++i) {
+                    glm::vec4 c0 = c, c1 = c;
+                    c0.a *= alpha * (i == 0 ? 0.f : 1.f), c1.a *= alpha * (i == 2 ? 0.f : 1.f);
+                    const glm::vec3 p0 = at(a + along * x[i] + foot, 0.05f), p1 = at(a + along * x[i + 1] + foot, 0.05f), p2 = at(a + along * x[i + 1] + top, height), p3 = at(a + along * x[i] + top, height);
+                    const FxVertex v0{p0, pattern, {u + shift + x[i], 0}, c0}, v1{p1, pattern, {u + shift + x[i + 1], 0}, c1}, v2{p2, pattern, {u + shift + x[i + 1], 1}, c1}, v3{p3, pattern, {u + shift + x[i], 1}, c0};
+                    f.fx.insert(f.fx.end(), {v0, v1, v2, v0, v2, v3});
+                }
+            };
+            sheet(off - w * 0.55f, off - w * 1.0f, 1.45f * grow, 4.7f, 0.75f);
+            sheet(off, off, 2.2f * grow, 0, 1);
+            sheet(off + w * 0.55f, off + w * 1.0f, 1.45f * grow, 9.1f, 0.75f);
+            fxQuad(f, at(a - w, 0.075f), at(b - w, 0.075f), at(b + w, 0.075f), at(a + w, 0.075f), 4 + kLying, {0, 0}, {1, 1}, glm::vec4(glm::vec3(c) * 0.5f, 0.30f * in)); // its true width on the ground
             if (e == Element::Lightning) {
                 uint32_t step = uint32_t(time * 16) + s.id * 7u;
                 for (uint32_t i = 0; i < 3; ++i) arc(f, at(a, 0.4f + 0.7f * float(i)), at(b, 0.4f + 0.7f * float((i + step) % 3)), elementColor(e), 0.055f, step * 13 + i, 0.85f * in, i == 1);
@@ -1126,8 +1226,8 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
                 emit(e, at(glm::mix(a, b, rnd()) + across * rnd(-0.4f, 0.4f), e == Element::Water ? 1.9f : rnd(0.1f, 0.5f)), at(across * rnd(-0.5f, 0.5f), e == Element::Water ? 0.5f : rnd(1.2f, 2.8f)), e == Element::Fire ? 0.5f : 0.36f, 0.65f);
             if (!l.marked && e != Element::Lightning && e != Element::Life && e != Element::Arcane)
                 for (float t : {0.17f, 0.5f, 0.83f}) groundMark(e, glm::mix(a, b, t), len * 0.24f);
-            const char* loop = e == Element::Fire ? "fireLoop" : e == Element::Water ? "waterLoop" : e == Element::Lightning ? "arcLoop" : "coldLoop";
-            soundLoop(loop, e == Element::Fire ? Sound::FireLoop : e == Element::Water ? Sound::WaterLoop : e == Element::Lightning ? Sound::ArcLoop : Sound::ColdLoop, 20000 + int(s.id % 1000) * 4 + k, s.box.pos, 0.45f * in, e == Element::Steam ? 0.55f : 0.95f);
+            const char* loop = e == Element::Fire ? "fireLoop" : e == Element::Water ? "waterLoop" : e == Element::Lightning ? "arcLoop" : e == Element::Steam ? "steamLoop" : "coldLoop";
+            soundLoop(loop, e == Element::Fire ? Sound::FireLoop : e == Element::Water ? Sound::WaterLoop : e == Element::Lightning ? Sound::ArcLoop : e == Element::Steam ? Sound::SteamLoop : Sound::ColdLoop, 20000 + int(s.id % 1000) * 4 + k, s.box.pos, 0.45f * in, e == Element::Steam ? 0.55f : 0.95f);
         }
         l.marked = true;
         break;
@@ -1139,7 +1239,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         const float fuse = m_gd ? m_gd->night.endless.championFuse : 1.f, k = glm::clamp(s.age / fuse, 0.f, 1.f), r = s.box.half.x, blink = 0.7f + 0.3f * std::sin(s.age * s.age * 60);
         fxRing(f, s.box.pos, r - 0.12f, r, 4, glm::vec4(glm::mix(c, glm::vec3(1.6f, 0.5f, 0.2f), 0.35f) * 1.8f * blink, 0.95f), 0.076f);
         fxRing(f, s.box.pos, 0, r * k, 6, glm::vec4(c, 0.34f), 0.068f);
-        fxDecal(f, s.box.pos, 1.1f + 0.4f * k, s.age * 6, 10, glm::vec4(c * 1.6f, 0.9f), 0.072f);
+        fxDecal(f, s.box.pos, r / 0.95f, 0, kSigil + float(int(type)), glm::vec4(c * 1.6f, 0.55f + 0.4f * k), 0.072f);
         const float y = 0.5f + 0.9f * k;
         f.particles.push_back({at(s.box.pos, y), 0.5f + 0.9f * k, glm::vec4(c * 2.2f, 0.9f)});
         f.particles.push_back({at(s.box.pos, y), 1.3f + 1.6f * k, glm::vec4(c * blink, 0.5f)});
@@ -1158,7 +1258,7 @@ void Fx::structure(SceneFrame& f, const StructureState& s, float dt) {
         if (fire)
             for (int i = 0; i < 5; ++i) flame(f, at(s.box.pos + dirFromAngle(float(i) * 1.257f + float(s.id)) * r * (i % 2 ? 0.75f : 0.4f), 0.15f), 0.42f * in, dt);
         for (int i = count((fire ? 26.f : 6.5f) * r * in, dt); i > 0; --i) emit(type, at(somewhere(), rnd(0.1f, fire ? 0.3f : 0.9f)), {0, rnd(0.5f, fire ? 2.2f : 0.9f), 0}, fire ? 0.4f : 0.5f, fire ? 0.5f : 0.95f);
-        soundLoop(fire ? "fireLoop" : "steamLoop", fire ? Sound::FireLoop : Sound::ColdLoop, 24000 + int(s.id % 1000), s.box.pos, 0.4f * in, fire ? 0.95f : 0.55f);
+        soundLoop(fire ? "fireLoop" : "steamLoop", fire ? Sound::FireLoop : Sound::SteamLoop, 24000 + int(s.id % 1000), s.box.pos, 0.4f * in, fire ? 0.95f : 1.f);
         break;
     }
     default: break;
@@ -1295,7 +1395,7 @@ void Fx::selfShields(SceneFrame& f, u8 actor, vec2 pos, u16 mask, float dt) {
 void Fx::structureBreak(vec2 pos, StructureKind kind, const ElementSet& s, bool bursts, bool putOut) {
     if (putOut) { // a hiss, and steam that drifts off
         scatter(Element::Steam, at(pos, 0.4f), {0, 0}, kind == StructureKind::Field ? 12 : 7, 1.6f, 0.5f, 0.9f);
-        sound("fireEnd", Sound::MergeSteam, pos, 0.7f, 0.8f);
+        sound("steamHit", Sound::SteamHit, pos, 0.7f, 0.8f);
         return;
     }
     if (bursts) {
@@ -1379,7 +1479,8 @@ void Fx::drawShapes(SceneFrame& f) const {
     drawBlasts(f);
     for (const Rune& r : m_runes) {
         float t = r.age / r.life, grow = 1 - std::pow(1 - std::min(1.f, t * 4), 3.f);
-        fxDecal(f, r.pos, r.size * grow, time * 0.9f + r.pos.x, 10, glm::vec4(r.color, 0.7f * std::min(1.f, (1 - t) * 1.6f)), 0.072f);
+        const bool sign = r.pattern >= kSigil; // does not turn, so that it can be read
+        fxDecal(f, r.pos, r.size * grow, sign ? r.pos.x : time * 0.9f + r.pos.x, r.pattern, glm::vec4(r.color, (sign ? 0.95f : 0.7f) * std::min(1.f, (1 - t) * 1.6f)), 0.072f);
     }
     for (const Warp& w : m_warps) {
         float t = w.age / w.life;

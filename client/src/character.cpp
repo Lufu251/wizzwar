@@ -21,7 +21,7 @@ const Scene::Character& Scene::body(const ActorState& a) const {
 static glm::vec4 boneTint(Foe f) {
     switch (f) {
     case Foe::Thrower: return {1.0f, 0.80f, 0.58f, 0.75f};
-    case Foe::Frostbinder: return {0.42f, 0.78f, 1.25f, 0.85f};
+    case Foe::Frostbinder: return {0.34f, 0.62f, 1.05f, 0.90f};
     case Foe::Bulwark: return {0.70f, 0.62f, 0.66f, 0.80f};
     case Foe::Sapper: return {1.15f, 0.50f, 0.42f, 0.80f};
     case Foe::Mender: return {0.55f, 1.15f, 0.60f, 0.85f};
@@ -31,6 +31,18 @@ static glm::vec4 boneTint(Foe f) {
     }
 }
 static constexpr glm::vec3 kGrave{0.30f, 1.0f, 0.55f}; // the light of the dead
+// Every kind of enemy has one colour of its own: eyes and the ring on the ground
+static glm::vec3 foeAccent(Foe f) {
+    switch (f) {
+    case Foe::Thrower: return {1.0f, 0.62f, 0.20f};
+    case Foe::Frostbinder: return {0.40f, 0.85f, 1.25f};
+    case Foe::Bulwark: return {1.1f, 0.80f, 0.18f};
+    case Foe::Sapper: return {1.1f, 0.08f, 0.45f};
+    case Foe::Mender: return {0.25f, 1.1f, 0.25f};
+    case Foe::Rusher: return {1.25f, 0.28f, 0.04f};
+    default: return kGrave;
+    }
+}
 
 Scene::Character Scene::loadCharacter(const std::filesystem::path& file, ModelData d, bool wizard, const Character* clips) {
     Character c;
@@ -510,7 +522,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
         if (foe) m.tint = boneTint(a.foe);
         if (a.aspect != Element::None) m.tint = glm::vec4(glm::mix(glm::vec3(m.tint), elementColor(a.aspect) * 1.1f, 0.45f), 0.9f);
         if (a.foe == Foe::Mender && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.20f, 0.52f, 0.26f, 2}; // green: the one who heals
-        if (a.foe == Foe::Frostbinder && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.60f, 0.76f, 0.84f, 2}; // white with frost: no wizard has this colour
+        if (a.foe == Foe::Frostbinder && (d.nodes[size_t(p.node)].name == "Skeleton_Mage_Hat" || d.nodes[size_t(p.node)].name == "Skeleton_Mage_Body")) m.flags |= MeshRecolor, m.tint = {0.13f, 0.34f, 0.46f, 2}; // the blue-grey of deep ice, with pale bones under it
         switch (p.part) {
         case Part::Original:
             if (c.wizard && !foe) m.flags |= MeshRecolor, m.tint = glm::vec4(color * 0.8f, 1);
@@ -529,6 +541,7 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
             m.tint = p.part == Part::Original ? glm::vec4(to * 1.6f, 1) : glm::vec4(glm::mix(glm::vec3(m.tint), to, std::max(char_, stone)), 1);
         }
         m.glow = gone > 0 ? edge : p.part == Part::Crystal && alive ? l.crystal : glow;
+        if (foe && alive && d.nodes[size_t(p.node)].name.ends_with("_Eyes")) m.glow = foeAccent(a.foe) * (a.foe == Foe::Lich ? 2.2f : 2.8f), m.tint = {0, 0, 0, 1}; // burning eyes
         frame.meshes.push_back(m);
     }
     if (!alive) return;
@@ -538,8 +551,11 @@ void Scene::drawWizard(const ActorState& a, Look& l, const Character& c, glm::ve
     }
 
     // Ground marker: a ring for everyone, a pointer for ourselves
-    glm::vec3 mark = foe ? kGrave * 0.7f : color * (me ? 1.5f : 1.0f) + 0.04f;
-    fxRing(frame, a.pos, 0.80f * size, 0.93f * size, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : foe ? 0.45f : 0.22f), 0.07f, true);
+    glm::vec3 mark = foe ? foeAccent(a.foe) : color * (me ? 1.5f : 1.0f) + 0.04f;
+    if (foe) { // teeth that point outwards: nobody takes them for a wizard, in whatever colour
+        fxRing(frame, a.pos, 0, 0.84f * size, 6, glm::vec4(mark * 0.35f, 0.30f), 0.064f, true);
+        fxRing(frame, a.pos, 0.80f * size, 1.16f * size, 30, glm::vec4(mark * 1.15f, 0.85f), 0.07f, true);
+    } else fxRing(frame, a.pos, 0.80f * size, 0.93f * size, 4, glm::vec4(mark, me ? 0.95f : c.wizard ? 0.75f : 0.22f), 0.07f, true);
     if (c.wizard) fxRing(frame, a.pos, 0.93f * size, 1.25f * size, 11, glm::vec4(mark, me ? 0.45f : 0.3f), 0.065f, true); // soft halo
     if (a.foe == Foe::Mender) fx.light(frame, at(a.pos, 1.6f * size), elementColor(Element::Life), 2.4f + 0.5f * std::sin(m_time * 2.4f + float(a.id)), 3.4f, 0.6f, false);
     if (a.foe == Foe::Rusher) fx.light(frame, at(a.pos, 1.0f * size), {1.0f, 0.42f, 0.10f}, 2.6f + 0.8f * std::sin(m_time * 11 + float(a.id)), 3.2f, 0.6f, false);

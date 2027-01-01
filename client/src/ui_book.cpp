@@ -110,10 +110,9 @@ void Ui::chooseMagicks() {
         }
         ImGui::Spacing();
         if (m_session.state == Session::State::Match && m_session.matchInfo.mode != Mode::Sandbox) note("Counts from the next match on.");
-        const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2 / m_scale;
-        if (button("Spellbook", {half, 56})) trail.open(Screen::Spellbook);
-        ImGui::SameLine();
-        if (button("Done", {half, 56}, true)) back();
+        if (footBack()) back();
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - px(240));
+        if (button("Spellbook", {240, 58})) trail.open(Screen::Spellbook);
     }
     endPanel();
 }
@@ -125,7 +124,7 @@ void Ui::spellbook() {
     title(countdownTitle("Spellbook").c_str());
     static constexpr const char* names[] = {"Mixing table", "Elements", "Magicks", "Effects", "How to cast"};
     const bool other = tabs(names, 5, m_bookTab);
-    ImGui::BeginChild("body", {0, -px(72)}, ImGuiChildFlags_NavFlattened);
+    ImGui::BeginChild("body", {0, -px(86)}, ImGuiChildFlags_NavFlattened);
     if (other) ImGui::SetScrollY(0);
     if (const GameData* gd = rules()) {
         if (m_bookTab == 0) bookMix(*gd);
@@ -136,7 +135,7 @@ void Ui::spellbook() {
     } else note("The rules are missing or damaged: the folder data/balance next to the game.", bad);
     ImGui::Dummy({1, 1});
     ImGui::EndChild();
-    if (button("Close", {-1, 56}, true)) back();
+    if (footBack()) back();
     endPanel();
 }
 
@@ -250,7 +249,7 @@ void Ui::bookMix(const GameData& gd) {
         const float icons = mix(nullptr, e, {}, px(12)) + px(7), all = icons + wide(m_body, px(small), magickName(close[i]));
         if (at.x + all > o.x + px(full)) break;
         ImGui::PushID(int(i));
-        if (ImGui::InvisibleButton("magick", {all, px(28)}, ImGuiButtonFlags_EnableNav)) m_bookMix = e, m_audio.play(Sound::Click);
+        if (ImGui::InvisibleButton("magick", {all, px(28)}, ImGuiButtonFlags_EnableNav)) m_bookMix = e, play("click", Sound::Click);
         const float shine = feel();
         ImGui::PopID();
         mix(d, e, {at.x, at.y + px(13)}, px(12));

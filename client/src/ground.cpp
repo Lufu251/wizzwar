@@ -291,7 +291,12 @@ glm::vec3 Ground::color(const Layer& l, vec2 p) const {
     float big = bands(glm::clamp(fbm(q * 0.33f) * 1.5f - 0.25f, 0.f, 1.f), 4);
     glm::vec3 c = glm::mix(l.a, l.b, big);
     switch (l.pattern) {
-    case Grass: c *= 1 + 0.16f * step(0.62f, 0.68f, noise(q * vec2(4.2f, 7), 5)) - 0.12f * step(0.66f, 0.72f, noise(q * vec2(5, 3.6f), 6)); break;
+    case Grass: {
+        const float lush = noise(q * 0.7f, 25) * 0.7f + noise(q * 1.9f, 26) * 0.3f;
+        c *= 1 + (lush > 0.5f ? 0.13f * step(0.60f, 0.66f, lush) : -0.14f * step(0.40f, 0.34f, lush)); // bare and lush places
+        c *= 1 + 0.16f * step(0.62f, 0.68f, noise(q * vec2(4.2f, 7), 5)) - 0.12f * step(0.66f, 0.72f, noise(q * vec2(5, 3.6f), 6));
+        break;
+    }
     case Dirt: {
         Stone s = stones(q * 1.9f, 0.9f);
         float r = 0.10f + 0.2f * s.id2;
@@ -307,6 +312,8 @@ glm::vec3 Ground::color(const Layer& l, vec2 p) const {
         c = glm::mix(l.a, l.b, s.id) * (0.9f + 0.2f * s.id2);
         if (s.edge < joint + 0.05f) c *= s.from.y + s.from.x < 0 ? 1.22f : 0.82f;
         c *= 1 - 0.10f * step(0.6f, 0.66f, noise(q * 1.6f, 9));
+        if (s.id2 > 0.66f && std::abs(noise(q * 1.3f, 22) - 0.5f) < 0.014f) c *= 0.55f; // some are cracked
+        else if (s.id < 0.10f) c = glm::mix(c, l.a * 0.62f, step(0.42f, 0.5f, noise(q * 2.2f, 23))); // or worn hollow
         break;
     }
     case Tiles: {
@@ -320,6 +327,7 @@ glm::vec3 Ground::color(const Layer& l, vec2 p) const {
         c = glm::mix(l.a, l.b, id) * (0.92f + 0.16f * hash(col, row, 12));
         if (edge < 0.13f) c *= f.y < 0.5f && e.y < e.x ? 1.2f : 0.86f;
         c *= 1 - 0.12f * step(0.62f, 0.68f, noise(q * 1.4f, 13));
+        if (id > 0.72f && std::abs(noise(q * 1.5f, 24) - 0.5f) < 0.013f) c *= 0.55f;
         break;
     }
     case Cobble: {
@@ -391,7 +399,9 @@ GroundPicture Ground::paint(float texels, const std::atomic<bool>* stop) const {
                 float edge, hole = gap(p), out = outside(p);
                 const Layer& l = top(p, edge);
                 glm::vec3 c = color(l, p);
-                if (edge < 0.07f) c *= 0.72f; // a thin dark line between two kinds of ground
+                if (edge < 0.07f) c *= 0.66f; // a thin dark line between two kinds of ground
+                else if (edge < 0.20f) c *= 1.10f; // and a worn rim next to it
+                if (const float wall = sample(m_wall, p); wall < 1.5f) c *= glm::mix(0.66f, 1.f, step(0.f, 1.5f, wall + 0.35f * noise(p * 1.7f, 27))); // dirt gathers at the foot of walls
                 if (!m_water.empty()) c *= glm::mix(0.6f, 1.f, step(0.1f, 0.75f, sample(m_water, p))); // wet
                 if (hole < 0.75f) c = hole < 0.13f ? c * 1.7f + 0.03f : c * glm::mix(0.6f, 1.f, step(0.13f, 0.75f, hole)); // a light rim, then a dark band
                 if (out > 0) c *= glm::mix(0.55f, 0.16f, step(0, 9, out)); // beyond the edge it gets dark

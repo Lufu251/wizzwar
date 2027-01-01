@@ -87,14 +87,15 @@ struct HudLayout {
         death = {cx - deathHalf, H - m - px(188), cx + deathHalf, H - m};
 
         // Top
-        score = {cx - px(222), px(12), cx + px(222), px(12) + px(98)};
+        const bool night = w.wizards && !w.rounds; // one plate is enough there
+        score = {cx - px(222), px(12), cx + px(222), px(12) + px(night ? 64.f : 98.f)};
         const bool below = w.points > 0 || w.wizards;
         const float wide = w.wizards ? px(8 * 58) / 2 : px(222);
         if (below) second = {cx - wide, score.y1 + px(4), cx + wide, score.y1 + px(4) + px(!w.wizards ? 58.f : w.rounds ? 74.f : 48.f)};
         float top = below ? second.y1 : score.y1;
         if (w.boss) boss = {cx - px(222), top + px(4), cx + px(222), top + px(48)}, top = boss.y1;
         const float side = cx - std::max(wide, px(222)) - px(16) - m;
-        feed = {W - m - std::min(px(470), side), px(18), W - m, px(18) + 5 * px(42)};
+        feed = {W - m - std::min(px(400), side), px(18), W - m, px(18) + 5 * px(39)};
         const float bannerHalf = std::min(0.32f * f.z, feed.x0 - px(12) - cx);
         banner = {cx - bannerHalf, top + px(8), cx + bannerHalf, top + px(8) + px(94)};
         const float lessonHalf = std::min(px(330), feed.x0 - px(12) - cx);

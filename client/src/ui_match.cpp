@@ -41,7 +41,7 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
         const bool taken = e.type == EventType::PointTaken, ours = e.flags == p->team, fine = taken == ours;
         const std::string which = s.arena->points.size() < 2 ? "The point" : std::format("Point {}", char('A' + e.value % 26));
         m_banner.tell({.text = which + (taken ? ours ? " is ours" : " was taken by the enemy" : ours ? " is slipping away" : " is neutral again"), .colour = fine ? good : bad, .stays = 2, .weight = taken ? 1 : 0, .key = "point" + std::to_string(e.value)});
-        if (taken || ours) m_audio.play(fine ? Sound::PointTaken : Sound::PointLost, 0.8f);
+        if (taken || ours) play(fine ? "pointTaken" : "pointLost", fine ? Sound::PointTaken : Sound::PointLost);
         return;
     }
     if (e.type != EventType::Death) return;
@@ -78,10 +78,10 @@ void Ui::onEvent(const GameEvent& e, const Session& s) {
                 n.colour = gold;
             }
             if (!foe || lich || m_series > 1) m_personal.tell(n); // there are many of them
-            if (friendly) m_audio.play(Sound::Deny, 0.6f, 0.8f);
+            if (friendly) play("deny", Sound::Deny, 1.5f, 0.8f);
             else {
-                m_audio.play(Sound::Kill, 0.9f, 1 + 0.09f * float(std::min(m_series, 6) - 1));
-                if (m_series > 1) m_audio.play(Sound::MultiKill, 0.7f, 1 + 0.06f * float(std::min(m_series, 6) - 2));
+                play("kill", Sound::Kill, 1, 1 + 0.09f * float(std::min(m_series, 6) - 1));
+                if (m_series > 1) play("multiKill", Sound::MultiKill, 1, 1 + 0.06f * float(std::min(m_series, 6) - 2));
             }
         }
     }
@@ -251,7 +251,7 @@ void Ui::personal(ImDrawList* d, const WorldView& v, float dt) {
 void Ui::killFeed(ImDrawList* d, float dt) {
     constexpr float kStays = 7, kFades = 0.5f;
     const Box& b = m_hud.feed;
-    const float size = px(small), h = px(36), pad = px(12), gap = px(9), sign = px(15), tile = px(12);
+    const float size = px(small), h = px(33), pad = px(10), gap = px(8), sign = px(14), tile = px(11.5f);
     float y = b.y0;
     for (KillEntry& k : m_kills) {
         k.age += dt;
@@ -393,11 +393,11 @@ void Ui::signals(ImDrawList* d, const WorldView& v, Input& in, float dt) {
             if (!mine && !m_settings.showPings) continue;
             std::erase_if(m_pings, [&](const PingMark& o) { return o.by == s.slot; }); // one place per wizard
             m_pings.push_back({s.slot, s.kind, s.pos, 0});
-            m_audio.play(s.kind == Signal::Danger ? Sound::Deny : Sound::PointTaken, 0.55f, s.kind == Signal::Danger ? 1.4f : 1.5f);
+            play("signal", s.kind == Signal::Danger ? Sound::Deny : Sound::PointTaken, 1, s.kind == Signal::Danger ? 1.4f : 1.5f);
         } else {
             if (!mine && !m_settings.showEmotes) continue;
             m_emotes[s.slot] = {s.kind, 0};
-            m_audio.play(Sound::AddLife, 0.5f, 1.25f);
+            play("signal", Sound::AddLife, 1, 1.25f);
             const bool seen = std::any_of(v.actors.begin(), v.actors.end(), [&](const ActorState& a) { return a.id == s.slot && (a.status & StAlive); });
             if (!seen && p && v.phase != Phase::MatchEnd) tellKill({.news = p->name + ": " + signalText(s.kind), .newsColor = nameColor(s.slot)}); // there is no head to put it next to
         }

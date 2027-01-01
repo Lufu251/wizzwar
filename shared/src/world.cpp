@@ -842,10 +842,11 @@ void World::explodeMine(const Structure& s) {
     for (Structure& o : structures)
         if (distanceTo(o.box, pos) < type.blastRadius && !(o.kind == StructureKind::Mine && o.owner == s.owner)) // the mines of one set do not set each other off
             damageStructure(o, harm, type.damageScale);
-    if (type.fieldDuration > 0) {
-        auto field = [&](const Structure& o) { return o.kind == StructureKind::Field && o.owner == s.owner; };
-        if (s.owner != kNoActor && std::count_if(structures.begin(), structures.end(), field) >= gd.maxFields) structures.erase(std::find_if(structures.begin(), structures.end(), field)); // the oldest
-        structures.push_back({m_nextId++, s.owner, StructureKind::Field, s.spell, {pos, 0, vec2(type.fieldRadius)}, 1, type.fieldDuration, 0, 0, 0, s.cause});
+    if (type.fieldDuration > 0 && gd.maxFields > 0) {
+        const u8 owner = m_bomb ? kNoActor : s.owner; // the body of a champion is gone before the ground cools down, and takes along what belongs to it
+        auto field = [&](const Structure& o) { return o.kind == StructureKind::Field && o.owner == owner; };
+        if (owner != kNoActor && std::count_if(structures.begin(), structures.end(), field) >= gd.maxFields) structures.erase(std::find_if(structures.begin(), structures.end(), field)); // the oldest
+        structures.push_back({m_nextId++, owner, StructureKind::Field, s.spell, {pos, 0, vec2(type.fieldRadius)}, 1, type.fieldDuration, 0, 0, 0, s.cause});
     }
     m_cause = outer;
     m_bomb = false;

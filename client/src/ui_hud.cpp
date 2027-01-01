@@ -170,14 +170,14 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
         if (!visible || p.x < -200 || p.x > m_size.x + 200 || p.y < -100 || p.y > m_size.y + 100) continue;
         const RosterEntry* r = m_session.player(a.id);
         const float max = a.foe != Foe::None ? std::max<float>(a.most, 1) : m_session.gd ? (dummy ? m_session.gd->sandbox.dummyHealth : m_session.gd->wizard.health) : 100;
-        const float w = px(me ? 100 : 84), h = px(10), k = glm::clamp(a.health / max, 0.f, 1.f);
+        const float w = px(me ? 100 : 84), h = px(11), k = glm::clamp(a.health / max, 0.f, 1.f);
         const bool ally = tutorial.friendly(a.id);
         const ImU32 col = ally ? good : dummy ? soft : nameColor(a.id);
         const float x0 = p.x - w / 2;
         if (!lich) {
         d->AddRectFilled({x0 - px(3), p.y - px(3)}, {x0 + w + px(3), p.y + h + px(3)}, look::plate, h * 0.7f);
         if (me) d->AddRect({x0 - px(3), p.y - px(3)}, {x0 + w + px(3), p.y + h + px(3)}, gold, h * 0.7f, px(1.8f));
-        if (k > 0) d->AddRectFilled({x0, p.y}, {x0 + w * k, p.y + h}, col, h * 0.4f);
+        bar(d, {x0, p.y, x0 + w, p.y + h}, k, col);
         for (int i = 1; i < 4; ++i) d->AddLine({x0 + w * float(i) / 4, p.y}, {x0 + w * float(i) / 4, p.y + h}, faded(ink, 0.6f), px(1));
         }
         const ElementSet& q = a.cast != CastState::None ? a.spell : a.queue;
@@ -238,7 +238,7 @@ void Ui::overhead(ImDrawList* d, const WorldView& v) {
     }
     for (const FloatText& t : m_scene.fx.texts) {
         bool visible;
-        const glm::vec2 p = m_scene.project(t.pos, m_size, &visible);
+        const glm::vec2 p = m_scene.project(t.pos, m_size, &visible) + glm::vec2(t.actor % 2 ? -px(66) : px(66), 0); // beside the wizard: above it are its bar and its elements
         if (!visible || (t.value < 1 && !t.guarded)) continue;
         const float alpha = glm::clamp((1 - t.age) * 2.5f, 0.f, 1.f);
         if (t.guarded) {
@@ -296,8 +296,7 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
             text(d, m_title, px(number), {b.middle().x - side * px(8), y + px(4)}, white, std::to_string(v.teamScore[t]), 0.5f);
             // How far it still is
             const float x0 = b.x0 + px(12), x1 = b.x1 - px(12), k = glm::clamp(float(v.teamScore[t]) / float(goal), 0.f, 1.f), by = b.y1 - px(13);
-            d->AddRectFilled({x0, by}, {x1, by + px(6)}, faded(night, 0.6f), px(3));
-            if (k > 0) d->AddRectFilled({t ? x0 : x1 - (x1 - x0) * k, by}, {t ? x0 + (x1 - x0) * k : x1, by + px(6)}, white, px(3)); // both grow away from the clock
+            bar(d, {x0, by - px(1), x1, by + px(7)}, k, white, 0, !t); // both grow away from the clock
             if (mine) {
                 const Box label{b.middle().x - px(46), low, b.middle().x + px(46), low + px(28)};
                 plate(d, label, plateSoft, 0, cornerSmall);
@@ -318,18 +317,22 @@ void Ui::scoreHeader(ImDrawList* d, const WorldView& v) {
         else if (v.timer > 0) below(std::format("{}.  Circle shrinks in {}", goal, clock(v.timer)), v.timer < 10 ? warn : bright);
         else below("The circle is shrinking: go to the middle", strange);
     } else if (isNight(mode)) {
+        // One plate: the wave, and below it what counts now. How far it went before is for the pause between two waves
         const auto [goal, beaten] = nightGoal(v);
-        const float half = px(150);
-        plate(d, {cx - half, y, cx + half, y + h}, look::plate, beaten && !goal.empty() ? gold : faded(lineSoft, 0.8f));
-        if (goal.empty()) text(d, m_title, px(34), {cx, y + px(12)}, white, std::format("Wave {}", std::max(v.round, 1)), 0.5f, false);
+        const std::string special = v.twist == Twist::None ? "" : std::string(twistName(v.twist)) + ":  ", before = goal.empty() ? "" : "   " + goal;
+        std::string now = goal;
+        Colour col = beaten ? gold : soft;
+        if (v.phase == Phase::RoundEnd) now = std::format("Next wave in {:.0f}", std::ceil(v.timer)) + before, col = v.timer < 4 ? warn : good;
+        else if (v.phase == Phase::Playing) now = special + (v.foesLeft == 1 ? "one enemy left" : std::format("{} enemies left", v.foesLeft)), col = bright;
+        else if (v.phase == Phase::Countdown) now = "The bell is about to ring";
+        const float half = std::min(m_hud.score.width() / 2, std::max(px(150), wide(m_body, px(small), now) / 2 + px(18)));
+        plate(d, {cx - half, y, cx + half, y + px(62)}, look::plate, beaten && !goal.empty() ? gold : faded(lineSoft, 0.8f));
+        if (now.empty()) text(d, m_title, px(34), {cx, y + px(14)}, white, std::format("Wave {}", std::max(v.round, 1)), 0.5f, false);
         else {
+            const float size = px(small) * std::min(1.f, (2 * half - px(20)) / wide(m_body, px(small), now));
             text(d, m_title, px(30), {cx, y + px(3)}, white, std::format("Wave {}", std::max(v.round, 1)), 0.5f, false);
-            text(d, m_body, px(small), {cx, y + px(34)}, beaten ? gold : soft, goal, 0.5f, false);
+            text(d, m_body, size, {cx, y + px(35)}, col, now, 0.5f, false);
         }
-        const std::string special = v.twist == Twist::None ? "" : std::string(twistName(v.twist)) + ":  ";
-        if (v.phase == Phase::RoundEnd) below(std::format("Next wave in {:.0f}", std::ceil(v.timer)), v.timer < 4 ? warn : good);
-        else if (v.phase == Phase::Playing) below(special + (v.foesLeft == 1 ? "one enemy left" : std::format("{} enemies left", v.foesLeft)));
-        else if (v.phase == Phase::Countdown) below("The bell is about to ring");
     } else if (!tutorial.on() || tutorial.finished()) {
         plate(d, {cx - px(130), y, cx + px(130), y + h});
         text(d, m_title, px(34), {cx, y + px(12)}, white, tutorial.on() ? "Tutorial" : m_training.practising() ? "Practice" : "Sandbox", 0.5f, false);
@@ -359,8 +362,7 @@ void Ui::bossBar(ImDrawList* d, const WorldView& v) {
         text(d, m_title, px(body), {x0, b.y0 + px(4)}, white, "The Lich", 0, false);
         const char* now = raising ? "calls the dead: hit it now!" : a.state & FoeBroken ? "is dazed: hit it now!" : "";
         text(d, m_body, px(small), {x1, b.y0 + px(5)}, raising ? good : warn, now, 1, false);
-        d->AddRectFilled({x0, y0}, {x1, y1}, night, px(4));
-        if (k > 0) d->AddRectFilled({x0, y0}, {x0 + (x1 - x0) * k, y1}, strange, px(4));
+        bar(d, {x0, y0 - px(2), x1, y1}, k, strange);
         for (float part : {2.f / 3, 1.f / 3})
             if (phases > (part > 0.5f ? 1 : 2)) d->AddLine({x0 + (x1 - x0) * part, y0 - px(2)}, {x0 + (x1 - x0) * part, y1 + px(2)}, white, px(2));
         return;
@@ -476,12 +478,8 @@ void Ui::playerPanel(ImDrawList* d, const ActorState& me) {
     const float w = b.width() - px(8), k = glm::clamp(me.health / gd.wizard.health, 0.f, 1.f), x0 = b.x0 + px(4), y0 = b.y0 + px(4), y1 = b.y1 - px(4);
     const float low = m_scene.fx.tune("moments.lowHealth");
     plate(d, b, look::plate, k < low && k > 0 ? faded(bad, 0.45f + 0.55f * std::max(0.f, 1 - m_beat * 2.5f)) : line, 11);
-    if (m_healthTrail > k + 0.005f) d->AddRectFilled({x0, y0}, {x0 + w * m_healthTrail, y1}, healthLost, px(8)); // what the last hit took
-    if (k > 0.01f) {
-        const Colour hc = k > 0.5f ? healthHigh : k > 0.25f ? healthMiddle : healthLow;
-        d->AddRectFilled({x0, y0}, {x0 + w * k, y1}, hc, px(8));
-        if (w * k > px(16)) d->AddRectFilled({x0 + px(5), y0 + px(3)}, {x0 + w * k - px(5), y0 + px(8)}, faded(white, 0.28f), px(3)); // a shine
-    }
+    bar(d, {x0, y0, x0 + w, y1}, k, k > 0.5f ? healthHigh : k > 0.25f ? healthMiddle : healthLow, m_healthTrail); // with what the last hit took
+    for (int i = 1; i < 4; ++i) d->AddLine({x0 + w * float(i) / 4, y0 + px(2)}, {x0 + w * float(i) / 4, y1 - px(2)}, faded(ink, 0.45f), px(1.5f)); // quarters, like above the heads
     text(d, m_title, px(strong), {b.middle().x, b.middle().y - px(13)}, white, std::format("{:.0f}", std::ceil(me.health)), 0.5f);
 
     // Element queue
@@ -780,7 +778,7 @@ void Ui::lesson(ImDrawList* d, const WorldView& v) {
     if (tutorial.step() != m_lessonStep || tutorial.task() != m_lessonTask) {
         const bool further = tutorial.step() == m_lessonStep && tutorial.task() > m_lessonTask;
         if (const int all = m_settings.lessons | tutorial.learned(); all != m_settings.lessons) m_settings.lessons = all, settingsChanged = true;
-        if (further) m_audio.play(Sound::PointTaken, tutorial.praise() ? 0.8f : 0.5f, tutorial.praise() ? 1.f : 1.2f);
+        if (further) play("pointTaken", Sound::PointTaken, tutorial.praise() ? 1.f : 0.65f, tutorial.praise() ? 1.f : 1.2f);
         if (tutorial.finished() && m_lessonStep != tutorial.step()) paused = true; // shows the end
         m_lessonStep = tutorial.step();
         m_lessonTask = tutorial.task();
@@ -867,12 +865,12 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
     // Sounds that follow the clock
     if (v.phase == Phase::Countdown) {
         const int n = int(std::ceil(v.timer));
-        if (n != m_lastBeep && n > 0) m_audio.play(Sound::Beep);
+        if (n != m_lastBeep && n > 0) play("beep", Sound::Beep);
         m_lastBeep = n;
     }
     if (v.phase != m_lastPhase) {
         if (v.phase == Phase::Playing) {
-            m_audio.play(isNight(mode) ? Sound::Bell : Sound::Go);
+            play(isNight(mode) ? "bell" : "go", isNight(mode) ? Sound::Bell : Sound::Go);
             if (isNight(mode)) {
                 const bool lich = m_session.gd && Night::lichComes(*m_session.gd, v.round), special = v.twist != Twist::None;
                 m_banner.tell({.text = std::format("Wave {}", v.round) + (lich ? ": the Lich is coming" : special ? std::string(": ") + twistName(v.twist) : ""), .colour = lich || special ? strange : gold, .stays = 2, .weight = 5});
@@ -882,8 +880,8 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
         if ((v.phase == Phase::RoundEnd || v.phase == Phase::MatchEnd) && !(v.phase == Phase::MatchEnd && m_lastPhase == Phase::RoundEnd)) {
             const RosterEntry* me = m_session.player(m_session.slot);
             const bool won = v.winner != kNoActor && v.winner == (hasFriends(mode) ? (me ? me->team : kNoActor) : m_session.slot);
-            if (isNight(mode) && v.phase == Phase::RoundEnd) m_audio.play(Sound::Dawn, 0.8f); else
-            if (!m_audio.hasMusic() || !Conductor::decided(v, Conductor::stage(m_session))) m_audio.play(won || v.winner == kNoActor ? Sound::Win : Sound::Lose); // the music has an ending of its own
+            if (isNight(mode) && v.phase == Phase::RoundEnd) play("dawn", Sound::Dawn); else
+            if (!m_audio.hasMusic() || !Conductor::decided(v, Conductor::stage(m_session))) play(won || v.winner == kNoActor ? "win" : "lose", won || v.winner == kNoActor ? Sound::Win : Sound::Lose); // the music has an ending of its own
         }
         if (v.phase == Phase::MatchEnd && m_askLeave) resume(); // there is nothing left to give up
         m_lastPhase = v.phase;
@@ -909,7 +907,7 @@ void Ui::hud(const WorldView& v, Input& in, float dt) {
     }
     if (isNight(mode) && v.phase == Phase::RoundEnd) { // three, two, one
         const int n = int(std::ceil(v.timer));
-        if (n != m_lastBeep && n > 0 && n < 4) m_audio.play(Sound::Beep);
+        if (n != m_lastBeep && n > 0 && n < 4) play("beep", Sound::Beep);
         m_lastBeep = n;
     }
 

@@ -114,6 +114,8 @@ void Session::lose() {
         }
         self.cast = CastState::None;
         m_events.clear();
+        m_flying.clear();
+        m_ended.clear();
         ghosts.clear();
         ghostWalls.clear();
     }

@@ -17,7 +17,7 @@ namespace wz {
 //   wait S | join HOST:PORT | remember FILE | loss 0-1 | training MAP | play WIZARDS easy|normal|hard duel|tdm|lws|capture|night|- [MAP] | host PORT PLACES BOTS [PASSWORD] | results (waits for them) | dummies N stand|walk|barrier|beam|rock|spray|lightning|mixed COOLDOWNS [reset] | tutorial start|repeat|skip|leave | players N | vote MAP|- MODE|- [rematch] | votebots N [easy|normal|hard] | duel 0|1 | best GROUP WAVE | lobby ready|unready|mix|join|blue|red|wait | ready | press ACTION | hold ACTION | release ACTION | aim X Z | shot FILE | screen NAME | magicks KEY... | move X Y | down KEY | up KEY | quit
 //   palette 0-2 | bind ACTION KEY | learned 0|1 (whether the hints are gone) | book TAB [ELEMENT...] | tab N (of the settings)
 //   offer | preset low|medium|high | comfort FLASH SHAKE GLOW BRIGHTNESS (1 = normal) | zoom Z (gallery) | ui SCALE | debug | perf start | perf report NAME | perf memory NAME | advise low|medium | window W H | fullscreen 0|1 | minimize | restore
-//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
+//   in the gallery: gallery FORM STRENGTH DISTANCE LETHAL SPEED ELEMENT... | arena ID | fight MAP SEED | walls N | clean | circle R | look 0-7 | wear HAT EMBLEM ROBE STAFF | turn DEGREES | victory 0|1 | mirror 0|1 | shields 0|1 | empty 0|1 | view X Z HEIGHT PITCH
 class Script {
 public:
     explicit Script(const std::filesystem::path& p) {
@@ -457,7 +457,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "zoom") { float z; l >> z; scene.zoom(z); }
                 else if (cmd == "debug") ui.showDebug = true;
                 else if (cmd == "pause") ui.paused = !ui.paused;
-                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "maps" ? Screen::Maps : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
+                else if (cmd == "screen") { l >> a; ui.trail.home(); ui.trail.open(a == "friends" ? Screen::Friends : a == "learn" ? Screen::Learn : a == "training" ? Screen::Training : a == "tutorial" ? Screen::Tutorial : a == "play" ? Screen::Play : a == "night" ? Screen::Night : a == "host" ? Screen::Host : a == "internet" ? Screen::Internet : a == "maps" ? Screen::Maps : a == "connect" ? Screen::Connect : a == "settings" ? Screen::Settings : a == "spellbook" ? Screen::Spellbook : a == "magicks" ? Screen::Magicks : a == "wizard" ? Screen::Wizard : Screen::Main); }
                 else if (cmd == "magicks") { // magicks KEY...: the ones to take along, named as in magicks.json
                     settings.magicks = 0;
                     while (l >> a) {
@@ -525,6 +525,7 @@ int runApp(const AppOptions& opt) {
                 else if (cmd == "fullscreen") { l >> settings.fullscreen; ui.graphicsChanged = true; }
                 else if (cmd == "minimize") { if (window) SDL_MinimizeWindow(window); }
                 else if (cmd == "restore") { if (window) SDL_RestoreWindow(window); }
+                else if (cmd == "clean") scene.fx.clear(); // nothing left of earlier spells
                 else if (cmd == "walls") { l >> gallery->walls; gallery->restart(); }
                 else if (cmd == "mapdebug") l >> ui.mapDebug;
                 else if (cmd == "view") { vec2 p; float h, pitch; l >> p.x >> p.y >> h >> pitch; gallery->look_at(p, h, pitch); } // free camera, looks north
@@ -628,7 +629,7 @@ int runApp(const AppOptions& opt) {
                 finaleTime = 1e-4f;
                 scene.finale = {session.lastDeath.pos, true, tune("moments.finalZoom")};
                 audio.duck(1, hold + ease);
-                audio.play(Sound::FinalBlow, 0.8f);
+                audio.play(Sound::FinalBlow, scene.fx.tune("sound.finalBlow.volume"));
             }
             if (finaleTime > 0) {
                 finaleTime += dt;

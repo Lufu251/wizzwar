@@ -19,11 +19,13 @@ void main() {
         float r = length(d) / push.warp[i].z;
         if (r < 1) uv -= d / vec2(push.b.y, 1) * push.warp[i].w * sin(r * 6.2831853) * (1 - r); // a lens-like ripple
     }
-    vec3 c = (texture(hdr, uv).rgb + texture(bloom, uv).rgb * push.a.y) * push.a.x;
-    // Half per channel (hot cores turn white), half by brightness (keeps the element's hue)
+    vec3 halo = texture(bloom, uv).rgb * push.a.y;
+    halo /= 1 + max(halo.r, max(halo.g, halo.b)) * 1.6; // one spell glows as before, ten do not hide the fight
+    vec3 c = (texture(hdr, uv).rgb + halo) * push.a.x;
+    // A third per channel (hot cores turn white), the rest by brightness (keeps the element's hue)
     float m = max(c.r, max(c.g, c.b));
     vec3 hue = c / max(m, 1e-4) * curve(vec3(m)).r;
-    c = mix(curve(c), hue, 0.55);
+    c = mix(curve(c), hue, 0.66);
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, push.a.z);
     c = max(c + push.lift.rgb * (1 - l) * (1 - l), 0) * mix(vec3(1), push.gain.rgb, l);

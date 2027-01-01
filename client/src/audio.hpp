@@ -1,25 +1,11 @@
 // Sound effects, synthesised at startup, and the music, mixed by hand on a miniaudio device.
 #pragma once
 #include "music.hpp"
+#include "sounds.hpp"
 #include "types.hpp"
 #include <memory>
 
 namespace wz {
-
-enum class Sound {
-    Queue, Merge, QueueFull, Rock, Shards, Lightning, Shield, Impact, IceImpact, Blast, Area, Heal, Teleport, Haste, MeteorFall, MeteorHit, Nova, Freeze,
-    Hurt, Death, Kill, Respawn, Beep, Go, Win, Click, BeamLoop, LifeLoop, SprayLoop, ChargeLoop,
-    FireCast, FireLoop, FireEnd, FireHit, EarthCharge, EarthReady, EarthCast, EarthFly, EarthImpact, Debris, Thump, BodyHit, HitConfirm, Crumble, Ambience,
-    WaterCast, WaterLoop, WaterHit, ColdLoop, ColdHit, ArcaneCast, ArcaneHit, LifeCast, LightningCast, LightningHit, ArcLoop, IceCast, IceCharge, IceShatter,
-    ShieldUp, ShieldHit, WallGrow, FreezeSolid, TeleportOut, TeleportIn, HasteUp, MeteorCall, NovaBig,
-    // One short sound per element, in the order of Element
-    AddWater, AddLife, AddShield, AddCold, AddLightning, AddArcane, AddEarth, AddFire, MergeSteam, MergeIce, Cancel,
-    Deny, ChargeReady, MultiKill, Heartbeat, Lose, FinalBlow, Step, StepWater, BeamBounce, BounceLoop, AmbienceWater, AmbienceGarden, AmbienceCave, AmbienceHeights,
-    AmbienceLava, AmbienceSnow, AmbienceField, Fall, Splash, LavaBurst, PointTaken, PointLost,
-    Bell, Rise, Bones, LichRage, Dawn, // The Long Night
-    FoeThrower, FoeFrost, FoeBulwark, FoeSapper, LichCast, LichCall, BoneStep, // the enemies: what they are about to do can be heard
-    Incoming, Page, Count
-};
 
 class Audio {
 public:

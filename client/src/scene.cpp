@@ -664,7 +664,7 @@ void Scene::buildMenu(float dt, const std::optional<WizardLook>& shown, float mi
     float a = m_time * 0.05f + 1.2f;
     frame.focus = {0, 3.2f, 0};
     frame.eye = glm::vec3(std::cos(a) * 25, 8.5f, std::sin(a) * 25); // low enough for the sky
-    if (m_stage.arena != m_arena) findStage(), m_stage.near_ = 0;
+    if (m_stage.arena != m_arena) findStage(), m_stage.near_ = shown ? 1.f : 0.f; // at the start of the game we stand there already
     m_stage.near_ = glm::clamp(m_stage.near_ + (shown ? dt : -dt) / 0.7f, 0.f, 1.f);
     const float close = glm::smoothstep(0.f, 1.f, m_stage.near_);
     if (close > 0) {

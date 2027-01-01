@@ -103,7 +103,7 @@ void Ui::nightBest(const WorldView& v) {
     if (here > 0 && v.round == here + 1) m_banner.tell({.text = "Further than anybody here before!", .colour = gold, .stays = 3.5f, .weight = 4, .key = "record"});
     else if (ours && mine > 0 && v.round == mine + 1) m_banner.tell({.text = "Further than ever before!", .colour = gold, .stays = 3.5f, .weight = 4, .key = "record"});
     else return;
-    m_audio.play(Sound::MultiKill, 0.7f);
+    play("multiKill", Sound::MultiKill);
 }
 
 // What there is to beat: first our own best, then that of the server

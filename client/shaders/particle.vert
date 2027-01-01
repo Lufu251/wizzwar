@@ -23,6 +23,7 @@ void main() {
             if (d < lights[k].posRadius.w) outLight += lights[k].color.rgb * falloff(d, lights[k].posRadius.w) * 0.8;
         }
     }
+    if (p.shape == 101) outLight = mix(vec3(dot(outLight, vec3(0.3333))), outLight, 0.45); // steam stays grey next to an arcane beam
     float peak = max(outLight.r, max(outLight.g, outLight.b)); // right next to a light it would burn out
     if (p.lit > 0 && peak > 0.9) outLight *= (0.9 + 0.9 * (1 - exp(-(peak - 0.9) * 0.5))) / peak;
     gl_Position = scene.viewProj * vec4(p.pos + scene.camRight.xyz * o.x + scene.camUp.xyz * o.y, 1);

@@ -119,9 +119,9 @@ DeathStory deathStory(const GameEvent& e, u8 me, const std::function<std::string
         r.how = other ? "blew up beside you" : "A fallen champion blew up beside you";
         r.tip = "Champions burst a moment after they fall. Run out of the ring on the ground.";
     } else if (!other && spell.known && !(e.flags & (DeathOwn | DeathReflected | DeathBurned))) { // of nobody: they belong to the night
-        const bool star = spell.way == Way::Magick;
-        r.how = star ? "A falling star hit you" : title.empty() ? "You stepped on a mine" : "You stepped on a " + title;
-        r.tip = star ? "The circles on the ground show where they fall. Lure the dead into them." : tipFor(spell, frozen, wet);
+        const bool star = spell.way == Way::Magick, ground = spell.way == Way::Self; // what a champion has left behind
+        r.how = star ? "A falling star hit you" : ground ? "You stood where a champion fell" : title.empty() ? "You stepped on a mine" : "You stepped on a " + title;
+        r.tip = star ? "The circles on the ground show where they fall. Lure the dead into them." : ground ? "The ground stays dangerous for a few seconds. Walk around it." : tipFor(spell, frozen, wet);
     } else if (!other) {
         r.how = e.flags & DeathReflected ? "Your own beam came back" : e.flags & DeathBurned ? (e.flags & DeathOwn ? "You burned in your own fire" : "You burned to death") : title.empty() ? "You defeated yourself" : "Your own " + title + " hit you";
         r.tip = e.flags & DeathReflected ? "Barriers glow golden. Let go of {cast} before your beam touches one." : e.flags & DeathBurned ? "{water} on yourself puts out the flames." : "Many spells hit their caster too. Keep some distance to where they land.";

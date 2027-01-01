@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Wizzwar VERSION 2.10.0 LANGUAGES C CXX)
+project(Wizzwar VERSION 2.11.0 LANGUAGES C CXX)
 
 option(WIZZWAR_CLIENT "Build the graphical client (needs Vulkan-capable dependencies)" ON)
 option(WIZZWAR_TESTS "Build the tests" ON)
@@ -77,7 +77,7 @@ endif()
 if(WIZZWAR_TESTS)
     enable_testing()
     add_executable(wizzwar_tests tests/main.cpp tests/rules.cpp tests/messages.cpp tests/spells.cpp tests/feel.cpp tests/maps.cpp tests/match.cpp tests/capture.cpp tests/botplay.cpp tests/botseats.cpp tests/hosting.cpp tests/night.cpp tests/records.cpp tests/stats.cpp tests/net.cpp tests/lobby.cpp tests/training.cpp tests/client.cpp tests/ui.cpp
-        client/src/net/session.cpp client/src/net/training.cpp client/src/net/lan.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/spectator.cpp client/src/tutorial.cpp client/src/music.cpp client/src/conductor.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp
+        client/src/net/session.cpp client/src/net/training.cpp client/src/net/lan.cpp client/src/net/rejoin.cpp client/src/camera.cpp client/src/spectator.cpp client/src/tutorial.cpp client/src/music.cpp client/src/sounds.cpp client/src/conductor.cpp client/src/dressing.cpp client/src/ground.cpp client/src/maplook.cpp
         client/src/effects.cpp client/src/damage.cpp client/src/mixture.cpp)
     target_include_directories(wizzwar_tests PRIVATE client/src)
     target_compile_definitions(wizzwar_tests PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
@@ -97,4 +97,10 @@ if(WIZZWAR_TESTS)
     add_executable(wizzwar_music tests/music.cpp client/src/music.cpp)
     target_include_directories(wizzwar_music PRIVATE client/src)
     target_link_libraries(wizzwar_music PRIVATE shared)
+
+    # Measures how loud every sound and the music are
+    add_executable(wizzwar_sounds tests/sounds.cpp client/src/sounds.cpp client/src/music.cpp)
+    target_include_directories(wizzwar_sounds PRIVATE client/src)
+    target_compile_definitions(wizzwar_sounds PRIVATE WZ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
+    target_link_libraries(wizzwar_sounds PRIVATE shared)
 endif()

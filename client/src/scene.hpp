@@ -46,6 +46,7 @@ public:
     void build(const WorldView& v, const SceneContext& s, float dt, float shakeScale, const FreeCamera* free = nullptr);
     // Slow flight around an empty map. shown: the camera goes to a wizard who looks like this
     void buildMenu(float dt, const std::optional<WizardLook>& shown = {}, float middle = 0.3f);
+    float stageNear() const { return m_stage.near_; } // 1: the camera has arrived at the wizard beside the menu
     // For looking at spells in the gallery. In a match everyone sees equally much
     void resetZoom() { m_rig.wantedDistance = kCameraDistance; }
     void zoom(float steps) { m_rig.wantedDistance = glm::clamp(m_rig.wantedDistance - steps * 1.5f, 16.f, 34.f); }

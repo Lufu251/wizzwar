@@ -107,6 +107,8 @@ void main() {
         vec4 paint = texture(textures[GROUND_TEXTURE], inWorld.xz / scene.ground.xy * 0.5 + 0.5);
         if (paint.a < 0.5) discard;
         albedo = paint.rgb * (0.93 + 0.14 * inUv.x);
+        float wide = noise2(inWorld.xz * 0.13 + 3.0) * 0.7 + noise2(inWorld.xz * 0.37) * 0.3; // large, soft patches, so that no area looks like one sheet of paper
+        albedo *= mix(vec3(0.80, 0.85, 0.94), vec3(1.18, 1.13, 1.04), smoothstep(0.25, 0.75, wide));
         glow = vec3(0);
         if (kFine != 0) {
             shine = texture(textures[FIELD_TEXTURE], inWorld.xz / scene.ground.xy * 0.5 + 0.5).r;
@@ -210,7 +212,9 @@ void main() {
     vec3 v = toEye / eyeDistance;
     float ndl = max(dot(n, -scene.sunDir.xyz), 0);
     float shadow = ndl > 0 ? shadowAt(inWorld + n * 0.03, ndl) : 0;
-    vec3 light = scene.ambient.rgb * (0.75 + 0.35 * n.y) + scene.sunColor.rgb * ndl * shadow * 0.45;
+    // Sides that look away from the sky are clearly darker, and what lies in the shadow is cooler than what the light reaches
+    float lit = ndl * shadow;
+    vec3 light = scene.ambient.rgb * (0.66 + 0.44 * n.y) * mix(vec3(0.90, 0.97, 1.14), vec3(1.06, 1.01, 0.94), smoothstep(0.0, 0.7, lit)) + scene.sunColor.rgb * lit * 0.56;
     bool character = (flags & FLAG_CHARACTER) != 0;
     vec3 gleam = vec3(0); // light that is thrown back like by a mirror
     if (shine > 0) gleam = scene.sunColor.rgb * shadow * 0.30 * pow(max(dot(n, normalize(v - scene.sunDir.xyz)), 0), hard);
@@ -219,7 +223,8 @@ void main() {
     // Spell lights and torches near this part of the screen
     ivec2 tile = ivec2(gl_FragCoord.xy * scene.viewport.zw * scene.grid.xy);
     uvec2 mask = lightTiles[tile.y * int(scene.grid.x) + tile.x];
-    vec3 scatter = vec3(0);
+    vec3 scatter = vec3(0), own = light;
+    light = vec3(0);
     for (int w = 0; w < 2; ++w) {
         uint bits = mask[w];
         while (bits != 0u) {
@@ -242,6 +247,13 @@ void main() {
             scatter += l.color.rgb * falloff(distance(scene.camPos.xyz - v * t, l.posRadius.xyz) * 1.15, r);
         }
     }
+    if (!character) { // many spells in one place: the ground keeps its drawing and its colour instead of turning white
+        float peak = max(light.r, max(light.g, light.b));
+        if (peak > 0.9) light *= (0.9 + 1.1 * (1 - exp(-(peak - 0.9) * 0.55))) / peak;
+        float mist = max(scatter.r, max(scatter.g, scatter.b));
+        if (mist > 1.5) scatter *= (1.5 + 1.5 * (1 - exp(-(mist - 1.5) * 0.4))) / mist;
+    }
+    light += own;
     if (character) { // in the middle of a fight the colour of the robe still has to be seen: no burning out, and coloured light only colours half
         float peak = max(light.r, max(light.g, light.b));
         light = mix(light, vec3(dot(light, vec3(0.33))), 0.45 * smoothstep(0.6, 2.0, peak));

@@ -8,12 +8,14 @@ using namespace look;
 
 // ---------------------------------------------------------------- items to click on
 
+void Ui::play(const std::string& name, Sound s, float volume, float pitch) { m_audio.play(s, volume * m_scene.fx.tune("sound." + name + ".volume"), pitch); }
+
 float Ui::feel() {
     const ImGuiID id = ImGui::GetItemID();
     const bool hover = ImGui::IsItemHovered();
     if (hover) {
         const ImVec2 moved = ImGui::GetIO().MouseDelta; // not for a menu that opens under a resting mouse
-        if (m_hoveredBefore != id && (moved.x != 0 || moved.y != 0)) m_audio.play(Sound::Click, 0.22f, 1.7f);
+        if (m_hoveredBefore != id && (moved.x != 0 || moved.y != 0)) play("hover", Sound::Click, 1, 1.7f);
         m_hovered = id;
     }
     float& shine = *ImGui::GetStateStorage()->GetFloatRef(id);
@@ -42,7 +44,7 @@ bool Ui::button(const char* label, glm::vec2 size, bool primary, bool calm) {
     if (primary) d->AddRect({a.x + px(3), a.y + px(3)}, {b.x - px(3), b.y - px(3)}, faded(onGold, 0.35f * alpha), px(6), px(1.2f));
     else d->AddRect(a, b, faded(mixed(line, gold, shine), (0.5f + 0.5f * shine) * alpha), px(cornerSmall), px(1.5f));
     feel();
-    if (hit) m_audio.play(Sound::Click);
+    if (hit) play("click", Sound::Click);
     return hit;
 }
 
@@ -58,6 +60,19 @@ bool Ui::twoLines(const char* label, const char* more, glm::vec2 size, bool prim
     return hit;
 }
 
+bool Ui::footBack(const char* label, float width) {
+    ImGui::Dummy({1, px(4)});
+    return calmButton(label, {width, 58});
+}
+bool Ui::footMore(const char* label, float width) {
+    ImGui::SameLine();
+    return button(label, {width, 58});
+}
+bool Ui::footMain(const char* label, float width) {
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - px(width));
+    return button(label, {width, 58}, true);
+}
+
 bool Ui::cross(const char* id, float size, const char* tip, bool sure) {
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const bool hit = ImGui::InvisibleButton(id, {size, size}, ImGuiButtonFlags_EnableNav);
@@ -65,7 +80,7 @@ bool Ui::cross(const char* id, float size, const char* tip, bool sure) {
     const ImVec2 mid{o.x + size / 2, o.y + size / 2};
     for (float side : {-1.f, 1.f}) ImGui::GetWindowDrawList()->AddLine({mid.x - px(7), mid.y - side * px(7)}, {mid.x + px(7), mid.y + side * px(7)}, col, px(3));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-    if (hit) m_audio.play(Sound::Click);
+    if (hit) play("click", Sound::Click);
     return hit;
 }
 
@@ -77,7 +92,7 @@ bool Ui::card(const char* id, glm::vec2 size, bool chosen, bool room, bool mine)
     if (chosen) d->AddRect({o.x - px(2), o.y - px(2)}, {e.x + px(2), e.y + px(2)}, faded(gold, 0.25f), px(corner + 2), px(5));
     d->AddRectFilled(o, e, chosen ? raised : mixed(look::card, raised, shine), px(corner));
     d->AddRect({o.x + px(1), o.y + px(1)}, {e.x - px(1), e.y - px(1)}, mine ? white : chosen ? gold : mixed(lineSoft, line, shine), px(corner), px(mine || chosen ? 3.f : 1.3f));
-    if (clicked && room) m_audio.play(Sound::Click);
+    if (clicked && room) play("click", Sound::Click);
     return clicked && room;
 }
 
@@ -90,7 +105,7 @@ bool Ui::tabs(const char* const* names, int count, int& now) {
     for (int i = 0; i < count; ++i) {
         ImGui::SetCursorScreenPos({o.x + w * float(i), o.y});
         ImGui::PushID(names[i]);
-        if (ImGui::InvisibleButton("tab", {w, h}, ImGuiButtonFlags_EnableNav) && now != i) now = i, m_audio.play(Sound::Click);
+        if (ImGui::InvisibleButton("tab", {w, h}, ImGuiButtonFlags_EnableNav) && now != i) now = i, play("click", Sound::Click);
         const float shine = feel();
         const bool on = now == i;
         const float x = o.x + w * float(i);
@@ -121,7 +136,7 @@ bool Ui::segment(const char* name, glm::vec2 size, bool on, bool mine) {
     if (on || mine) d->AddRect({o.x + in, o.y + in}, {e.x - in, e.y - in}, faded(mine ? white : gold, alpha), px(cornerSmall - 2), px(mine ? 3.f : 2.f));
     const float needs = wide(m_title, px(strong), name), t = px(strong) * glm::clamp((size.x - px(18)) / std::max(needs, 1.f), 0.6f, 1.f);
     text(d, m_title, t, {(o.x + e.x) / 2, (o.y + e.y - t) / 2}, faded(on ? gold : mixed(soft, white, shine), alpha), name, 0.5f, false);
-    if (hit) m_audio.play(Sound::Click);
+    if (hit) play("click", Sound::Click);
     return hit;
 }
 
@@ -172,7 +187,7 @@ int Ui::stepper(const char* id, int now, int least, int most, const std::string&
         d->AddRectFilled({c.x - r, c.y - r}, {c.x + r, c.y + r}, faded(mixed(raised, lit, shine), a), px(cornerSmall - 2));
         d->AddLine({c.x - px(7), c.y}, {c.x + px(7), c.y}, faded(white, a), px(3));
         if (side > 0) d->AddLine({c.x, c.y - px(7)}, {c.x, c.y + px(7)}, faded(white, a), px(3));
-        if (hit) now += side, m_audio.play(Sound::Click);
+        if (hit) now += side, play("click", Sound::Click);
     }
     ImGui::PopItemFlag();
     ImGui::PopStyleVar();
@@ -335,7 +350,31 @@ void Ui::keyNote(const std::string& s, ImU32 col) {
 
 void Ui::plate(ImDrawList* d, const Box& b, ImU32 fill, ImU32 edge, float round) {
     d->AddRectFilled({b.x0, b.y0}, {b.x1, b.y1}, fill, px(round));
+    if (const float h = b.height(), a = float(fill >> IM_COL32_A_SHIFT) / 255; h > px(40) && a > 0.5f) { // lit from above, darker at the foot, like the panels
+        const float in = px(round) * 0.45f, top = px(2);
+        const Colour light = faded(white, 0.085f * a), dark = faded(night, 0.42f * a);
+        d->AddRectFilledMultiColor({b.x0 + in, b.y0 + top}, {b.x1 - in, b.y0 + h * 0.55f}, light, light, faded(white, 0), faded(white, 0));
+        d->AddRectFilledMultiColor({b.x0 + in, b.y1 - h * 0.35f}, {b.x1 - in, b.y1 - top}, faded(night, 0), faded(night, 0), dark, dark);
+        d->AddLine({b.x0 + px(round) * 0.8f, b.y0 + px(2.2f)}, {b.x1 - px(round) * 0.8f, b.y0 + px(2.2f)}, faded(white, 0.16f * a), px(1.2f));
+    }
     if (edge >> IM_COL32_A_SHIFT) d->AddRect({b.x0, b.y0}, {b.x1, b.y1}, edge, px(round), px(1.4f));
+}
+
+void Ui::bar(ImDrawList* d, const Box& b, float part, ImU32 col, float trail, bool fromRight) {
+    const float h = b.height(), r = std::min(h * 0.5f, px(7)), a = float(col >> IM_COL32_A_SHIFT) / 255, w = b.width();
+    d->AddRectFilled({b.x0, b.y0}, {b.x1, b.y1}, faded(night, 0.92f * a), r);
+    d->AddLine({b.x0 + r, b.y0 + px(1)}, {b.x1 - r, b.y0 + px(1)}, faded(rgba(0, 0, 0), 0.55f * a), px(1.5f)); // a groove
+    auto at = [&](float k, Colour c) -> Box {
+        const Box f = fromRight ? Box{b.x1 - w * k, b.y0, b.x1, b.y1} : Box{b.x0, b.y0, b.x0 + w * k, b.y1};
+        d->AddRectFilled({f.x0, f.y0}, {f.x1, f.y1}, c, std::min(r, f.width() * 0.5f));
+        return f;
+    };
+    if (trail > part + 0.005f) at(std::min(trail, 1.f), faded(healthLost, a));
+    if (part <= 0.01f) return;
+    const Box f = at(std::min(part, 1.f), mixed(col, rgba(0, 0, 0, int(255 * a)), 0.30f)); // the dark foot
+    const float in = std::min(r, f.width() * 0.5f);
+    d->AddRectFilled({f.x0, f.y0}, {f.x1, f.y1 - h * 0.24f}, col, in);
+    if (f.width() > 3 * r) d->AddRectFilled({f.x0 + r * 0.7f, f.y0 + h * 0.13f}, {f.x1 - r * 0.7f, f.y0 + h * 0.34f}, faded(white, 0.34f * a), h * 0.1f); // a shine
 }
 
 void Ui::frame(ImDrawList* d, const Box& b) {

@@ -19,6 +19,25 @@ TEST(net_join_lobby_and_sandbox) {
     b.disconnect();
     REQUIRE(n.until(3, [&] { return a.roster.players.size() == 1; }));
 }
+TEST(net_long_names_stay_different_and_fit) {
+    Net n(config());
+    const std::string plain = "Ada von Hohenfel", umlaut = std::string(11, 'a') + "\u00e4bcd"; // the limit falls into the umlaut
+    REQUIRE(plain.size() == kMaxName && umlaut.size() == kMaxName);
+    Session& first = n.add(plain);
+    size_t count = 1;
+    for (const std::string& name : {plain, plain, umlaut, umlaut}) {
+        REQUIRE(n.until(3, [&] { return first.roster.players.size() == count; }));
+        n.add(name);
+        ++count;
+    }
+    REQUIRE(n.until(3, [&] { return first.roster.players.size() == count; }));
+    std::vector<std::string> names;
+    for (const RosterEntry& p : first.roster.players) {
+        CHECK(cleanName(p.name) == p.name); // as the night records read it again
+        names.push_back(p.name);
+    }
+    CHECK(names == (std::vector<std::string>{plain, "Ada von Hohe (2)", "Ada von Hohe (3)", umlaut, std::string(11, 'a') + " (2)"}));
+}
 TEST(net_password_full_server_and_version) {
     ServerConfig c = config();
     c.password = "hunter2";
@@ -521,6 +540,64 @@ TEST(net_a_gap_of_a_few_seconds_costs_nothing) {
     l.plug(l.a);
     play(6); // the reliable messages are sent again after a while
     CHECK(!lost && l.a.state == S::Match && l.a.place.token == token && l.n.server.playerCount() == 2);
+}
+// The inputs stop while a rock is charged. The server lets go of it, but nobody has seen the others anywhere else than they are
+TEST(net_a_rock_released_by_a_gap_flies_past_who_has_left) {
+    for (bool leaves : {true, false}) {
+        ServerConfig cfg = config("tdm");
+        cfg.rotation = {"pumpkin_hollow"};
+        Net n(cfg);
+        Session &a = n.add("A"), &b = n.add("B");
+        REQUIRE(n.until(8, [&] { return a.state == S::Lobby && b.state == S::Lobby; }));
+        a.setReady(true);
+        b.setReady(true);
+        REQUIRE(n.until(12, [&] { return a.state == S::Match && b.state == S::Match && a.view(1).phase == Phase::Playing; }));
+        World& w = n.server.match()->world;
+        Actor &thrower = w.actors[a.slot], &target = w.actors[b.slot];
+        thrower.core.pos = {-4, 0};
+        int t = 0;
+        n.run(1.5f, [&] {
+            InputCmd in;
+            in.aim = {3, 0};
+            if (t == 5) in.presses[in.pressCount++] = Element::Earth;
+            if (t >= 10) in.buttons |= BtnCast;
+            a.step(in);
+            thrower.protect = target.protect = 0;
+            target.core.pos = {-1.5f, 0};
+            ++t;
+            return false;
+        });
+        REQUIRE(thrower.core.cast == CastState::Charging);
+        const float health = target.health;
+        int gap = 0;
+        bool released = false;
+        n.run(1, [&] { // nothing from A any more
+            target.core.pos = leaves && ++gap > 8 ? vec2(-1.5f, 6) : vec2(-1.5f, 0);
+            released = released || thrower.core.cast == CastState::None;
+            return false;
+        });
+        CHECK(released && (target.health < health) == !leaves);
+    }
+}
+TEST(net_nothing_flies_on_after_the_connection_is_lost) {
+    Lost l;
+    int t = 0;
+    auto rocks = [&] {
+        const auto all = l.a.view(1).projectiles;
+        return std::count_if(all.begin(), all.end(), [&](const ProjectileState& p) { return p.owner == l.b.slot; });
+    };
+    REQUIRE(l.n.until(3, [&] {
+        InputCmd in;
+        in.aim = {0, 0};
+        if (t == 5) in.presses[in.pressCount++] = Element::Earth;
+        if (t >= 10 && t < 14) in.buttons |= BtnCast;
+        ++t;
+        l.a.step({}), l.b.step(in);
+        return rocks() == 1;
+    }));
+    l.pull(l.a);
+    REQUIRE(l.n.until(10, [&] { return l.a.state == S::Lost; }));
+    CHECK(rocks() == 0);
 }
 TEST(net_a_silent_server_is_noticed_in_the_lobby_too) {
     Lobby l(config("tdm"), 1);

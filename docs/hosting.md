@@ -4,9 +4,9 @@ Open a game from the menu when you play yourself, or run the server program on a
 
 ## From the menu
 
-**Host a game** starts the server inside the game. It ends when you leave.
+**With friends > Host a game** starts the server inside the game. It ends when you leave.
 
-- **Friends in your network** find the game under **Join a game**. If a firewall hides it, they type the address that your lobby shows under **Invite friends**.
+- **Friends in your network** find the game under **With friends > Join a game**. If a firewall hides it, they type the address that your lobby shows under **Invite friends**.
 - **Friends over the internet** need three steps. **Not in your network?** in the lobby shows them with your own numbers:
   1. Forward **UDP port 27500** to your computer in your router ("port forwarding", "NAT" or "virtual server").
   2. Allow the game in the firewall of your computer.
