@@ -23,8 +23,9 @@ enum class Sound {
 
 class Audio {
 public:
-    Audio(); // silent if there is no sound device
+    Audio(); // makes the sounds, in threads of its own
     ~Audio();
+    void start(); // waits until they are made and opens the sound device. Silent until then, and if there is none
     void setVolumes(float master, float effects, float ui, float music); // music 0: nothing of it is calculated
     void setListener(vec2 pos);
     void play(Sound s, float volume = 1, float pitch = 1);               // same volume everywhere (UI, own feedback)

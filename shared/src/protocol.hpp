@@ -9,7 +9,7 @@
 
 namespace wz {
 
-constexpr u32 kProtocolVersion = 21; // bump on any change to this file, PlayerCore or stepCore
+constexpr u32 kProtocolVersion = 22; // bump on any change to this file, PlayerCore or stepCore
 constexpr u16 kDefaultPort = 27500;
 constexpr u32 kLocalTimeout = 60000; // ms. Training: nothing gets lost within one computer, but a window can hang for a while when it is dragged
 

@@ -96,7 +96,7 @@ TEST(stats_mines_meteors_and_walls_remember_who_cast_them) {
     f.cast(0, {Shield, Arcane}, BtnCast, a + dir * 5.f);
     REQUIRE(!f.m.world.structures.empty());
     f.run(2);
-    f.cast(0, {Water}, BtnSelf, a); // something else in between
+    f.cast(0, {Life}, BtnSelf, a); // something else in between, which does not set them off
     f.place(1, f.m.world.structures[0].box.pos);
     f.run(0.2f);
     CHECK(f.of(key(Way::Forward, {Shield, Arcane})).hits == 1 && f.of(key(Way::Forward, {Shield, Arcane})).damage > 5);
@@ -388,14 +388,16 @@ TEST(net_stats_sandbox_leaves_no_file) {
     }
     CHECK(!fs::exists(t.path));
 }
-TEST(stats_setting_is_on_by_default_and_can_be_switched_off) {
-    CHECK(loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json").matchLog == "matches");
+TEST(settings_of_a_server_are_on_by_default_and_can_be_switched_off) { // statistics, records, and the vote on the bots
     TempFolder t;
     fs::create_directories(t.path);
-    std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"], "matchLog": ""})";
-    CHECK(loadServerConfig(t.path / "s.json").matchLog.empty());
-    std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"]})"; // a file from before
-    CHECK(loadServerConfig(t.path / "s.json").matchLog == "matches");
+    auto with = [&](const char* more) {
+        std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"])" << more << "}";
+        return loadServerConfig(t.path / "s.json");
+    };
+    for (const ServerConfig& c : {loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json"), with("")}) CHECK(c.matchLog == "matches" && c.nightRecords == "records/nights.json" && c.voteBots); // ours, and a file from before
+    const ServerConfig off = with(R"(, "matchLog": "", "nightRecords": "", "voteBots": false)");
+    CHECK(off.matchLog.empty() && off.nightRecords.empty() && !off.voteBots);
 }
 
 // ---------------------------------------------------------------- summary
@@ -435,11 +437,12 @@ TEST(stats_summary_options_and_strange_files) {
     s.add(small("b_map", "blue", 3, 1));
     std::string t = printed(s);
     CHECK(s.matches() == 2 && t.find("balance files changed") != std::string::npos && t.find("Lightning") != std::string::npos); // also what nobody uses
-    int refused = 0;
-    json broken = small("a_map", "blue", 3, 1);
-    broken["spells"][1].erase("casts");
-    for (const json& j : {json(), json::array(), json{{"format", 2}}, json{{"format", 1}}, broken}) try { s.add(j); } catch (const std::exception&) { ++refused; }
-    CHECK(refused == 5 && printed(s) == t);
+    std::vector<json> strange{json(), json::array(), json{{"format", 2}}, json{{"format", 1}}, small("a_map", "blue", 3, 1)};
+    strange.back()["spells"][1].erase("casts");
+    for (const char* time : {"", "yesterday", "2026-03-04", "2026-03-04T20:00:00", "2026-03-04T20:00:00Zz"}) strange.push_back(small("a_map", "blue", 3, 1)), strange.back()["started"] = time;
+    size_t refused = 0;
+    for (const json& j : strange) try { s.add(j); } catch (const std::exception&) { ++refused; }
+    CHECK(refused == strange.size() && s.matches() == 2 && printed(s) == t);
     CHECK(printed(Summary({})).find("0 matches") == 0);
 }
 TEST(stats_summary_reads_real_files) {
@@ -463,13 +466,3 @@ TEST(stats_days_are_those_of_this_computer) {
     CHECK(s.matches() == 1 && next.matches() == 0 && t.find("2026-03-05 to 2026-03-05") != std::string::npos);
 }
 #endif
-TEST(stats_a_strange_time_is_a_damaged_file) {
-    Summary s({});
-    int refused = 0;
-    for (const char* t : {"", "yesterday", "2026-03-04", "2026-03-04T20:00:00", "2026-03-04T20:00:00Zz"}) {
-        json j = small("a_map", "blue", 3, 1);
-        j["started"] = t;
-        try { s.add(j); } catch (const std::exception&) { ++refused; }
-    }
-    CHECK(refused == 5 && s.matches() == 0);
-}

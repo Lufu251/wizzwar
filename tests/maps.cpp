@@ -177,17 +177,17 @@ TEST(maps_have_no_spot_that_is_safe_from_all_sides) {
 TEST(maps_have_spawns_that_are_protected_and_apart) {
     for (const std::string& id : mapsForTwoSides()) {
         Arena a = loadMap(id);
-        if (a.size == MapSize::Duel) continue;
+        const bool small = a.size == MapSize::Duel; // too small to hide everyone
         for (const Spawn& s : a.teamSpawns[0])
             for (const Spawn& t : a.teamSpawns[1]) {
-                bool seen = a.lineOfSight(s.pos, t.pos);
+                bool seen = !small && a.lineOfSight(s.pos, t.pos);
                 if (seen) std::printf("    %s: spawn %.1f %.1f sees enemy spawn %.1f %.1f\n", id.c_str(), s.pos.x, s.pos.y, t.pos.x, t.pos.y);
-                CHECK(!seen && glm::length(s.pos - t.pos) > 45);
+                CHECK(!seen && glm::length(s.pos - t.pos) > (small ? 25 : 45));
             }
         for (size_t i = 0; i < a.ffaSpawns.size(); ++i)
             for (size_t j = 0; j < i; ++j) {
                 float d = glm::length(a.ffaSpawns[i].pos - a.ffaSpawns[j].pos);
-                bool ok = d > 15 && (d > 17 + 2 || !a.lineOfSight(a.ffaSpawns[i].pos, a.ffaSpawns[j].pos)); // beyond the reach of a beam, or behind cover
+                bool ok = small ? d > 8 : d > 15 && (d > 17 + 2 || !a.lineOfSight(a.ffaSpawns[i].pos, a.ffaSpawns[j].pos)); // beyond the reach of a beam, or behind cover
                 if (!ok) std::printf("    %s: starting places %.1f %.1f and %.1f %.1f are %.1f apart\n", id.c_str(), a.ffaSpawns[i].pos.x, a.ffaSpawns[i].pos.y, a.ffaSpawns[j].pos.x, a.ffaSpawns[j].pos.y, d);
                 CHECK(ok);
             }
@@ -200,6 +200,8 @@ TEST(maps_are_the_same_for_both_teams) {
             vec2 p = -o.box.pos;
             CHECK(std::any_of(a.obstacles.begin(), a.obstacles.end(), [&](const Obstacle& q) { return glm::length(q.box.pos - p) < 0.01f && glm::length(q.box.half - o.box.half) < 0.01f && q.low == o.low && q.gap == o.gap; }));
         }
+        CHECK(a.obstacles.size() > (id == "moonwell" || id == "frostmere" ? 2 : 10)); // these two are open on purpose
+        for (const Spawn& s : a.teamSpawns[0]) CHECK(std::any_of(a.teamSpawns[1].begin(), a.teamSpawns[1].end(), [&](const Spawn& t) { return glm::length(t.pos + s.pos) < 0.01f; }));
         for (vec2 p : a.points) CHECK(std::any_of(a.points.begin(), a.points.end(), [&](vec2 q) { return glm::length(p + q) < 0.01f; }));
     }
 }

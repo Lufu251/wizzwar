@@ -377,7 +377,7 @@ static void advance(PlayerCore& p, const InputCmd& in, const StepEnv& env, std::
             p.queue.clear();
             switch (forwardForm(s)) {
             case Form::Barrier: emit(CastKind::Structure, s); p.cooldown = gd.castCooldown; break;
-            case Form::Lightning: emit(CastKind::Lightning, s); p.cooldown = gd.lightning.cooldown; break;
+            case Form::Lightning: emit(CastKind::Lightning, s); p.cooldown = gd.castCooldown; break;
             case Form::Projectile: p.cast = CastState::Charging; p.spell = s; p.castTime = 0; break;
             case Form::Beam: p.cast = CastState::Beam; p.spell = s; p.castTime = 0; emit(CastKind::SustainStart, s); break;
             case Form::Spray: p.cast = CastState::Spray; p.spell = s; p.castTime = 0; emit(CastKind::SustainStart, s); break;

@@ -83,17 +83,23 @@ TEST(shrinking_circle_forces_a_result) {
     run(m, testData().lws.shrinkDuration + 60);
     CHECK(m.round > 1 || m.phase == Phase::RoundEnd);
 }
-TEST(sandbox_has_dummies_that_come_back) {
-    Match m(testData(), loadMap("sunken_courtyard"), Mode::Sandbox, {}, {{0, 0}}, 1);
-    m.tick();
-    CHECK(m.phase == Phase::Playing);
-    u8 d = kMaxPlayers;
-    CHECK(m.world.actors[d].dummy);
-    slay(m, d, 0);
-    m.tick();
-    CHECK(!m.world.actors[d].core.alive);
-    run(m, testData().sandbox.dummyRespawnDelay + 0.1f);
-    CHECK(m.world.actors[d].core.alive);
+TEST(sandbox_has_dummies_close_by_that_come_back) {
+    for (const char* map : {"sunken_courtyard", "pumpkin_hollow"}) {
+        Match m(testData(), loadMap(map), Mode::Sandbox, {}, {{0, 0}}, 1);
+        float nearest = 1000;
+        for (const Actor& a : m.world.actors)
+            if (a.used && a.dummy) nearest = std::min(nearest, glm::length(a.core.pos - m.world.actors[0].core.pos));
+        CHECK(nearest > 2 && nearest < 10);
+        m.tick();
+        CHECK(m.phase == Phase::Playing);
+        const Actor& dummy = m.world.actors[kMaxPlayers];
+        CHECK(dummy.dummy);
+        slay(m, kMaxPlayers, 0);
+        m.tick();
+        CHECK(!dummy.core.alive);
+        run(m, testData().sandbox.dummyRespawnDelay + 0.1f);
+        CHECK(dummy.core.alive);
+    }
 }
 TEST(match_ends_when_a_side_is_empty) {
     Match m(testData(), loadMap("sunken_courtyard"), Mode::TeamDeathmatch, {}, {{0, 0}, {1, 1}}, 1);
@@ -104,16 +110,6 @@ TEST(match_ends_when_a_side_is_empty) {
     m.removePlayer(0);
     m.tick();
     CHECK(m.finished());
-}
-
-TEST(sandbox_player_starts_next_to_the_dummies) {
-    for (const char* map : {"sunken_courtyard", "pumpkin_hollow"}) {
-        Match m(testData(), loadMap(map), Mode::Sandbox, {}, {{0, 0}}, 1);
-        float nearest = 1000;
-        for (const Actor& a : m.world.actors)
-            if (a.used && a.dummy) nearest = std::min(nearest, glm::length(a.core.pos - m.world.actors[0].core.pos));
-        CHECK(nearest > 2 && nearest < 10);
-    }
 }
 
 TEST(team_kill_by_a_reflected_beam_is_not_punished) {
@@ -141,35 +137,48 @@ struct Duel { // two teams of two, or four single wizards, right after the count
     }
     int deaths() { return int(std::count_if(m.world.events.begin(), m.world.events.end(), [](const GameEvent& e) { return e.type == EventType::Death; })); }
 };
-TEST(leaving_after_an_enemy_hit_is_exactly_one_kill) {
-    for (bool lost : {false, true}) {
-        Duel d;
-        d.m.world.damage(0, 2, 10);
-        run(d.m, 2);
-        lost ? d.m.leaveField(0) : d.m.removePlayer(0);
-        CHECK(d.m.teamScore[1] == 1 && d.m.teamScore[0] == 0 && d.m.stats[2].kills == 1 && d.deaths() == 1);
-        CHECK(d.m.stats[0].deaths == (lost ? 1 : 0)); // who gives up the place has no score left
-        CHECK(d.m.world.actors[0].used && !d.m.world.actors[0].core.alive); // everyone can see it
-        run(d.m, World::kBodyStays + 0.1f);
-        CHECK(!d.m.world.actors[0].used);
-        run(d.m, 10);
-        d.m.removePlayer(0); // the time runs out
-        d.m.tick();
-        CHECK(d.m.teamScore[1] == 1 && d.m.stats[2].kills == 1 && d.deaths() == 1);
-    }
-}
-TEST(leaving_without_a_fresh_enemy_hit_is_no_kill) {
-    auto check = [](Duel& d) {
-        d.m.world.events.clear();
-        d.m.leaveField(0);
-        CHECK(d.m.teamScore[0] == 0 && d.m.teamScore[1] == 0 && d.m.stats[0].deaths == 0 && d.deaths() == 0 && !d.m.world.actors[0].used);
-        for (const PlayerStats& s : d.m.stats) CHECK(s.kills == 0);
+TEST(leaving_is_exactly_one_kill_for_the_last_enemy_who_hit) {
+    constexpr u8 none = kNoActor;
+    constexpr Mode Tdm = Mode::TeamDeathmatch;
+    // Wizard 0 leaves. 1 is a friend, 2 and 3 are enemies
+    struct { const char* name; Mode mode; std::vector<u8> hitBy; float wait; u8 leavesFirst, killer; } cases[] = {
+        {"an enemy", Tdm, {2}, 2, none, 2},
+        {"an enemy, then a friend", Tdm, {2, 1}, 0, none, 2},
+        {"an enemy in Capture", Mode::Capture, {2}, 0, none, 2},
+        {"anybody where everyone is an enemy", Mode::LastWizardStanding, {1}, 0, none, 1},
+        {"nobody", Tdm, {}, 0, none, none},
+        {"a friend", Tdm, {1}, 0, none, none},
+        {"themselves", Tdm, {0}, 0, none, none},
+        {"too long ago", Tdm, {2}, testData().wizard.killCreditTime + 0.1f, none, none},
+        {"an enemy who is gone too", Tdm, {2}, 0, 2, none},
     };
-    { Duel d; check(d); } // nobody hit them
-    { Duel d; d.m.world.damage(0, 1, 10); check(d); } // a teammate
-    { Duel d; d.m.world.damage(0, 0, 10); check(d); } // themselves
-    { Duel d; d.m.world.damage(0, 2, 10); run(d.m, testData().wizard.killCreditTime + 0.1f); check(d); } // too long ago
-    { Duel d; d.m.world.damage(0, 2, 10); d.m.removePlayer(2); check(d); } // the enemy is gone too
+    for (auto& c : cases)
+        for (bool lost : {false, true}) { // on purpose, or the connection
+            const int before = g_failures;
+            Duel d(c.mode);
+            for (u8 by : c.hitBy) d.m.world.damage(0, by, 10), run(d.m, 1);
+            run(d.m, c.wait);
+            if (c.leavesFirst != none) d.m.removePlayer(c.leavesFirst);
+            d.m.world.events.clear();
+            lost ? d.m.leaveField(0) : d.m.removePlayer(0);
+            const bool kill = c.killer != none;
+            const Actor& a = d.m.world.actors[0];
+            auto counted = [&] {
+                for (u8 i = 0; i < 4; ++i) CHECK(d.m.stats[i].kills == (i == c.killer));
+                if (c.mode == Tdm) CHECK(d.m.teamScore[1] == int(kill) && d.m.teamScore[0] == 0);
+                CHECK(d.deaths() == int(kill));
+            };
+            counted();
+            CHECK(d.m.stats[0].deaths == int(kill && lost)); // who gives up the place has no score left
+            CHECK(a.used == kill && !(a.used && a.core.alive)); // everyone can see it
+            run(d.m, World::kBodyStays + 0.1f);
+            CHECK(!a.used);
+            run(d.m, 10);
+            d.m.removePlayer(0); // the time runs out
+            d.m.tick();
+            counted();
+            if (g_failures != before) std::printf("    hit by: %s, %s\n", c.name, lost ? "connection lost" : "left");
+        }
     // Already dead: that kill was counted
     Duel d;
     slay(d.m, 0, 2);
@@ -177,29 +186,11 @@ TEST(leaving_without_a_fresh_enemy_hit_is_no_kill) {
     d.m.leaveField(0);
     CHECK(d.m.teamScore[1] == 1 && d.m.stats[2].kills == 1 && d.m.stats[0].deaths == 1 && d.deaths() == 1);
     // Outside of the fight
-    Match m(testData(), loadMap("sunken_courtyard"), Mode::TeamDeathmatch, {}, {{0, 0}, {1, 1}, {2, 0}}, 1);
+    Match m(testData(), loadMap("sunken_courtyard"), Tdm, {}, {{0, 0}, {1, 1}, {2, 0}}, 1);
     m.world.actors[0].lastEnemy = 1;
     m.world.actors[0].lastEnemyAge = 0;
     m.leaveField(0);
     CHECK(m.phase == Phase::Countdown && m.teamScore[1] == 0 && m.stats[1].kills == 0);
-}
-TEST(a_teammate_does_not_wipe_out_the_enemys_hit) {
-    Duel d;
-    d.m.world.damage(0, 2, 10);
-    run(d.m, 1);
-    d.m.world.damage(0, 1, 10);
-    d.m.leaveField(0);
-    CHECK(d.m.teamScore[1] == 1 && d.m.teamScore[0] == 0 && d.m.stats[2].kills == 1 && d.m.stats[1].kills == 0);
-}
-TEST(leaving_is_a_kill_in_the_other_modes_too) {
-    Duel l(Mode::LastWizardStanding);
-    l.m.world.damage(0, 1, 10); // here everyone is an enemy
-    l.m.leaveField(0);
-    CHECK(l.m.stats[1].kills == 1 && l.m.stats[0].deaths == 1);
-    Duel c(Mode::Capture);
-    c.m.world.damage(0, 2, 10);
-    c.m.removePlayer(0);
-    CHECK(c.m.stats[2].kills == 1);
 }
 TEST(a_reserved_place_keeps_score_and_team_and_the_match_going) {
     Duel d(Mode::TeamDeathmatch, {{0, 0}, {1, 1}});

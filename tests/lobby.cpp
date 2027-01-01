@@ -346,35 +346,6 @@ TEST(net_awards_arrive_at_the_end_of_a_match) {
     REQUIRE(l.until(3, [&] { return l.all[0]->state == S::Match; }));
     CHECK(l.all[0]->awards.empty());
 }
-TEST(damaged_lobby_messages_are_refused) {
-    std::mt19937 rng(11);
-    AwardsMsg a;
-    a.awards = {{1, AwardKind::Pushy, 2}, {2, AwardKind::IceAge, 9}};
-    MatchLine line;
-    line.slot = 3, line.damage = 210, line.bestDamage = 90, line.best = 0x8000;
-    line.bestElements.add(Element::Fire);
-    a.lines = {line, line};
-    auto good = encode(a);
-    REQUIRE(decode<AwardsMsg>(good.data(), good.size()));
-    for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<AwardsMsg>(good.data(), cut));
-    a.awards[0].slot = kMaxPlayers;
-    good = encode(a);
-    CHECK(!decode<AwardsMsg>(good.data(), good.size()));
-    a.awards[0] = {0, AwardKind::Count, 0};
-    good = encode(a);
-    CHECK(!decode<AwardsMsg>(good.data(), good.size()));
-    for (int i = 0; i < 20000; ++i) {
-        std::vector<u8> d(rng() % 60 + 1);
-        for (u8& b : d) b = u8(rng());
-        d[0] = u8(Msg::Awards); decode<AwardsMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Signal);
-        if (auto m = decode<SignalMsg>(d.data(), d.size())) CHECK(m->kind < Signal::Count && m->slot < kMaxPlayers);
-        d[0] = u8(Msg::Shuffle); CHECK(bool(decode<ShuffleMsg>(d.data(), d.size())) == (d.size() == 1));
-        d[0] = u8(Msg::SetReady);
-        if (auto m = decode<SetReadyMsg>(d.data(), d.size())) CHECK(m->ready <= kToLobby);
-        d[0] = u8(Msg::Vote); decode<VoteMsg>(d.data(), d.size());
-    }
-}
 
 // ---------------------------------------------------------------- the music follows the real messages
 

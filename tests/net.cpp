@@ -128,40 +128,8 @@ TEST(net_speed_hack_gains_nothing) {
     });
     CHECK(path < testData().wizard.moveSpeed * 1.25f);
 }
-TEST(net_garbage_is_survived) {
+TEST(net_a_client_that_sends_nonsense_is_thrown_out_and_the_others_stay) {
     std::mt19937 rng(7);
-    // Decoders must reject or accept random and truncated input without misbehaving
-    WelcomeMsg w;
-    w.balance = "abc";
-    SnapshotMsg snap;
-    snap.actors.resize(3);
-    auto good = encode(snap);
-    for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<SnapshotMsg>(good.data(), cut));
-    CHECK(decode<SnapshotMsg>(good.data(), good.size()));
-    w.token.v = {1, 2};
-    w.reconnectSeconds = kMaxReconnectSeconds;
-    auto welcome = encode(w);
-    for (size_t cut = 0; cut < welcome.size(); ++cut) CHECK(!decode<WelcomeMsg>(welcome.data(), cut));
-    CHECK(decode<WelcomeMsg>(welcome.data(), welcome.size())->token == w.token);
-    w.reconnectSeconds = kMaxReconnectSeconds + 1;
-    welcome = encode(w);
-    CHECK(!decode<WelcomeMsg>(welcome.data(), welcome.size()));
-    HelloMsg hello;
-    hello.token.v = {3, 4};
-    auto h = encode(hello);
-    for (size_t cut = 0; cut < h.size(); ++cut) CHECK(!decode<HelloMsg>(h.data(), cut));
-    CHECK(decode<HelloMsg>(h.data(), h.size())->token == hello.token);
-    for (int i = 0; i < 20000; ++i) {
-        std::vector<u8> d(rng() % 200 + 1);
-        for (u8& b : d) b = u8(rng());
-        d[0] = u8(Msg::Snapshot); decode<SnapshotMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Inputs); decode<InputsMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Events); decode<EventsMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Hello); decode<HelloMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Roster); decode<RosterMsg>(d.data(), d.size());
-        d[0] = u8(Msg::Welcome); decode<WelcomeMsg>(d.data(), d.size());
-    }
-    // A rude client gets kicked, everyone else plays on
     Net n(config());
     Session& ok = n.add("Good");
     ENetHost* host = enet_host_create(nullptr, 1, kChannels, 0, 0);

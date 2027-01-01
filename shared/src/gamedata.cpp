@@ -110,8 +110,7 @@ GameData parseGameData(const std::string& text) {
         {
             const json& j = sec(f, "forms", "lightning");
             d.lightning = {num(j, "range", 1, R), num(j, "coneDegrees", 1, 180) * kDeg, num(j, "jumpRange", 0, R),
-                           int(num(j, "maxTargets", 1, 16)), num(j, "jumpFalloff", 0, 1), num(j, "damageScale", 0, 50),
-                           num(j, "cooldown", 0.05f, 30)};
+                           int(num(j, "maxTargets", 1, 16)), num(j, "jumpFalloff", 0, 1), num(j, "damageScale", 0, 50)};
         }
         {
             const json& j = sec(f, "forms", "spray");
@@ -147,18 +146,17 @@ GameData parseGameData(const std::string& text) {
         {
             const json& j = sec(f, "forms", "solidWall");
             d.solidWall.frailty = num(j, "otherDamage", 0, 50);
-            d.breaking = {num(j, "breakRadius", 0, 20)};
+            d.breaking = {num(j, "breakRadius", 0, 20), num(j, "breakHealScale", 0, 50)};
         }
         {
             const json& j = sec(f, "forms", "mines");
             d.mine = {num(j, "health", 1, 10000), num(j, "duration", 0.1f, 120), num(j, "radius", 1, 20), 0.3f};
-            d.mines = {int(num(j, "count", 1, 8)), num(j, "armTime", 0, 10)};
+            d.mines = {int(num(j, "count", 1, 8)), num(j, "armTime", 0, 10), num(j, "healScale", 0, 50)};
             const json& types = child(j, "types");
             for (Element e : {Element::Arcane, Element::Life, Element::Fire, Element::Steam, Element::Water, Element::Cold, Element::Lightning}) {
                 const json& t = sec(types, "forms/mines/types", elementName(e));
                 auto& m = d.mineTypes[size_t(e)];
-                m = {num(t, "triggerRadius", 0.1f, 10), num(t, "blastRadius", 0.1f, 20), num(t, "damageScale", 0, 50), num(t, "knockback", 0, 20), 0, 0, 0, 0, 0};
-                if (e == Element::Cold) m.freeze = num(t, "freeze", 0, 10);
+                m = {num(t, "triggerRadius", 0.1f, 10), num(t, "blastRadius", 0.1f, 20), num(t, "damageScale", 0, 50), num(t, "knockback", 0, 20), 0, 0, 0, 0, e == Element::Cold};
                 if (e == Element::Lightning) m.bolts = int(num(t, "bolts", 1, 16));
                 if (e == Element::Fire || e == Element::Steam)
                     m.fieldRadius = num(t, "fieldRadius", 0.1f, 20), m.fieldDuration = num(t, "fieldDuration", 0.1f, 60), m.fieldScale = num(t, "fieldDamageScale", 0, 50);
@@ -193,7 +191,7 @@ GameData parseGameData(const std::string& text) {
             d.meteor = {num(j, "range", 0, R), num(j, "radius", 0, R), num(j, "duration", 0, 30), num(j, "interval", 0.05f, 30),
                         num(j, "fallTime", 0.05f, 10), num(j, "blastRadius", 0.1f, 20), num(j, "damageScale", 0, 50)};
         }
-        { const json& j = sec(m, "magicks", "frostNova"); d.nova = {num(j, "radius", 0, R), num(j, "damageScale", 0, 50), num(j, "freezeDuration", 0, 10)}; }
+        { const json& j = sec(m, "magicks", "frostNova"); d.nova = {num(j, "radius", 0, R), num(j, "damageScale", 0, 50)}; }
         { const json& j = sec(m, "magicks", "swap"); d.swap = {num(j, "range", 0.1f, R), num(j, "aimRadius", 0.1f, R)}; }
         { const json& j = sec(m, "magicks", "thunderbolt"); d.thunderbolt = {num(j, "range", 0.1f, R), num(j, "delay", 0.05f, 10), num(j, "radius", 0.1f, 20), num(j, "damageScale", 0, 50)}; }
         { const json& j = sec(m, "magicks", "blizzard"); d.blizzard = {num(j, "range", 0.1f, R), num(j, "radius", 0.1f, R), num(j, "duration", 0.1f, 30), num(j, "damageScale", 0, 50)}; }

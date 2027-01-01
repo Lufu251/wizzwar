@@ -48,11 +48,11 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool circle = fal
         break;
     case StructureKind::SolidWall: {
         o.shape = SpellShape::Wall;
-        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration), s.has(Ice) ? "Water and Cold do nothing to it" : "Only rocks need long to break it"};
+        o.facts = {"Stops wizards and every spell", std::format("{}, {:.0f} s", where, d.duration), s.has(Earth) ? "Only rocks need long. Water breaks it at once" : "Fire breaks it soon, Water and Cold do nothing"};
         if (const ElementSet extra = wallExtras(s); !extra.empty()) {
             o.damage = o.damageMost = damageOf(extra, gd, d.damageScale);
-            o.healing = healOf(extra, gd);
-            o.facts.push_back(std::format("Bursts when it breaks or ends: {:.1f} m, you too", gd.breaking.radius));
+            o.healing = healOf(extra, gd, gd.breaking.healScale);
+            o.facts.push_back(std::format("Every piece bursts when it breaks or ends: {:.1f} m, you too", gd.breaking.radius));
         }
         break;
     }
@@ -70,14 +70,14 @@ static Outcome shield(const ElementSet& s, const GameData& gd, bool circle = fal
         for (int i = 0; i < rest.n; ++i)
             if (rest.e[size_t(i)] != Life) harm.add(rest.e[size_t(i)]);
         o.damage = o.damageMost = damageOf(harm, gd, type.damageScale);
-        o.healing = healOf(s, gd);
+        o.healing = healOf(s, gd, gd.mines.healScale);
         o.name += "s";
         o.facts = {std::format("{} mines, {:.0f} s", gd.mines.count, d.duration), where};
         if (type.fieldDuration > 0) o.facts.push_back(std::format("The ground stays dangerous for {:.0f} s", type.fieldDuration));
-        if (type.freeze > 0) o.facts.push_back("Freezes, wet or not");
+        if (type.freezes) o.facts.push_back("Freezes, wet or not");
         if (type.knockback > 0) o.facts.push_back("Throws everyone away");
         if (type.bolts > 0) o.facts.push_back(std::format("Strikes up to {} wizards, you too", type.bolts));
-        if (s.has(Life)) o.facts.push_back(harm.empty() ? "Heals whoever steps on one, enemies too" : "Heals and harms everyone, you too");
+        if (s.has(Life)) o.facts.push_back(harm.empty() ? "Each heals everyone close by, enemies too" : "Heals and harms everyone, you too");
     }
     }
     addNumbers(o);
@@ -121,7 +121,7 @@ Outcome castForward(const ElementSet& s, const GameData& gd) {
     case Form::Lightning:
         o.shape = SpellShape::Lightning;
         o.damage = o.damageMost = damageOf(s, gd, gd.lightning.damageScale);
-        o.facts = {std::format("Jumps to {} wizards, friends too", gd.lightning.maxTargets), std::format("Always hits, up to {}. Then {:.1f} s pause", metres(gd.lightning.range), gd.lightning.cooldown)};
+        o.facts = {std::format("Hits up to {} wizards, friends too", gd.lightning.maxTargets), std::format("Always hits, up to {}", metres(gd.lightning.range))};
         break;
     case Form::Spray:
         o.shape = SpellShape::Spray;
@@ -205,7 +205,7 @@ const char* magickText(Magick m) {
         "jump towards the cursor",
         "run faster for a few seconds",
         "burning rocks rain down at the cursor, on you too",
-        "freezes everyone around you",
+        "freezes the wet around you, and chills everyone else",
         "trade places with the wizard at the cursor",
         "after a moment, lightning strikes the cursor. Worst for the wet. You too",
         "a cold storm that chills. The wet freeze if they stay in it. You too",

@@ -302,7 +302,7 @@ void World::hit(u8 id, u8 attacker, const Payload& p, float scale, vec2 dir, flo
         if (affects(Cold)) a.burn = 0;
         if (safe) {
         } else if (affects(Cold) && wasWet && a.freezeImmune <= 0 && (a.frost += dt > 0 ? dt / gd.frozen.buildUp : gd.frozen.hitShare * p.frost) > 0.999f) {
-            freeze(id, attacker, gd.frozen.duration);
+            freeze(id, attacker);
         } else {
             a.thaw = affects(Cold) ? gd.frozen.thaw : a.thaw;
             a.core.chill = std::max(a.core.chill, affects(Cold) ? gd.chilled.duration : gd.chilled.duration * 0.4f);
@@ -366,13 +366,13 @@ void World::countHit(u8 id, u8 attacker) {
     if (stats && attacker != kNoActor) stats->hit(m_cause, {attacker, id, friends(id, attacker), friends(m_cause.mirror, id)});
 }
 
-// The same for everything that freezes: enough frost on the Wet, and Frost Nova and Cold mines, which do it at once.
-void World::freeze(u8 id, u8 attacker, float duration) {
+// The same for everything that freezes, and equally long: enough frost on the Wet, Frost Nova on the Wet at once, and Cold mines on everyone.
+void World::freeze(u8 id, u8 attacker) {
     Actor& a = actors[id];
     if (!a.core.alive || a.protect > 0 || friendlyPhase || a.freezeImmune > 0 || sheltered(id) || resistance(id, Element::Cold) > 0) return;
-    a.core.freeze = duration;
+    a.core.freeze = gd.frozen.duration;
     a.wet = a.frost = a.core.chill = 0;
-    a.freezeImmune = duration + gd.frozen.immunity;
+    a.freezeImmune = gd.frozen.duration + gd.frozen.immunity;
     emit(EventType::Freeze, id, a.core.pos);
     countHit(id, attacker);
     if (PlayerRecord* p = stats && !friends(id, attacker) ? stats->player(attacker) : nullptr) ++p->freezes;
@@ -390,10 +390,7 @@ void World::blast(vec2 pos, float radius, u8 owner, const Payload& p, float scal
         hit(i, owner, p, scale * falloff, len > 0.01f ? d / len : vec2(1, 0), knock * falloff);
     }
     for (Structure& s : structures)
-        if (distanceTo(s.box, pos) < radius) {
-            if (s.kind == StructureKind::Mine && s.owner == owner) continue; // do not chain through a whole own minefield
-            damageStructure(s, p, scale);
-        }
+        if (distanceTo(s.box, pos) < radius) damageStructure(s, p, scale);
 }
 
 // ---------------------------------------------------------------- queries
@@ -495,8 +492,8 @@ void World::castMagick(u8 id, const CastEvent& c) {
         blast(c.pos, gd.nova.radius, id, payload(c.spell), gd.nova.damageScale, 0, false);
         for (u8 i = 0; i < kMaxActors; ++i) {
             const Actor& t = actors[i];
-            if (i == id || !t.used || glm::length(t.core.pos - c.pos) > gd.nova.radius + girth(i) || !canReach(c.pos, t.core.pos)) continue;
-            freeze(i, id, gd.nova.freezeDuration);
+            if (i == id || !t.used || t.wet <= 0 || glm::length(t.core.pos - c.pos) > gd.nova.radius + girth(i) || !canReach(c.pos, t.core.pos)) continue;
+            freeze(i, id); // the dry are only chilled, by the blast
         }
         break;
     case Magick::Swap: { // the caster is already there
@@ -689,8 +686,15 @@ void World::sustain(u8 id) {
         int first; // what stands in the way of its middle
         blockDistance(from, dir, range, &first);
         if (first >= 0) damageStructure(structures[first], p, gd.spray.damageScale * (structures[first].solid() ? 1.f : gd.barriers.sprayFrailty) * kDt);
+        std::vector<int> touched; // solid walls, wherever the cone meets them
+        for (float k : {-1.f, -0.5f, 0.f, 0.5f, 1.f}) {
+            int wall;
+            blockDistance(from, dirFromAngle(a.core.facing + k * gd.spray.cone / 2), range, &wall);
+            if (wall >= 0 && structures[size_t(wall)].solid() && std::find(touched.begin(), touched.end(), wall) == touched.end()) touched.push_back(wall);
+        }
+        for (int i : touched) weaken(structures[size_t(i)], a.core.spell);
         for (Structure& s : structures) {
-            if (s.kind == StructureKind::Mine && s.owner != id && within(s.box.pos, s.box.half.x, s.box.half.x)) damageStructure(s, p, gd.spray.damageScale * kDt);
+            if (s.kind == StructureKind::Mine && within(s.box.pos, s.box.half.x, s.box.half.x)) damageStructure(s, p, gd.spray.damageScale * kDt);
             else if (s.kind == StructureKind::Field && within(s.box.pos, s.box.half.x, s.box.half.x)) putOut(s, a.core.spell);
             else if (s.kind == StructureKind::StormWall) { // long and thin: any part of it will do
                 constexpr float kParts[] = {0, -0.8f, 0.8f};
@@ -711,6 +715,10 @@ void World::damageStructure(Structure& s, float amount) {
 void World::damageStructure(Structure& s, const Payload& p, float scale) {
     float all = payloadDamage(p);
     const float stone = gd.elements[int(Element::Earth)].damage * p.mag[int(Element::Earth)];
+    if (s.kind == StructureKind::SolidWall && s.spell.has(Element::Earth) && p.mag[int(Element::Water)] > 0 && scale > 0) {
+        s.health = 0; // washed away at once
+        return;
+    }
     if (s.kind == StructureKind::SolidWall && s.spell.has(Element::Ice))
         for (Element e : {Element::Water, Element::Cold, Element::Ice}) all -= gd.elements[int(e)].damage * p.mag[int(e)];
     damageStructure(s, (s.kind == StructureKind::SolidWall ? stone + (all - stone) * gd.solidWall.frailty : all) * scale);
@@ -725,6 +733,12 @@ void World::putOut(Structure& s, const ElementSet& spray) {
         s.health -= full * kDt * gd.stack(n) / gd.spray.putOutTime;
         s.putOut = s.health <= 0;
     }
+}
+
+// Solid walls: Water brings down stone at once, and what ends one of its elements breaks any wall soon. What is in it bursts out as always. For one tick of a spray or of rain
+void World::weaken(Structure& s, const ElementSet& spray) {
+    if (s.spell.has(Element::Earth) && spray.has(Element::Water)) s.health = 0;
+    else if (const int n = putsOut(spray, s.spell); n > 0) s.health -= gd.solidWall.health * kDt * gd.stack(n) / gd.spray.putOutTime;
 }
 
 void World::removeDeadStructures() {
@@ -753,36 +767,25 @@ void World::removeDeadStructures() {
     }
 }
 
-// Takes no sides, like a mine. Everyone is struck once by each wall, however many of its pieces broke: by the one that is worst for them
+// Takes no sides, like a mine, and every piece bursts for itself: whoever is close to several of them gets the healing and the harm of each
 void World::burstWalls(const std::vector<Structure>& pieces) {
-    const float radius = gd.breaking.radius;
-    auto share = [&](float away) { return 1.f - 0.5f * glm::clamp(away / radius, 0.f, 1.f); }; // half at the rim
-    std::vector<u32> done;
-    for (const Structure& first : pieces) {
-        if (std::find(done.begin(), done.end(), first.cause.id) != done.end()) continue;
-        done.push_back(first.cause.id);
-        const Cause outer = std::exchange(m_cause, first.cause);
-        Payload p = payload(wallExtras(first.spell));
-        const float harm = gd.solidWall.damageScale;
+    const float radius = gd.breaking.radius, harm = gd.solidWall.damageScale;
+    for (const Structure& s : pieces) {
+        const Cause outer = std::exchange(m_cause, s.cause);
+        Payload p = payload(wallExtras(s.spell));
+        p.mag[int(Element::Life)] *= gd.breaking.healScale;
         for (u8 i = 0; i < kMaxActors; ++i) {
             const Actor& a = actors[i];
             if (!a.used || !a.core.alive) continue;
-            float most = 0;
-            vec2 dir{1, 0};
-            for (const Structure& s : pieces) {
-                const float away = distanceTo(s.box, a.core.pos) - girth(i);
-                if (s.cause.id != first.cause.id || away > radius || share(away) <= most || !canReach(s.box.pos, a.core.pos)) continue;
-                const vec2 d = a.core.pos - s.box.pos;
-                if (const float len = glm::length(d); len > 0.01f) dir = d / len;
-                most = share(away);
-            }
-            if (most <= 0) continue;
-            hit(i, first.owner, p, harm * most, dir, most);
+            const float away = distanceTo(s.box, a.core.pos) - girth(i);
+            if (away > radius || !canReach(s.box.pos, a.core.pos)) continue;
+            const float share = 1.f - 0.5f * glm::clamp(away / radius, 0.f, 1.f); // half at the rim
+            const vec2 d = a.core.pos - s.box.pos;
+            const float len = glm::length(d);
+            hit(i, s.owner, p, harm * share, len > 0.01f ? d / len : vec2(1, 0), share);
         }
-        for (Structure& o : structures) {
-            if (o.cause.id == first.cause.id || (o.kind == StructureKind::Mine && o.owner == first.owner)) continue;
-            if (std::any_of(pieces.begin(), pieces.end(), [&](const Structure& s) { return s.cause.id == first.cause.id && distanceTo(o.box, s.box.pos) < radius; })) damageStructure(o, p, harm);
-        }
+        for (Structure& o : structures)
+            if (o.cause.id != s.cause.id && distanceTo(o.box, s.box.pos) < radius) damageStructure(o, p, harm); // the pieces of one wall do not break each other
         m_cause = outer;
     }
 }
@@ -807,7 +810,7 @@ void World::explodeMine(const Structure& s) {
     m_bomb = s.kind == StructureKind::Bomb;
     const bool life = s.spell.has(Element::Life);
     Payload harm = payload(s.spell), healing;
-    std::swap(harm.mag[int(Element::Life)], healing.mag[int(Element::Life)]);
+    healing.mag[int(Element::Life)] = std::exchange(harm.mag[int(Element::Life)], 0.f) * gd.mines.healScale;
     const bool harmful = payloadDamage(harm) * type.damageScale > 0;
 
     std::vector<std::pair<float, u8>> struck; // by lightning, nearest first
@@ -823,7 +826,7 @@ void World::explodeMine(const Structure& s) {
         if (type.bolts > 0) struck.push_back({len, i});
         else if (harmful) {
             hit(i, s.owner, harm, type.damageScale * falloff, dir, type.knockback * falloff);
-            if (type.freeze > 0) freeze(i, s.owner, type.freeze);
+            if (type.freezes) freeze(i, s.owner);
         }
     }
     std::sort(struck.begin(), struck.end());
@@ -837,7 +840,7 @@ void World::explodeMine(const Structure& s) {
         hit(i, s.owner, harm, type.damageScale, struck[k].first > 0.01f ? (to - pos) / struck[k].first : vec2(1, 0), 0);
     }
     for (Structure& o : structures)
-        if (distanceTo(o.box, pos) < type.blastRadius && !(o.kind == StructureKind::Mine && o.owner == s.owner)) // do not chain through a whole own minefield
+        if (distanceTo(o.box, pos) < type.blastRadius && !(o.kind == StructureKind::Mine && o.owner == s.owner)) // the mines of one set do not set each other off
             damageStructure(o, harm, type.damageScale);
     if (type.fieldDuration > 0) {
         auto field = [&](const Structure& o) { return o.kind == StructureKind::Field && o.owner == s.owner; };
@@ -935,13 +938,8 @@ void World::stepStructures() {
         } else if (s.kind == StructureKind::Mine) {
             const auto& type = gd.mineType(s.spell);
             if (s.age < gd.mines.armTime) continue;
-            const bool heals = s.spell.has(Element::Life) && mineElement(s.spell) == Element::Life; // and nothing else
-            for (u8 i = 0; i < kMaxActors; ++i) {
-                const Actor& a = actors[i];
-                if (!a.used || !a.core.alive || glm::length(a.core.pos - s.box.pos) >= type.triggerRadius + girth(i) * 0.5f) continue;
-                if (heals && a.health >= maxHealth(i)) continue; // waits for someone it can heal
-                s.health = 0;
-            }
+            for (u8 i = 0; i < kMaxActors; ++i) // whoever it is, and however healthy
+                if (const Actor& a = actors[i]; a.used && a.core.alive && glm::length(a.core.pos - s.box.pos) < type.triggerRadius + girth(i) * 0.5f) s.health = 0;
         } else if (s.kind == StructureKind::Field) {
             const auto& type = gd.mineType(s.spell);
             Payload p;
@@ -1011,7 +1009,9 @@ void World::stepStorm(Storm& s) {
             countHit(i, s.owner);
         });
         for (Structure& o : structures)
-            if ((o.kind == StructureKind::StormWall || o.kind == StructureKind::Field) && glm::length(o.box.pos - s.pos) <= gd.rain.radius) putOut(o, spell);
+            if (glm::length(o.box.pos - s.pos) > gd.rain.radius) continue;
+            else if (o.kind == StructureKind::StormWall || o.kind == StructureKind::Field) putOut(o, spell);
+            else if (o.solid()) weaken(o, spell);
         break;
     case Magick::Vortex:
         inside(gd.vortex.radius, [&](u8 i, vec2 dir, float len) {

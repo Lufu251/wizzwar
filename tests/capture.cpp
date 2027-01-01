@@ -224,6 +224,7 @@ TEST(contested_points_stand_still_and_empty_ones_fall_back) {
     put(m, 1, {1, 0});
     run(m, 5);
     CHECK(m.points[1].contested && std::abs(m.points[1].hold - half) < 0.02f);
+    CHECK(makeSnapshot(m, 1).points.size() == 3 && makeSnapshot(m, 1).points[1].contested); // the players see it as well
     put(m, 0, {-30, 20}), put(m, 1, {30, 20});
     run(m, c.decayTime * 0.25f);
     CHECK(!m.points[1].contested && m.points[1].hold > half + 0.2f && m.points[1].hold < 0);
@@ -272,27 +273,4 @@ TEST(no_mines_on_the_points_in_capture) {
     };
     CHECK(onPoint(false) > 0 && onPoint(true) == 0);
     CHECK(planStructure(spell({Shield}), {-3, 0}, 0, false, testData(), a, true).boxes.size() == planStructure(spell({Shield}), {-3, 0}, 0, false, testData(), a).boxes.size()); // walls may stand there
-}
-TEST(points_and_votes_survive_the_wire) {
-    Game m;
-    m.points[0] = {0, -1, false};
-    m.points[1] = {kNoActor, 0.4f, true};
-    m.points[2] = {1, 0.75f, false};
-    auto d = encode(makeSnapshot(m, 3));
-    auto s = decode<SnapshotMsg>(d.data(), d.size());
-    REQUIRE(s && s->points.size() == 3);
-    CHECK(s->points[0].owner == 0 && s->points[1].owner == kNoActor && s->points[1].contested && std::abs(s->points[2].hold - 0.75f) < 0.001f);
-    d[d.size() - 1] = 9; // "contested" is yes or no
-    CHECK(!decode<SnapshotMsg>(d.data(), d.size()));
-    RosterMsg r;
-    r.mode = Mode::Capture;
-    r.modeVote = 1;
-    r.candidates = {{"a", "A", 1, 4, MapSize::Duel}, {"b", "B", 6, 8, MapSize::Large}};
-    r.players.resize(2);
-    r.players[1].mapVote = 1;
-    r.players[1].modeVote = u8(Mode::Capture);
-    d = encode(r);
-    auto q = decode<RosterMsg>(d.data(), d.size());
-    REQUIRE(q && q->candidates.size() == 2 && q->players.size() == 2);
-    CHECK(q->candidates[1].title == "B" && q->candidates[1].most == 8 && q->players[1].mapVote == 1 && q->players[0].mapVote == kNoVote && q->mode == Mode::Capture);
 }

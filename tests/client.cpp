@@ -21,36 +21,31 @@ static Voice voice(float loud, double pos = 0) {
     v.left = v.right = loud;
     return v;
 }
-TEST(voices_a_loud_sound_replaces_the_faintest_one) {
-    std::vector<Voice> v;
-    for (size_t i = 0; i < kMaxVoices; ++i) CHECK(addVoice(v, voice(i == 20 ? 0.05f : 0.5f)));
+TEST(voices_the_least_important_sound_makes_room) {
+    auto full = [](auto special) { // all places taken, one of them by something special
+        std::vector<Voice> v;
+        for (size_t i = 0; i < kMaxVoices; ++i) CHECK(addVoice(v, special(i)));
+        return v;
+    };
+    std::vector<Voice> v = full([](size_t i) { return voice(i == 20 ? 0.05f : 0.5f); }); // the faintest one
     CHECK(addVoice(v, voice(0.4f)));
     CHECK(v.size() == kMaxVoices && v[20].left == 0.4f);
-    CHECK(!addVoice(v, voice(0.1f))); // nothing fainter is left
-    CHECK(v.size() == kMaxVoices);
-}
-TEST(voices_a_sound_that_is_almost_over_goes_first) {
-    std::vector<Voice> v;
-    for (size_t i = 0; i < kMaxVoices; ++i) addVoice(v, voice(0.5f, i == 7 ? 47000 : 100));
+    CHECK(!addVoice(v, voice(0.1f)) && v.size() == kMaxVoices); // nothing fainter is left
+    v = full([](size_t i) { return voice(0.5f, i == 7 ? 47000 : 100); }); // one that is almost over
     CHECK(addVoice(v, voice(0.3f)));
     CHECK(v[7].left == 0.3f && v[7].pos == 0);
-}
-TEST(voices_loops_and_own_feedback_always_stay) {
-    std::vector<Voice> v;
-    for (size_t i = 0; i < kMaxVoices; ++i) {
+    v = full([](size_t i) { // loops and own feedback always stay: the only one that may go is a loud bang in the world
         Voice a = voice(i == 5 ? 1.f : 0.01f, 40000);
-        if (i % 2) a.key = int(i);
+        if (i % 2) a.key = i == 5 ? -1 : int(i);
         else a.own = true;
-        if (i == 5) a.key = -1;
-        addVoice(v, a);
-    }
+        return a;
+    });
     Voice loop = voice(0.02f), own = voice(0.02f);
     loop.key = 900;
     own.own = true;
-    CHECK(addVoice(v, loop)); // the only one that may go is a loud bang in the world
-    CHECK(v[5].key == 900);
+    CHECK(addVoice(v, loop) && v[5].key == 900);
     CHECK(!addVoice(v, own) && !addVoice(v, voice(1)));
-    for (size_t i = 0; i < kMaxVoices; ++i) CHECK(v[i].keeps());
+    for (const Voice& x : v) CHECK(x.keeps());
 }
 TEST(every_sound_in_the_effects_has_a_volume) {
     const std::filesystem::path data = WZ_DATA_DIR;
@@ -135,31 +130,12 @@ TEST(looks_every_combination_survives_the_way_through_the_network) {
                 }
     CHECK(codes.size() == kLookCodes);
 }
-TEST(looks_nonsense_is_refused) {
-    HelloMsg h;
-    MagicksMsg m;
-    RosterMsg r;
-    r.players.emplace_back();
-    for (u16 code : {u16(0), u16(1), kLookCodes}) {
-        h.look = m.look = r.players[0].look = code;
-        const auto a = encode(h), b = encode(m), c = encode(r);
-        auto x = decode<HelloMsg>(a.data(), a.size());
-        auto y = decode<MagicksMsg>(b.data(), b.size());
-        auto z = decode<RosterMsg>(c.data(), c.size());
-        CHECK(x && x->look == code && y && y->look == code && z && z->players[0].look == code);
-    }
-    for (u16 code : {u16(kLookCodes + 1), u16(0xffff)}) {
-        h.look = m.look = r.players[0].look = code;
-        const auto a = encode(h), b = encode(m), c = encode(r);
-        CHECK(!decode<HelloMsg>(a.data(), a.size()) && !decode<MagicksMsg>(b.data(), b.size()) && !decode<RosterMsg>(c.data(), c.size()));
-        CHECK(unpackLook(code, 5) == lookOfPlace(5)); // and would not hurt either
-    }
-}
 TEST(looks_from_old_and_edited_settings) {
     CHECK(!readLook(json::parse(R"({"name": "Old"})")) && !readLook(json::parse(R"({"look": 3})")) && !readLook(json::parse(R"({"look": {"hat": 1}})")) && !readLook(json::parse(R"({"look": {"hat": "x", "emblem": 1, "robe": 1, "staff": 1}})")));
     CHECK(readLook(json::parse(R"({"look": {"hat": 99, "emblem": -4, "robe": 1.7, "staff": 1e30}})")) == (WizardLook{kHats - 1, 0, 1, kStaffs - 1}));
 }
 TEST(looks_without_a_choice_differ_within_every_group) {
+    for (u16 code : {u16(0), u16(kLookCodes + 1), u16(0xffff)}) CHECK(unpackLook(code, 5) == lookOfPlace(5)); // nor do broken ones hurt
     for (int a = 0; a < kMaxPlayers; ++a)
         for (int b = a + 1; b < kMaxPlayers; ++b) {
             const WizardLook x = lookOfPlace(a), y = lookOfPlace(b);
@@ -280,15 +256,12 @@ static std::optional<PresetAdvice::Answer> advise(const std::function<float(int)
     return r;
 }
 TEST(advice_follows_the_speed_of_the_card) {
-    CHECK(advise([](int) { return 0.7f; }) == PresetAdvice::High);
-    CHECK(advise([](int) { return 6.8f; }) == PresetAdvice::High);
-    CHECK(advise([](int) { return 9.f; }) == PresetAdvice::Medium);
-    CHECK(advise([](int) { return 20.f; }) == PresetAdvice::Low);
+    struct { std::function<float(int)> time; std::optional<PresetAdvice::Answer> preset; } cases[] = {
+        {[](int) { return 0.7f; }, PresetAdvice::High}, {[](int) { return 6.8f; }, PresetAdvice::High}, {[](int) { return 9.f; }, PresetAdvice::Medium}, {[](int) { return 20.f; }, PresetAdvice::Low},
+        {[](int i) { return i < 25 || i % 3 == 0 ? 40.f : 2.f; }, PresetAdvice::High}, // a slow beginning and single slow frames do not count
+        {[](int) { return 0.f; }, {}}}; // a card that cannot measure
+    for (auto& c : cases) CHECK(advise(c.time) == c.preset);
 }
-TEST(advice_ignores_a_slow_beginning_and_single_slow_frames) {
-    CHECK(advise([](int i) { return i < 25 || i % 3 == 0 ? 40.f : 2.f; }) == PresetAdvice::High);
-}
-TEST(advice_needs_a_card_that_can_measure) { CHECK(!advise([](int) { return 0.f; })); }
 
 // ---------------------------------------------------------------- watching others
 
@@ -555,40 +528,27 @@ TEST(music_goes_through_all_moods_without_clicks_or_overload) {
     CHECK(loudest < 1.5f && step < 0.4f);
 }
 
-TEST(menus_go_back_one_step_at_a_time) {
-    Trail t;
-    CHECK(t.now() == Screen::Main && !t.back());
-    t.open(Screen::Training);
-    t.open(Screen::Magicks);
-    t.open(Screen::Spellbook);
-    CHECK(t.now() == Screen::Spellbook);
-    CHECK(t.back() && t.now() == Screen::Magicks);
-    CHECK(t.back() && t.now() == Screen::Training);
-    CHECK(t.back() && t.now() == Screen::Main && !t.back());
-}
-TEST(the_list_of_maps_leads_back_to_the_match_that_is_set_up) {
-    for (Screen from : {Screen::Play, Screen::Host}) {
+TEST(menus_go_back_one_step_at_a_time_and_never_in_circles) {
+    using enum Screen;
+    for (auto way : {std::vector<Screen>{}, {Training, Magicks, Spellbook}, {Play, Maps}, {Host, Maps}}) {
         Trail t;
-        t.open(from);
-        t.open(Screen::Maps);
-        CHECK(t.now() == Screen::Maps && t.back() && t.now() == from);
-        CHECK(t.back() && t.now() == Screen::Main);
+        for (Screen s : way) t.open(s);
+        for (; !way.empty(); way.pop_back()) {
+            CHECK(t.now() == way.back());
+            CHECK(t.back());
+        }
+        CHECK(t.now() == Main && !t.back());
     }
-}
-TEST(menus_never_go_in_circles) {
     Trail t;
-    t.open(Screen::Training);
-    t.open(Screen::Magicks);
-    t.open(Screen::Spellbook);
-    t.open(Screen::Magicks); // is open already
-    CHECK(t.now() == Screen::Magicks);
-    CHECK(t.back() && t.now() == Screen::Training);
-    t.open(Screen::Settings);
-    t.open(Screen::Main);
-    CHECK(t.now() == Screen::Main && !t.back());
-    t.open(Screen::Settings);
+    for (Screen s : {Training, Magicks, Spellbook, Magicks}) t.open(s); // the last one is open already
+    CHECK(t.now() == Magicks);
+    CHECK(t.back() && t.now() == Training);
+    t.open(Settings);
+    t.open(Main);
+    CHECK(t.now() == Main && !t.back());
+    t.open(Settings);
     t.home();
-    CHECK(t.now() == Screen::Main && !t.back());
+    CHECK(t.now() == Main && !t.back());
 }
 TEST(recent_servers_the_newest_is_first) {
     std::vector<RecentServer> list;

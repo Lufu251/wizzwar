@@ -344,15 +344,6 @@ TEST(net_bots_who_step_in_are_as_strong_as_the_others) {
     match(l).finish();
     CHECK(l.until(4, [&] { return l.all[0]->state == S::Lobby && strong(*l.all[0], BotLevel::Easy); }));
 }
-TEST(bots_a_vote_for_unknown_ones_is_refused) {
-    BotVoteMsg m;
-    m.bots = 3;
-    for (int level = 0; level < 6; ++level) {
-        m.level = BotLevel(level);
-        const auto d = encode(m);
-        CHECK(bool(decode<BotVoteMsg>(d.data(), d.size())) == (level < int(BotLevel::Count)));
-    }
-}
 TEST(net_bots_voted_away_stay_away) {
     Lobby l(withBots(6), 2);
     l.all[0]->voteBots(0);

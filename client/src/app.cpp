@@ -95,6 +95,7 @@ int runApp(const AppOptions& opt) {
         settings.simLoss = opt.loss;
     }
 
+    Audio audio; // makes its sounds while the graphics and the models load
     SDL_Window* window = nullptr;
     if (!opt.headless) {
         window = SDL_CreateWindow("Wizzwar", opt.width, opt.height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -111,12 +112,12 @@ int runApp(const AppOptions& opt) {
 
     Renderer renderer(window, {uint32_t(opt.width), uint32_t(opt.height)}, settings.gfx, opt.base / "shaders", opt.validation);
     const auto afterRenderer = Clock::now();
-    Audio audio;
-    const auto afterAudio = Clock::now();
     audio.setVolumes(opt.headless ? 0 : settings.masterVolume, settings.effectsVolume, settings.uiVolume, settings.musicVolume);
     Tuning tune(opt.effects.empty() ? opt.base / "data/effects" : opt.effects);
     Scene scene(renderer, audio, tune, opt.base / "assets");
     const auto afterModels = Clock::now();
+    audio.start();
+    const auto afterAudio = Clock::now();
     Session session;
     Training training(session, opt.base / "data");
     if (!settingsFile.empty()) training.records = settingsFile.parent_path() / "night_records.json";
@@ -685,7 +686,7 @@ int runApp(const AppOptions& opt) {
         if (firstPicture) {
             firstPicture = false;
             logInfo("start-up: {:.0f} ms to the first picture (graphics {:.0f}, of it pipelines {:.0f}; sounds {:.0f}; models {:.0f}; first map {:.0f})", ms(programStart, Clock::now()), ms(programStart, afterRenderer), renderer.pipelineTime,
-                    ms(afterRenderer, afterAudio), ms(afterAudio, afterModels), ms(t, Clock::now()));
+                    ms(afterModels, afterAudio), ms(afterRenderer, afterModels), ms(t, Clock::now()));
         }
 
         if (ui.graphicsChanged) {

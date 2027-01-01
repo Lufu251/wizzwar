@@ -382,8 +382,8 @@ void Ui::bookBasics() {
         {{Shield}, SpellShape::Barrier, "Barrier: sends beams back and stops sprays. With Earth or Ice a solid wall, with Arcane or Life mines, otherwise a storm wall. All in a half circle. You have one set of walls and one of mines: new ones replace the old ones."},
         {{Earth, Ice}, SpellShape::Rock, "One heavy rock, or a spread of ice shards. The longer you hold it, the harder."},
         {{Arcane, Life}, SpellShape::Beam, "A long beam. Arcane hurts, Life heals. Barriers send it back, also at you."},
-        {{Lightning}, SpellShape::Lightning, "Never misses, and jumps on to others close by, friends too. A longer pause after it."},
-        {{Water, Fire, Cold, Steam}, SpellShape::Spray, "A short cone right in front of you, for as long as you hold it. Barriers stop it. It sets off the mines of others."},
+        {{Lightning}, SpellShape::Lightning, "Never misses, and jumps on to others close by, friends too."},
+        {{Water, Fire, Cold, Steam}, SpellShape::Spray, "A short cone right in front of you, for as long as you hold it. Barriers stop it. It sets off all mines, yours too."},
     };
     for (const Row& r : rows) {
         const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -401,7 +401,7 @@ void Ui::bookBasics() {
     }
     ImGui::Spacing();
     note("The other elements add their damage and effects, and the same element twice or three times is stronger.");
-    note("Sprays also put out storm walls and dangerous ground: Water and Cold end Fire, Fire ends Water and Cold, Water ends Lightning, Cold ends Steam. Rain works like Water.");
+    note("Sprays also put out storm walls and dangerous ground: Water and Cold end Fire, Fire ends Water and Cold, Water ends Lightning, Cold ends Steam. A solid wall with such an element breaks: Ice melts in Fire, and any Water brings down stone at once. Rain works like Water.");
     ImGui::Spacing();
     this->heading("For your team");
     line("{ping} shows your team the place at the cursor. Hold it for danger, help me, attack and defend.");

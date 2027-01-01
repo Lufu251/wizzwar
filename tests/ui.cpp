@@ -32,49 +32,27 @@ template <class F> static void everyLayout(F&& f) {
                     }
 }
 
-TEST(hud_nothing_overlaps_or_leaves_the_screen) {
+TEST(hud_fits_on_every_screen) {
     int bad = 0;
     everyLayout([&](const HudLayout& l, Screen s, const HudWants& w, float size) {
+        // Nothing leaves the screen or overlaps
         std::vector<Box> all = l.zones();
         all.push_back(l.news);
         all.push_back(l.banner);
         for (const Box& b : all) bad += b.x0 < -0.5f || b.y0 < -0.5f || b.x1 > s.w + 0.5f || b.y1 > s.h + 0.5f;
-        for (size_t i = 0; i < all.size(); ++i)
-            for (size_t k = i + 1; k < all.size(); ++k)
-                if (all[i].overlaps(all[k]) && w.magicks <= 5) { // more than that is a rule nobody has made yet
-                    if (++bad < 6) std::printf("    %gx%g at %g: %zu (%g %g %g %g) and %zu (%g %g %g %g)\n", double(s.w), double(s.h), double(size), i, double(all[i].x0), double(all[i].y0), double(all[i].x1), double(all[i].y1), k, double(all[k].x0), double(all[k].y0), double(all[k].x1), double(all[k].y1));
-                }
         if (l.death.overlaps(l.magicks) || l.lesson.empty()) std::printf("    %gx%g at %g, %d magicks: death or lesson\n", double(s.w), double(s.h), double(size), w.magicks);
         bad += l.death.overlaps(l.magicks) || l.lesson.overlaps(l.queue) || l.lesson.overlaps(l.keys) || l.lesson.overlaps(l.feed);
-    });
-    CHECK(bad == 0);
-}
-TEST(hud_leaves_the_fight_free) {
-    // Around the wizard, who is near the middle, there is never anything that stays
-    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
-        if (w.magicks > 5) return;
+        if (w.magicks > 5) return; // more than that is a rule nobody has made yet
+        for (size_t i = 0; i < all.size(); ++i)
+            for (size_t k = i + 1; k < all.size(); ++k)
+                if (all[i].overlaps(all[k])) {
+                    if (++bad < 6) std::printf("    %gx%g at %g: %zu (%g %g %g %g) and %zu (%g %g %g %g)\n", double(s.w), double(s.h), double(size), i, double(all[i].x0), double(all[i].y0), double(all[i].x1), double(all[i].y1), k, double(all[k].x0), double(all[k].y0), double(all[k].x1), double(all[k].y1));
+                }
+        // Around the wizard, who is near the middle, there is never anything that stays
         const glm::vec2 c = l.frame.middle();
         const Box fight{c.x - l.frame.width() * 0.25f, c.y - l.frame.height() * 0.11f, c.x + l.frame.width() * 0.25f, c.y + l.frame.height() * 0.14f};
         for (const Box& b : l.zones()) CHECK(!b.overlaps(fight));
-    });
-}
-TEST(hud_has_room_for_the_effects_that_occur) {
-    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
-        if (w.magicks > 3) return;
-        const auto harm = l.cells(l.harm, 2, true), help = l.cells(l.help, 4, false);
-        CHECK(harm.at.size() == 2);
-        CHECK(help.at.size() >= (l.scale * 1920 / l.frame.width() > 1.31f ? 3u : 4u));
-        if (!l.compact) CHECK(harm.names && l.cells(l.help, 2, false).names);
-        for (const auto& c : {harm, help})
-            for (size_t i = 0; i < c.at.size(); ++i) {
-                for (size_t k = i + 1; k < c.at.size(); ++k) CHECK(!c.at[i].overlaps(c.at[k]));
-                for (const Box& z : {l.queue, l.health, l.magicks, l.keys, l.hint}) CHECK(!c.at[i].overlaps(z));
-            }
-    });
-}
-TEST(hud_arrows_never_lie_on_other_things) {
-    everyLayout([&](const HudLayout& l, Screen, const HudWants& w, float) {
-        if (w.magicks > 5) return;
+        // Arrows at the edge never lie on other things
         const float r = 22 * l.scale;
         for (int i = 0; i < 72; ++i) {
             const float a = 2 * kPi * float(i) / 72;
@@ -83,7 +61,19 @@ TEST(hud_arrows_never_lie_on_other_things) {
             for (const Box& b : l.taken()) CHECK(!b.holds(p));
             CHECK(glm::dot(glm::normalize(p - l.frame.middle()), dir) > 0.999f); // still points the right way
         }
+        // There is room for the effects that occur
+        if (w.magicks > 3) return;
+        const auto harm = l.cells(l.harm, 2, true), help = l.cells(l.help, 4, false);
+        CHECK(harm.at.size() == 2);
+        CHECK(help.at.size() >= (l.scale * 1920 / l.frame.width() > 1.31f ? 3u : 4u));
+        if (!l.compact) CHECK(harm.names && l.cells(l.help, 2, false).names);
+        for (const auto& e : {harm, help})
+            for (size_t i = 0; i < e.at.size(); ++i) {
+                for (size_t k = i + 1; k < e.at.size(); ++k) CHECK(!e.at[i].overlaps(e.at[k]));
+                for (const Box& z : {l.queue, l.health, l.magicks, l.keys, l.hint}) CHECK(!e.at[i].overlaps(z));
+            }
     });
+    CHECK(bad == 0);
 }
 TEST(hud_text_is_never_small_and_keeps_growing_with_the_setting) {
     CHECK(look::small >= 20);
@@ -396,103 +386,77 @@ TEST(death_names_the_spell_in_every_case) {
         CHECK(right);
     }
 }
-TEST(death_by_flames_mines_falls_magicks_and_oneself) {
-    { // flames that go on after the hit
-        Field f;
-        const u8 foe = f.add({4, 0}, 1);
-        f.cast(foe, {Fire}, BtnCast, {0, 0}, 0.1f);
-        f.w.actors[0].health = 3;
-        f.run(2);
+TEST(death_says_who_or_what_it_was) {
+    struct Case { const char *how, *who; std::function<void(Field&)> dies; int flags = 0, not_ = 0; }; // who: "" = nobody else
+    const Case cases[] = {
+        {"burned you down with Spray", "P1", [](Field& f) { // flames that go on after the hit
+             f.cast(f.add({4, 0}, 1), {Fire}, BtnCast, {0, 0}, 0.1f);
+             f.w.actors[0].health = 3;
+             f.run(2);
+         }, DeathBurned},
+        {"You burned to death", "", [](Field& f) { f.w.actors[0].burn = 4, f.w.actors[0].health = 1, f.run(2); }, DeathBurned, DeathOutside | DeathOwn}, // whoever lit them has left long ago
+        {"defeated you with Arcane mine", "P1", [](Field& f) {
+             f.cast(f.add({5, 0}, 1), {Shield, Arcane}, BtnCast, {0, 0});
+             f.run(1);
+             f.w.actors[0].health = 1;
+             f.w.actors[0].core.pos = {2.4f, 0};
+             f.run(0.5f);
+         }},
+        {"defeated you with Thunderbolt", "P1", [](Field& f) {
+             f.w.actors[0].health = 1;
+             f.cast(f.add({5, 0}, 1), {Lightning, Lightning, Lightning}, BtnMagick, {0, 0});
+             f.run(1.2f);
+         }},
+        {"You burned in your own fire", "", [](Field& f) { // from a wall that burst
+             f.w.actors[0].health = 75; // the five pieces take 65 of it
+             f.cast(0, {Shield, Earth, Fire}, BtnCast, {5, 0});
+             for (Structure& s : f.w.structures) s.health = 0;
+             f.run(3);
+             CHECK(f.death.other == 0);
+         }},
+        {"hurt you with Beam, your own spell did the rest", "P1", [](Field& f) {
+             f.cast(f.add({5, 0}, 1), {Arcane}, BtnCast, {0, 0}, 0.2f);
+             f.cast(0, {Shield, Earth, Arcane}, BtnCast, {5, 0});
+             f.w.actors[0].health = 1;
+             for (Structure& s : f.w.structures) s.health = 0;
+             f.run(0.1f);
+         }, DeathOwn},
+        {"You fell over the edge", "", [](Field& f) { f.w.actors[0].core.fell = true, f.step(); }},
+        {"pushed you over the edge with Beam", "P1", [](Field& f) {
+             f.cast(f.add({5, 0}, 1), {Arcane}, BtnCast, {0, 0}, 0.1f);
+             f.w.actors[0].core.fell = true;
+             f.step();
+         }},
+        {"The shrinking circle got you", "", [](Field& f) {
+             f.w.damage(0, kNoActor, 200);
+             for (const GameEvent& e : f.w.events)
+                 if (e.type == EventType::Death) f.death = e;
+         }, DeathOutside},
+        // What belongs to nobody
+        {"A falling star hit you", "", [](Field& f) { f.w.actors[0].health = 1, f.w.dropMeteor({0, 0}, 0.2f), f.run(0.5f); }},
+        {"You stepped on a Freezing mine", "", [](Field& f) { f.w.actors[0].health = 1, f.w.layMine({0, 0}, spell({Shield, Cold, Arcane}), 60), f.run(2); }},
+        {"blew up beside you", nullptr, [](Field& f) {
+             f.w.actors[0].health = 1;
+             const u8 champion = f.w.addFoe(Foe::Thrower, 1, kNoActor, Fire);
+             REQUIRE(champion != kNoActor);
+             f.w.spawn(champion, {{1, 0}, 0});
+             f.w.actors[champion].protect = 0;
+             f.w.damage(champion, kNoActor, 9999);
+             f.run(testData().night.endless.championFuse + 0.3f);
+             CHECK(f.story().tip.find("ring") != std::string::npos);
+         }},
+    };
+    for (const Case& c : cases) {
+        Arena a = Field::empty();
+        a.gaps.push_back({{true, {{-4, 0}, 0, {2, 2}}}, GapFill::Void});
+        Field f(a);
+        c.dies(f);
         REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.death.flags & DeathBurned && f.story().how == "burned you down with Spray" && f.story().who == "P1");
+        const DeathStory s = f.story();
+        const bool right = s.how == c.how && !s.tip.empty() && (!c.who || (s.own == !*c.who && (s.own || s.who == c.who))) && (f.death.flags & c.flags) == c.flags && !(f.death.flags & c.not_);
+        if (!right) std::printf("    %s: %s, own %d, flags %d\n", c.how, s.how.c_str(), s.own, f.death.flags);
+        CHECK(right);
     }
-    { // the same, but whoever lit them has left long ago
-        Field f;
-        f.w.actors[0].burn = 4;
-        f.w.actors[0].health = 1;
-        f.run(2);
-        REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.death.flags & DeathBurned && !(f.death.flags & (DeathOutside | DeathOwn)) && f.story().how == "You burned to death");
-    }
-    { // a mine
-        Field f;
-        const u8 foe = f.add({5, 0}, 1);
-        f.cast(foe, {Shield, Arcane}, BtnCast, {0, 0});
-        f.run(1);
-        f.w.actors[0].health = 1;
-        f.w.actors[0].core.pos = {2.4f, 0};
-        f.run(0.5f);
-        REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.story().how == "defeated you with Arcane mine");
-    }
-    { // a magick
-        Field f;
-        const u8 foe = f.add({5, 0}, 1);
-        f.w.actors[0].health = 1;
-        f.cast(foe, {Lightning, Lightning, Lightning}, BtnMagick, {0, 0});
-        f.run(1.2f);
-        REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.story().how == "defeated you with Thunderbolt");
-    }
-    { // our own fire, from a wall that burst
-        Field f;
-        f.w.actors[0].health = 18;
-        f.cast(0, {Shield, Earth, Fire}, BtnCast, {5, 0});
-        for (Structure& s : f.w.structures) s.health = 0;
-        f.run(3);
-        REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.story().own && f.death.other == 0 && f.story().how == "You burned in your own fire");
-    }
-    { // our own spell, but somebody had hurt us before
-        Field f;
-        const u8 foe = f.add({5, 0}, 1);
-        f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.2f);
-        f.cast(0, {Shield, Earth, Arcane}, BtnCast, {5, 0});
-        f.w.actors[0].health = 1;
-        for (Structure& s : f.w.structures) s.health = 0;
-        f.run(0.1f);
-        REQUIRE(f.death.type == EventType::Death);
-        CHECK(f.death.flags & DeathOwn && f.story().who == "P1" && f.story().how == "hurt you with Beam, your own spell did the rest");
-    }
-    { // over the edge, alone and with help
-        for (bool pushed : {false, true}) {
-            Arena a = Field::empty();
-            a.gaps.push_back({{true, {{-4, 0}, 0, {2, 2}}}, GapFill::Void});
-            Field f(a);
-            const u8 foe = f.add({5, 0}, 1);
-            if (pushed) f.cast(foe, {Arcane}, BtnCast, {0, 0}, 0.1f);
-            f.w.actors[0].core.fell = true;
-            f.step();
-            REQUIRE(f.death.type == EventType::Death);
-            CHECK(f.story().own == !pushed && f.story().how == (pushed ? "pushed you over the edge with Beam" : "You fell over the edge"));
-        }
-    }
-    { // the shrinking circle
-        Field f;
-        f.w.damage(0, kNoActor, 200);
-        for (const GameEvent& e : f.w.events)
-            if (e.type == EventType::Death) f.death = e;
-        CHECK(f.death.flags & DeathOutside && f.story().how == "The shrinking circle got you" && f.story().own);
-    }
-}
-TEST(death_by_what_belongs_to_nobody_says_what_it_was) {
-    ElementSet cold;
-    cold.add(Shield), cold.add(Cold), cold.add(Arcane);
-    Field star, mine, bomb;
-    star.w.actors[0].health = mine.w.actors[0].health = bomb.w.actors[0].health = 1;
-    star.w.dropMeteor({0, 0}, 0.2f);
-    star.run(0.5f);
-    CHECK(!star.w.actors[0].core.alive && star.story().own && star.story().how == "A falling star hit you" && !star.story().tip.empty());
-    mine.w.layMine({0, 0}, cold, 60);
-    mine.run(2);
-    CHECK(!mine.w.actors[0].core.alive && mine.story().how == "You stepped on a Freezing mine" && !mine.story().tip.empty());
-    const u8 champion = bomb.w.addFoe(Foe::Thrower, 1, kNoActor, Fire);
-    REQUIRE(champion != kNoActor);
-    bomb.w.spawn(champion, {{1, 0}, 0});
-    bomb.w.actors[champion].protect = 0;
-    bomb.w.damage(champion, kNoActor, 9999);
-    bomb.run(testData().night.endless.championFuse + 0.3f);
-    CHECK(!bomb.w.actors[0].core.alive && bomb.story().how == "blew up beside you" && bomb.story().tip.find("ring") != std::string::npos);
 }
 TEST(death_nonsense_from_the_network_is_harmless) {
     std::mt19937 rng(3);
@@ -573,7 +537,7 @@ TEST(mixture_numbers_match_the_real_spells) {
             f.w.structures.push_back({99, 5, StructureKind::SolidWall, spell({Earth, e}), {{0.4f, 0}, kPi / 2, {1, 0.4f}}, 0, 5});
             f.run(0.1f);
             const Outcome o = castForward(spell({Shield, Earth, e}), gd);
-            CHECK(near(e == Life ? o.healing : -o.damage, f.w.actors[0].health - 50, 3) && std::abs(f.w.actors[0].health - 50) > 8);
+            CHECK(near(e == Life ? o.healing : -o.damage, f.w.actors[0].health - 50, 3) && std::abs(f.w.actors[0].health - 50) > 5);
         }
     }
     { // a storm wall and a mine

@@ -62,8 +62,10 @@ static float strength(BotLevel a, BotLevel b, int rounds) { // share of the duel
     std::printf("    %s against %s: %d of %d duels\n", botLevelName(a), botLevelName(b), won, over);
     return float(won) / float(std::max(over, 1));
 }
-TEST(bots_hard_beats_normal) { CHECK(strength(BotLevel::Hard, BotLevel::Normal, 100) >= 0.65f); }
-TEST(bots_normal_beats_easy) { CHECK(strength(BotLevel::Normal, BotLevel::Easy, 100) >= 0.65f); }
+TEST(bots_of_every_level_beat_the_one_below) {
+    CHECK(strength(BotLevel::Hard, BotLevel::Normal, 100) >= 0.65f);
+    CHECK(strength(BotLevel::Normal, BotLevel::Easy, 100) >= 0.65f);
+}
 
 // WZ_MATCHES=20 plays more than the usual three
 static void everyMode(const std::string& id, Mode mode, int n) {
@@ -192,45 +194,41 @@ TEST(bots_know_nothing_about_what_is_off_the_screen) {
             b.w.actors[far].core.queue = spell({Element::Arcane, Element::Arcane});
             a.run(75), b.run(75); // not yet long enough to walk there
             CHECK(sameFor(a.said, b.said) == a.said.size());
+
+            Watched c(l, seed), d(l, seed); // nor about enemies on a point
+            for (Watched* g : {&c, &d}) {
+                g->w.spawn(0, {{-20, 5}, 0});
+                g->capture({{}, {}, {}});
+                for (int i = 0; i < 3; ++i) g->add(1, (g == &c ? g->arena.points[2] : vec2(17, 14)) + dirFromAngle(2 * kPi * float(i) / 3) * 2.f);
+            }
+            c.run(90), d.run(90);
+            CHECK(sameFor(c.said, d.said) == 90);
         }
 }
 TEST(bots_never_react_before_their_reaction_time) {
-    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard}) {
-        const size_t late = size_t(std::lround(testData().bots[size_t(l)].reaction * kTickRate));
+    enum What { Elsewhere, GetsReady };
+    struct { BotLevel level; What what; u32 seeds; int ticks; size_t soon, notice; } cases[] = { // so many of them have to notice it so soon after that
+        {BotLevel::Easy, Elsewhere, 8, 150, 100, 6}, {BotLevel::Normal, Elsewhere, 8, 150, 100, 6}, {BotLevel::Hard, Elsewhere, 8, 150, 100, 6}, {BotLevel::Hard, GetsReady, 20, 240, 240, 5}};
+    for (auto& c : cases) {
+        const size_t late = size_t(std::lround(testData().bots[size_t(c.level)].reaction * kTickRate));
         size_t noticed = 0;
-        for (u32 seed = 1; seed <= 8; ++seed) {
-            Watched a(l, seed), b(l, seed);
+        for (u32 seed = 1; seed <= c.seeds; ++seed) {
+            Watched a(c.level, seed), b(c.level, seed);
             const u8 other = a.add(1, {4, 0});
             b.add(1, {4, 0});
             a.w.actors[other].health = b.w.actors[other].health = 10000; // still there afterwards
             a.run(200), b.run(200);
             CHECK(sameFor(a.said, b.said) == 200);
             const vec2 self = b.w.actors[0].core.pos;
-            b.w.actors[other].core.pos = glm::length(self - vec2(0, 6)) > 5 ? vec2(0, 6) : vec2(0, -6); // suddenly somewhere else. Their body does not touch the bot, which would push it
-            a.run(150), b.run(150);
+            if (c.what == GetsReady) b.w.actors[other].core.queue = spell({Element::Fire, Element::Fire}); // and that is all
+            else b.w.actors[other].core.pos = glm::length(self - vec2(0, 6)) > 5 ? vec2(0, 6) : vec2(0, -6); // suddenly somewhere else. Their body does not touch the bot, which would push it
+            a.run(c.ticks), b.run(c.ticks);
             const size_t same = sameFor(a.said, b.said);
             CHECK(same >= 200 + late);
-            noticed += same < 200 + late + 100;
+            noticed += same < std::min(200 + late + c.soon, size_t(200 + c.ticks));
         }
-        CHECK(noticed >= 6);
+        CHECK(noticed >= c.notice);
     }
-}
-TEST(bots_never_know_early_what_is_cast_at_them) {
-    const size_t late = size_t(std::lround(testData().bots[size_t(BotLevel::Hard)].reaction * kTickRate));
-    size_t noticed = 0;
-    for (u32 seed = 1; seed <= 20; ++seed) {
-        Watched a(BotLevel::Hard, seed), b(BotLevel::Hard, seed);
-        const u8 foe = a.add(1, {4, 0});
-        b.add(1, {4, 0});
-        a.w.actors[foe].health = b.w.actors[foe].health = 10000;
-        a.run(200), b.run(200);
-        b.w.actors[foe].core.queue = spell({Element::Fire, Element::Fire}); // they get ready, and that is all
-        a.run(240), b.run(240);
-        const size_t same = sameFor(a.said, b.said);
-        CHECK(same >= 200 + late);
-        noticed += same < 440;
-    }
-    CHECK(noticed >= 5);
 }
 TEST(bots_are_wizards_like_all_others) {
     const Arena arena = loadMap("pumpkin_hollow");
@@ -321,37 +319,63 @@ TEST(bots_let_go_of_a_beam_to_step_out_of_the_way) {
 // ---------------------------------------------------------------- what is happening to them
 
 // Runs one bot against somebody who casts the same all the time, and counts how often then(g) is true at the end
-template <class F> static int stubborn(BotLevel l, std::vector<Element> again, float health, float burn, float seconds, F then) {
+struct Trouble { float health = 100, burn = 0, wet = 0; }; // wet: all the time
+template <class F> static int stubborn(BotLevel l, std::vector<Element> again, Trouble in, float seconds, F then) {
     int n = 0;
     for (u32 seed = 1; seed <= 40; ++seed) {
         Watched g(l, seed);
         const u8 foe = g.add(1, {1, 0});
         g.run(45); // has seen them
         g.again = again;
-        g.w.actors[0].health = health, g.w.actors[0].protect = 0;
-        g.w.actors[0].burn = burn, g.w.actors[0].burnSource = foe;
+        g.w.actors[0].health = in.health, g.w.actors[0].protect = 0;
+        g.w.actors[0].burn = in.burn, g.w.actors[0].burnSource = foe;
         g.onSelf.clear(), g.walls.clear(), g.barriers.clear();
-        for (int i = 0; i < int(seconds * kTickRate) && g.w.actors[0].core.alive; ++i) g.w.actors[foe].health = testData().wizard.health, g.run(1); // like any other, but never beaten
+        for (int i = 0; i < int(seconds * kTickRate) && g.w.actors[0].core.alive; ++i) {
+            g.w.actors[foe].health = testData().wizard.health; // like any other, but never beaten
+            if (in.wet > 0) g.w.actors[0].wet = in.wet;
+            g.run(1);
+        }
         n += then(g);
     }
     return n;
 }
 static bool put(const Watched& g, Element e, bool shield) { return std::any_of(g.onSelf.begin(), g.onSelf.end(), [&](auto& c) { return c.second.has(e) && c.second.has(Element::Shield) == shield; }); }
 
-TEST(bots_answer_what_is_cast_at_them) {
+TEST(bots_answer_what_happens_to_them) {
     using enum Element;
-    const int beam = stubborn(BotLevel::Hard, {Arcane, Arcane}, 100, 0, 8, [](Watched& g) { return !g.barriers.empty() || put(g, Arcane, true); });
-    const int fire = stubborn(BotLevel::Hard, {Fire, Earth}, 100, 0, 10, [](Watched& g) { return put(g, Fire, true) || put(g, Earth, true) || put(g, Water, false); });
-    const int easy = stubborn(BotLevel::Easy, {Arcane, Arcane}, 100, 0, 8, [](Watched& g) { return !g.barriers.empty() || put(g, Arcane, true) || !g.walls.empty(); });
-    std::printf("    of 40: a beam %d, hot rocks %d, Easy ones %d\n", beam, fire, easy);
-    CHECK(beam >= 34 && fire >= 12 && easy <= 12);
-}
-TEST(bots_raise_a_barrier_against_sprays) {
-    using enum Element;
-    auto up = [](Watched& g) { return !g.barriers.empty(); };
-    const int hard = stubborn(BotLevel::Hard, {Fire, Fire, Fire}, 100, 0, 8, up), easy = stubborn(BotLevel::Easy, {Fire, Fire, Fire}, 100, 0, 8, up), rocks = stubborn(BotLevel::Hard, {Earth}, 100, 0, 8, up);
-    std::printf("    of 40: Hard %d, Easy %d, against rocks %d\n", hard, easy, rocks);
-    CHECK(hard >= 20 && easy < hard && rocks <= 2);
+    using Answer = bool (*)(const Watched&);
+    const Answer barrier = [](const Watched& g) { return !g.barriers.empty(); }, wall = [](const Watched& g) { return !g.walls.empty(); };
+    const Answer dry = [](const Watched& g) { return put(g, Fire, false); }, wet = [](const Watched& g) { return put(g, Water, false); };
+    struct Range { int least = -1, most = 40; }; // of 40. Without any it is not looked at
+    struct Case { const char* name; std::vector<Element> again; Trouble in; float seconds; Answer answer; Range easy, normal, hard; };
+    const Case cases[] = {
+        {"a beam: barrier or ward", {Arcane, Arcane}, {}, 8, [](const Watched& g) { return !g.barriers.empty() || put(g, Arcane, true); }, {}, {}, {34}},
+        {"a beam: these or a wall", {Arcane, Arcane}, {}, 8, [](const Watched& g) { return !g.barriers.empty() || put(g, Arcane, true) || !g.walls.empty(); }, {0, 16}, {}, {}},
+        {"hot rocks: ward or Water", {Fire, Earth}, {}, 10, [](const Watched& g) { return put(g, Fire, true) || put(g, Earth, true) || put(g, Water, false); }, {}, {}, {12}},
+        {"a spray: barrier", {Fire, Fire, Fire}, {}, 8, barrier, {0}, {}, {20}},
+        {"a rock: no barrier", {Earth}, {}, 8, barrier, {}, {}, {0, 2}},
+        {"burning: Water", {}, {.health = 60, .burn = 8}, 5, wet, {0}, {6}, {12}}, // longer than fire burns, so that there is time for it between two spells
+        {"not burning: no Water", {}, {.health = 60}, 5, wet, {}, {}, {0, 0}},
+        {"wet, and Lightning: dry", {Lightning}, {.wet = 6}, 6, dry, {0}, {}, {8}},
+        {"only wet: nothing", {}, {.wet = 6}, 6, dry, {}, {}, {0, 0}},
+        {"hurt, and Lightning: wall", {Lightning}, {.health = 40}, 10, wall, {0}, {3}, {16}}, // it hurts steadily. A big rock would be the end of them before the spell they are at is done
+        {"in good health: no wall", {}, {}, 6, wall, {0, 0}, {}, {0, 0}},
+    };
+    for (const Case& c : cases) {
+        const int before = g_failures;
+        int last = -1;
+        std::string told;
+        for (auto [level, range] : {std::pair{BotLevel::Easy, c.easy}, {BotLevel::Normal, c.normal}, {BotLevel::Hard, c.hard}}) {
+            if (range.least < 0) continue;
+            const int n = stubborn(level, c.again, c.in, c.seconds, c.answer);
+            told += std::string(", ") + botLevelName(level) + " " + std::to_string(n);
+            CHECK(n >= range.least && n <= range.most);
+            if (range.most < 40) continue;
+            CHECK(n > last); // the stronger ones do it more often
+            last = n;
+        }
+        std::printf("    %s%s%s\n", c.name, told.c_str(), g_failures != before ? "   <- wrong" : "");
+    }
 }
 TEST(bots_do_not_spray_into_a_barrier) {
     GameData gd = testData();
@@ -374,51 +398,18 @@ TEST(bots_do_not_spray_into_a_barrier) {
     std::printf("    sprays in 40 x 10 s: %d, with a barrier in between %d\n", sprays[0], sprays[1]);
     CHECK(sprays[0] >= 20 && sprays[1] <= sprays[0] / 5 && wasted == 0);
 }
-TEST(bots_put_out_the_fire) {
+TEST(bots_heal_behind_their_wall_and_wait_before_the_next_one) {
     using enum Element;
-    // Longer than fire burns, so that there is time for it between two spells
-    auto wet = [](Watched& g) { return put(g, Water, false); };
-    const int normal = stubborn(BotLevel::Normal, {}, 60, 8, 5, wet), hard = stubborn(BotLevel::Hard, {}, 60, 8, 5, wet), easy = stubborn(BotLevel::Easy, {}, 60, 8, 5, wet);
-    const int fine = stubborn(BotLevel::Hard, {}, 60, 0, 5, wet);
-    std::printf("    of 40: Normal %d, Hard %d, Easy %d, not burning %d\n", normal, hard, easy, fine);
-    CHECK(normal >= 6 && hard >= 12 && easy < normal && fine == 0);
-}
-TEST(bots_dry_themselves_when_it_matters) {
-    using enum Element;
-    int dried[2][2]{};
-    for (int hard = 0; hard < 2; ++hard)
-        for (int bolts = 0; bolts < 2; ++bolts)
-            for (u32 seed = 1; seed <= 40; ++seed) {
-                Watched g(hard ? BotLevel::Hard : BotLevel::Easy, seed);
-                const u8 foe = g.add(1, {1, 0});
-                g.run(45);
-                if (bolts) g.again = {Lightning};
-                g.w.actors[0].protect = 0;
-                for (int i = 0; i < 6 * kTickRate && g.w.actors[0].core.alive; ++i) g.w.actors[foe].health = testData().wizard.health, g.w.actors[0].wet = 6, g.run(1);
-                dried[hard][bolts] += put(g, Fire, false);
-            }
-    std::printf("    of 40: Hard %d against lightning, %d otherwise, Easy %d\n", dried[1][1], dried[1][0], dried[0][1]);
-    CHECK(dried[1][1] >= 8 && dried[1][0] == 0 && dried[0][1] < dried[1][1]);
-}
-TEST(bots_raise_a_wall_when_hurt_and_heal_behind_it) {
-    using enum Element;
-    const std::vector<Element> bolts{Lightning}; // hurts steadily. A big rock would be the end of them before the spell they are at is done
-    auto wall = [](Watched& g) { return !g.walls.empty(); };
-    int healed = 0;
-    const int hard = stubborn(BotLevel::Hard, bolts, 40, 0, 10, [&](Watched& g) {
+    int raised = 0, healed = 0, soon = 0;
+    stubborn(BotLevel::Hard, {Lightning}, {.health = 40}, 20, [&](Watched& g) {
         if (g.walls.empty()) return false;
+        ++raised;
         healed += std::any_of(g.onSelf.begin(), g.onSelf.end(), [&](auto& c) { return c.first > g.walls[0].first && c.second.has(Life); });
-        return true;
-    });
-    const int normal = stubborn(BotLevel::Normal, bolts, 40, 0, 10, wall), easy = stubborn(BotLevel::Easy, bolts, 40, 0, 10, wall);
-    const int fine = stubborn(BotLevel::Hard, {}, 100, 0, 6, wall) + stubborn(BotLevel::Easy, {}, 100, 0, 6, wall);
-    int soon = 0;
-    stubborn(BotLevel::Hard, bolts, 40, 0, 20, [&](Watched& g) {
         for (size_t i = 1; i < g.walls.size(); ++i) soon += g.walls[i].first - g.walls[i - 1].first < 7 * kTickRate;
         return true;
     });
-    std::printf("    of 40: Hard %d, %d of them heal afterwards, Normal %d, Easy %d, in good health %d. Too soon after the last one %d\n", hard, healed, normal, easy, fine, soon);
-    CHECK(hard >= 16 && healed * 10 >= hard * 6 && normal >= 3 && normal < hard && easy < normal && fine == 0 && soon == 0);
+    std::printf("    of 40: %d raise one, %d of them heal afterwards. Too soon after the last one %d\n", raised, healed, soon);
+    CHECK(raised >= 16 && healed * 10 >= raised * 6 && soon == 0);
 }
 TEST(bots_do_not_raise_a_wall_where_there_is_cover) {
     int open = 0, covered = 0;
@@ -503,19 +494,6 @@ TEST(bots_take_the_risk_when_the_match_is_nearly_lost) {
         }
     std::printf("    of 40: %d because of the score, %d because of the time\n", score, time);
     CHECK(score >= 36 && time >= 36);
-}
-TEST(bots_do_not_know_of_enemies_on_a_point_that_they_cannot_see) {
-    for (BotLevel l : {BotLevel::Easy, BotLevel::Normal, BotLevel::Hard})
-        for (u32 seed = 1; seed <= 5; ++seed) {
-            Watched a(l, seed), b(l, seed);
-            for (Watched* g : {&a, &b}) {
-                g->w.spawn(0, {{-20, 5}, 0});
-                g->capture({{}, {}, {}});
-                for (int i = 0; i < 3; ++i) g->add(1, (g == &a ? g->arena.points[2] : vec2(17, 14)) + dirFromAngle(2 * kPi * float(i) / 3) * 2.f);
-            }
-            a.run(90), b.run(90);
-            CHECK(sameFor(a.said, b.said) == 90);
-        }
 }
 
 TEST(bots_a_person_takes_over_the_wizard_as_it_is) {

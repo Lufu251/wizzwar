@@ -138,6 +138,21 @@ Ground::Ground(const Arena& a, const json& look) : m_arena(a), m_look(look) {
             m_layers.push_back(l);
         }
     }
+    for (Layer& l : m_layers) measure(l);
+}
+
+void Ground::measure(Layer& l) {
+    if (l.shape == Layer::All) return;
+    vec2 mid = l.box.pos;
+    float radius = l.box.half.x;
+    if (l.shape == Layer::Box) radius = glm::length(l.box.half);
+    if (l.shape == Layer::Ring) radius += l.width;
+    if (l.shape == Layer::Line) {
+        mid = (l.line.front() + l.line.back()) * 0.5f, radius = 0;
+        for (vec2 p : l.line) radius = std::max(radius, glm::length(p - mid) + l.width);
+    }
+    radius += std::max(l.rough, 0.f) + 0.1f; // that far outside its uneven edge begins, and a little further top() darkens what lies next to it
+    for (int i = 0; i < l.copies; ++i) l.reach.push_back({rotate(mid, 2 * kPi * float(i) / float(l.copies)), radius * radius});
 }
 
 Ground::Layer Ground::layer(const json& j) const {
@@ -223,11 +238,13 @@ void Ground::surface(GapFill f, std::vector<Vertex>& v, std::vector<uint32_t>& i
         }
 }
 
-float Ground::distance(const Layer& l, vec2 p) const {
+float Ground::distance(const Layer& l, vec2 p) const { // far away from the shape it is only some large number
     float d = -1e3f;
     if (l.shape != Layer::All) {
         d = 1e3f;
         for (int i = 0; i < l.copies; ++i) {
+            const vec2 off = p - l.reach[size_t(i)].mid;
+            if (glm::dot(off, off) > l.reach[size_t(i)].far2) continue;
             vec2 q = i ? rotate(p, -2 * kPi * float(i) / float(l.copies)) : p;
             float e = 1e3f;
             switch (l.shape) {

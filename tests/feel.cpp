@@ -196,7 +196,7 @@ TEST(walls_never_make_a_wizard_tremble) {
 }
 TEST(casts_pressed_shortly_before_the_end_of_an_action_are_carried_out) {
     const auto& gd = testData();
-    struct { u8 button; float recovery; } first[] = {{BtnCast, gd.lightning.cooldown}, {BtnSelf, gd.self.cooldown}};
+    struct { u8 button; float recovery; } first[] = {{BtnCast, gd.castCooldown}, {BtnSelf, gd.self.cooldown}};
     for (auto [button, recovery] : first)
         for (int early = 1; early <= ticks(recovery) - 2; ++early) {
             Walker x;
@@ -212,36 +212,30 @@ TEST(casts_pressed_shortly_before_the_end_of_an_action_are_carried_out) {
             if (early > ticks(gd.wizard.inputBuffer) + 1) CHECK(c->kind == CastKind::Fail && c->fail == CastFail::TooEarly && x.p.queue.n == 1);
         }
 }
-TEST(buffer_works_through_a_freeze) {
-    Walker x;
-    x.step(0, {20, 0}, {Fire});
-    x.p.freeze = 0.15f;
-    x.step(BtnSelf);
-    auto c = x.next(30);
-    CHECK(c && c->kind == CastKind::Self);
-    Walker early;
-    early.step(0, {20, 0}, {Fire});
-    early.p.freeze = 1;
-    early.step(BtnSelf);
-    CHECK(early.casts.size() == 1 && early.casts[0].kind == CastKind::Fail);
-    CHECK(early.p.queue.n == 1); // the elements stay
-}
-TEST(a_held_cast_button_waits_as_long_as_needed) {
-    Walker x;
-    x.step(0, {20, 0}, {Fire});
-    x.p.freeze = 1;
-    for (int i = 0; i < 50; ++i) {
-        x.step(BtnCast);
-        CHECK(x.casts.empty());
+TEST(casts_wait_for_the_end_of_a_freeze) {
+    struct { float freeze; int held; bool waits; } cases[] = {{0.15f, 1, true}, {1, 1, false}, {1, 50, true}}; // pressed shortly before its end, far too early, and held for as long as it takes
+    for (auto& c : cases) {
+        const u8 button = c.held > 1 ? BtnCast : BtnSelf;
+        Walker x;
+        x.step(0, {20, 0}, {Fire});
+        x.p.freeze = c.freeze;
+        for (int i = 0; i < c.held; ++i) {
+            x.step(button);
+            CHECK(x.casts.empty() == c.waits);
+        }
+        if (!c.waits) {
+            CHECK(x.casts.size() == 1 && x.casts[0].kind == CastKind::Fail && x.p.queue.n == 1); // the elements stay
+            continue;
+        }
+        const auto cast = x.next(30, c.held > 1 ? button : u8(0));
+        CHECK(cast && cast->kind == (c.held > 1 ? CastKind::SustainStart : CastKind::Self));
     }
-    auto c = x.next(30, BtnCast);
-    CHECK(c && c->kind == CastKind::SustainStart);
 }
 TEST(elements_pressed_after_an_early_cast_belong_to_the_next_spell) {
     Walker x;
     x.step(0, {20, 0}, {Lightning});
     x.step(BtnCast);
-    for (int i = 0; i < ticks(testData().lightning.cooldown) - 13; ++i) x.step();
+    for (int i = 0; i < ticks(testData().castCooldown) - 13; ++i) x.step();
     x.step(0, {20, 0}, {Fire});
     x.step(BtnSelf);
     x.step(0, {20, 0}, {Earth, Earth});

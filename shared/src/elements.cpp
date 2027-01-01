@@ -104,7 +104,7 @@ bool putsOut(Element spray, Element what) {
     using enum Element;
     switch (what) {
     case Fire: return spray == Water || spray == Cold;
-    case Water: case Cold: return spray == Fire;
+    case Water: case Cold: case Ice: return spray == Fire;
     case Lightning: return spray == Water;
     case Steam: return spray == Cold;
     default: return false;

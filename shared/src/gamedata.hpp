@@ -22,7 +22,7 @@ struct GameData {
         float extraElementScale, moveSpeedScale, structureScale; // structureScale: damage to walls
     } shards;
     struct { float range, width, maxDuration, damageScale, healScale, structureScale, turnRate, moveSpeedScale; int maxReflections; } beam; // structureScale: damage to walls
-    struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale, cooldown; } lightning;
+    struct { float range, cone, jumpRange; int maxTargets; float jumpFalloff, damageScale; } lightning;
     struct { float range, fireWaterRange, cone, maxDuration, damageScale, turnRate, moveSpeedScale, knockbackPerSecond, putOutTime; } spray; // putOutTime: how long one element needs to end a storm wall or a burning ground
     struct { float radius, damageScale; } area; // a cast on oneself: what bursts around the wizard
     struct { float cooldown; } self;
@@ -30,9 +30,9 @@ struct GameData {
     struct StructureData { float health, duration, radius, halfThickness, damageScale = 0, frailty = 1; }; // radius: of the half circle in front of the caster. frailty: a barrier against beams, a solid wall against everything but Earth
     StructureData barrier, solidWall, stormWall, mine;
     struct { float circleRadius, carriedHalf, sprayFrailty; } barriers; // the circle around oneself, half the length of the flat one that a Bulwark carries, and damage by sprays
-    struct { float radius; } breaking;         // a solid wall with other elements, solidWall.damageScale is the harm it does then
-    struct { int count; float armTime; } mines;
-    struct MineType { float triggerRadius, blastRadius, damageScale, knockback, freeze, fieldRadius, fieldDuration, fieldScale; int bolts; };
+    struct { float radius, healScale; } breaking; // a solid wall with other elements, solidWall.damageScale is the harm it does then. healScale: of every piece
+    struct { int count; float armTime, healScale; } mines; // healScale: of every mine
+    struct MineType { float triggerRadius, blastRadius, damageScale, knockback, fieldRadius, fieldDuration, fieldScale; int bolts; bool freezes; };
     std::array<MineType, kElementCount> mineTypes; // by mineElement()
     int maxFields;
 
@@ -47,7 +47,7 @@ struct GameData {
     float teleportRange;
     struct { float duration, speedScale; } haste;
     struct { float range, radius, duration, interval, fallTime, blastRadius, damageScale; } meteor;
-    struct { float radius, damageScale, freezeDuration; } nova;
+    struct { float radius, damageScale; } nova;
     struct { float range, aimRadius; } swap;
     struct { float range, delay, radius, damageScale; } thunderbolt;
     struct { float range, radius, duration, damageScale; } blizzard;

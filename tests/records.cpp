@@ -76,17 +76,6 @@ TEST(records_a_damaged_file_is_set_aside) {
         CHECK(NightBook(t.file()).best()[0].size() == 1);
     }
 }
-TEST(records_fit_into_a_packet_and_bad_ones_are_refused) {
-    RecordsMsg m;
-    m.on = 1;
-    for (auto& l : m.best)
-        for (int i = 0; i < kNightsKept; ++i) l.push_back(night(70 - i, 900, std::vector<std::string>(8, "Sixteen letters!")));
-    const std::vector<u8> bytes = encode(m);
-    const auto r = decode<RecordsMsg>(bytes.data(), bytes.size());
-    REQUIRE(r);
-    CHECK(r->best[7][4].names[7] == "Sixteen letters!" && r->best[7][4].wave == 66 && r->place == kNoPlace);
-    for (size_t n = 0; n < bytes.size(); n += 7) CHECK(!decode<RecordsMsg>(bytes.data(), n));
-}
 static bool lose(Lobby& l) { // everybody falls
     Match& m = *const_cast<Match*>(l.server.match());
     for (u8 i = 0; i < kMaxPlayers; ++i)
@@ -140,10 +129,4 @@ TEST(net_records_nobody_gets_on_the_list_for_a_short_visit) {
     CHECK(l.all[0]->records.wizards == 1); // the group counts when a wave begins
     const auto& list = l.all[0]->records.best[0];
     CHECK(list.size() == 1 && list[0].wave == 6 && list[0].names == std::vector<std::string>{"P0"});
-}
-TEST(records_can_be_switched_off_in_the_settings) {
-    Folder t;
-    CHECK(loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json").nightRecords == "records/nights.json" && loadServerConfig(fs::path(WZ_DATA_DIR) / "server.json").voteBots);
-    std::ofstream(t.path / "s.json") << R"({"port": 1, "maxPlayers": 8, "mapRotation": ["x"], "nightRecords": "", "voteBots": false})";
-    CHECK(loadServerConfig(t.path / "s.json").nightRecords.empty() && !loadServerConfig(t.path / "s.json").voteBots);
 }

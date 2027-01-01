@@ -10,51 +10,26 @@ static ElementSet queue(std::initializer_list<Element> keys) {
     return q;
 }
 
-TEST(opposites_cancel) {
-    CHECK(queue({Water, Lightning}).empty());
-    CHECK(queue({Lightning, Earth}).empty());
-    CHECK(queue({Life, Arcane}).empty());
-    CHECK(queue({Cold, Fire}).empty());
-    CHECK(queue({Shield, Shield}).empty());
-    CHECK(queue({Fire, Fire, Cold}) == queue({Fire}));
+TEST(elements_cancel_and_merge_in_the_queue) {
+    struct { ElementSet keys, result; } cases[] = {
+        {queue({Water, Lightning}), {}}, {queue({Lightning, Earth}), {}}, {queue({Life, Arcane}), {}}, {queue({Cold, Fire}), {}}, {queue({Shield, Shield}), {}}, {queue({Fire, Fire, Cold}), spell({Fire})}, // opposites
+        {queue({Water, Fire}), spell({Steam})}, {queue({Fire, Water}), spell({Steam})}, {queue({Cold, Water}), spell({Ice})}, {queue({Water, Cold, Water, Cold, Water, Cold}), spell({Ice, Ice, Ice})}};
+    for (auto& c : cases) CHECK(c.keys == c.result);
+    ElementSet q = queue({Fire, Earth, Earth}); // full, but these still work
+    CHECK(!pushElement(q, Arcane) && q.n == 3);
+    CHECK(pushElement(q, Water) && q == spell({Steam, Earth, Earth})); // merges with Fire
+    CHECK(pushElement(q, Lightning) && q == spell({Steam, Earth}));    // cancels one Earth
+    q = {};
+    for (Element e : {Steam, Ice, Element::None}) CHECK(!pushElement(q, e)); // only made of others
 }
-TEST(water_merges_into_steam_and_ice) {
-    CHECK(queue({Water, Fire}) == spell({Steam}));
-    CHECK(queue({Fire, Water}) == spell({Steam}));
-    CHECK(queue({Cold, Water}) == spell({Ice}));
-    CHECK(queue({Water, Cold, Water, Cold, Water, Cold}) == spell({Ice, Ice, Ice}));
-}
-TEST(queue_holds_three_but_still_merges_and_cancels_when_full) {
-    ElementSet q = queue({Fire, Earth, Earth});
-    CHECK(!pushElement(q, Arcane));
-    CHECK(q.n == 3);
-    CHECK(pushElement(q, Water)); // merges with Fire
-    CHECK(q == spell({Steam, Earth, Earth}));
-    CHECK(pushElement(q, Lightning)); // cancels one Earth
-    CHECK(q == spell({Steam, Earth}));
-}
-TEST(merged_elements_cannot_be_queued_directly) {
-    ElementSet q;
-    CHECK(!pushElement(q, Steam));
-    CHECK(!pushElement(q, Ice));
-    CHECK(!pushElement(q, Element::None));
-}
-TEST(forward_form_priority) {
-    CHECK(forwardForm(spell({Fire, Arcane, Shield})) == Form::Barrier);
-    CHECK(forwardForm(spell({Fire, Arcane, Earth})) == Form::Projectile);
-    CHECK(forwardForm(spell({Ice, Life})) == Form::Projectile);
-    CHECK(forwardForm(spell({Lightning, Arcane})) == Form::Beam);
-    CHECK(forwardForm(spell({Life, Fire})) == Form::Beam);
-    CHECK(forwardForm(spell({Lightning, Fire})) == Form::Lightning);
-    for (Element e : {Water, Fire, Cold, Steam}) CHECK(forwardForm(spell({e})) == Form::Spray);
-    CHECK(forwardForm({}) == Form::None);
-}
-TEST(shield_structures) {
-    CHECK(shieldStructure(spell({Shield})) == StructureKind::Barrier);
-    CHECK(shieldStructure(spell({Shield, Earth, Fire})) == StructureKind::SolidWall);
-    CHECK(shieldStructure(spell({Ice, Shield})) == StructureKind::SolidWall);
-    CHECK(shieldStructure(spell({Shield, Arcane})) == StructureKind::Mine);
-    CHECK(shieldStructure(spell({Shield, Fire})) == StructureKind::StormWall);
+TEST(the_strongest_element_decides_the_form) {
+    std::pair<ElementSet, Form> forms[] = {
+        {spell({Fire, Arcane, Shield}), Form::Barrier}, {spell({Fire, Arcane, Earth}), Form::Projectile}, {spell({Ice, Life}), Form::Projectile}, {spell({Lightning, Arcane}), Form::Beam}, {spell({Life, Fire}), Form::Beam},
+        {spell({Lightning, Fire}), Form::Lightning}, {spell({Water}), Form::Spray}, {spell({Fire}), Form::Spray}, {spell({Cold}), Form::Spray}, {spell({Steam}), Form::Spray}, {{}, Form::None}};
+    for (auto& [s, form] : forms) CHECK(forwardForm(s) == form);
+    std::pair<ElementSet, StructureKind> shields[] = {
+        {spell({Shield}), StructureKind::Barrier}, {spell({Shield, Earth, Fire}), StructureKind::SolidWall}, {spell({Ice, Shield}), StructureKind::SolidWall}, {spell({Shield, Arcane}), StructureKind::Mine}, {spell({Shield, Fire}), StructureKind::StormWall}};
+    for (auto& [s, kind] : shields) CHECK(shieldStructure(s) == kind);
 }
 TEST(magicks_ignore_order) {
     const GameData& gd = testData();
@@ -108,18 +83,4 @@ TEST(bad_balance_data_is_rejected_with_a_useful_message) {
     a["magicks"]["slots"] = 0;
     CHECK(message(a).find("slots") != std::string::npos);
     CHECK(!message(json::array()).empty());
-}
-TEST(maps_load_and_are_fair) {
-    for (const char* id : {"sunken_courtyard", "pumpkin_hollow"}) {
-        Arena a = loadMap(id);
-        CHECK(a.obstacles.size() > 10);
-        // Every spawn has a matching one on the other side
-        for (const Spawn& s : a.teamSpawns[0])
-            CHECK(std::any_of(a.teamSpawns[1].begin(), a.teamSpawns[1].end(), [&](const Spawn& t) { return glm::length(t.pos + s.pos) < 0.01f; }));
-        // and enemies cannot shoot straight at each other's spawn points
-        for (const Spawn& s : a.teamSpawns[0])
-            for (const Spawn& t : a.teamSpawns[1]) CHECK(glm::length(s.pos - t.pos) > 25);
-        for (size_t i = 0; i < a.ffaSpawns.size(); ++i)
-            for (size_t k = 0; k < i; ++k) CHECK(glm::length(a.ffaSpawns[i].pos - a.ffaSpawns[k].pos) > 8);
-    }
 }

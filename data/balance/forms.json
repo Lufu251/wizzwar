@@ -1,6 +1,6 @@
 {
   // How each cast form behaves. Distances in world units (a wizard is about 1.2 wide), times in seconds.
-  "castCooldown": 0.6,         // pause after a cast before the next one. Lightning, area and self casts have their own
+  "castCooldown": 0.6,         // pause after a cast before the next one, the same for every element. Only casts on oneself have their own
 
   // Earth: one heavy rock. Values go from "min" (tap) to "max" (fully charged).
   "rock": {
@@ -20,17 +20,19 @@
              "structureScale": 1.3,   // damage to walls
              "turnRate": 2.4, "moveSpeedScale": 0.5,
              "maxReflections": 3 },   // off pure Shield barriers; "range" is the length of the whole path
-  "lightning": { "range": 10, "coneDegrees": 34, "jumpRange": 5.5, "maxTargets": 4, "jumpFalloff": 0.75, "damageScale": 1.0,
-                 "cooldown": 1.2 },  // it always hits at once, so it needs a longer pause
+  "lightning": { "range": 10, "coneDegrees": 34, "jumpRange": 5.5, "maxTargets": 3, "jumpFalloff": 0.75,
+                 "damageScale": 0.55 },   // little, because it always hits at once and has no longer pause than the others
   "spray": { "range": 6.5, "fireWaterRange": 8.0,   // the longer one is for sprays with Fire, Water or Steam
              "coneDegrees": 26, "maxDuration": 3.0, "damageScale": 1.6, "turnRate": 5.0, "moveSpeedScale": 0.6,
              "knockbackPerSecond": 3.2,
-             // Sprays set off mines, except one's own, and put out what others have left: Water and Cold end Fire, Fire ends Water and Cold,
-             // Water ends Lightning, Cold ends Steam. That goes for storm walls and dangerous ground, whoever made them. Rain counts as Water.
+             // Sprays set off mines and put out what is left standing, whoever made it, oneself too: Water and Cold end Fire, Fire ends Water, Cold and Ice,
+             // Water ends Lightning, Cold ends Steam. Storm walls and dangerous ground are gone then, solid walls with such an element break.
+             // Stone falls to any Water at once. Rain counts as Water.
              "putOutTime": 0.5 },   // seconds with one such element, less with more of them
 
-  // Life heals by the "heal" of elements.json, once: the same for the caster, friends and enemies, whether by a cast on oneself, a mine,
-  // a wall that bursts, a rock or all shards together, and as much at the rim as in the middle. Only beams have a scale of their own, above.
+  // Life heals by the "heal" of elements.json, once: the same for the caster, friends and enemies, whether by a cast on oneself,
+  // a rock or all shards together, and as much at the rim as in the middle. Beams have a scale of their own, above, and so do every mine
+  // and every piece of a wall that bursts, below, because there are several of them.
 
   // Middle mouse: one burst around the wizard ("area"), which never harms the caster. Life heals only the caster, Water and Cold put out
   // their fire, and Fire dries and warms them. Plain Shield raises a barrier all around, Shield with another element is a ward: half of its damage with one of it
@@ -50,14 +52,17 @@
                   "beamScale": 0.3,          // damage by beams: it is made to send them back
                   "sprayScale": 0.6 },       // and by sprays: the strongest one gets through in the end
   // Other elements in a solid wall do nothing while it stands. When it breaks or its time is up they burst out, over its owner too.
-  // Everybody close to it is struck once, however many pieces break at the same moment
+  // Every piece bursts for itself, like a mine: whoever is close to all five is harmed and healed five times.
+  // "breakRadius" reaches from one end of the half circle to whoever stands anywhere inside of it
   "solidWall":  { "health": 110, "duration": 11, "radius": 2.6, "halfThickness": 0.4,
-                  "breakRadius": 2.5, "breakDamageScale": 1.4,
-                  "otherDamage": 2.5 },   // everything but Earth harms it this many times as much: only rocks are as hard as the wall. Water, Cold and Ice do nothing to a wall of Ice
+                  "breakRadius": 3.5, "breakDamageScale": 1.4,
+                  "breakHealScale": 0.5,  // share of Life in every piece
+                  "otherDamage": 2.5 },   // everything but Earth harms it this many times as much: only rocks are as hard as the wall. Water, Cold and Ice do nothing to a wall of plain Ice
   "stormWall":  { "health": 1,   "duration": 6,  "radius": 2.8, "halfThickness": 0.55,
                   "damageScale": 1.4 },
   "mines":      { "health": 1,   "duration": 18, "radius": 2.9, "count": 5,
     "armTime": 0.7,   // seconds until a mine is sharp, the same for all of them
+    "healScale": 0.5, // share of Life in every mine. Whoever comes close sets it off, in full health too
     // What a mine does depends on the element next to Arcane or Life. "arcane" and "life" are the mines without another one.
     // triggerRadius: how close someone has to come, knockback: share of the push of its elements,
     // field: what stays on the ground, with its damage per second as a share of the element's damage
@@ -69,8 +74,7 @@
       "steam":     { "triggerRadius": 0.95, "blastRadius": 2.0, "damageScale": 0.4, "knockback": 0,
                      "fieldRadius": 2.6, "fieldDuration": 6.0, "fieldDamageScale": 0.5 },
       "water":     { "triggerRadius": 0.95, "blastRadius": 3.2, "damageScale": 0.6, "knockback": 2.2 },
-      "cold":      { "triggerRadius": 0.95, "blastRadius": 1.9, "damageScale": 0.6, "knockback": 0,
-                     "freeze": 1.8 },   // seconds, even if the victim is not Wet
+      "cold":      { "triggerRadius": 0.95, "blastRadius": 1.9, "damageScale": 0.6, "knockback": 0 },   // freezes, even if the victim is not Wet
       "lightning": { "triggerRadius": 2.0,  "blastRadius": 5.0, "damageScale": 0.4, "knockback": 0,
                      "bolts": 3 }       // strikes this many wizards up to blastRadius away, its owner too
     } },

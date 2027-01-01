@@ -341,7 +341,7 @@ void Bot::attacks(const Scene& c, Plan& best) {
     // One that would hurt themselves when a spray sets it off
     const bool mined = std::any_of(c.s.things.begin(), c.s.things.end(), [&](const Sight::Thing& w) {
         const vec2 to = w.box.pos - c.pos;
-        return w.kind == StructureKind::Mine && w.owner != c.self && mineElement(w.spell) != Life && glm::length(to) < gd.mineType(w.spell).blastRadius + gd.wizard.radius && std::abs(wrapAngle(angleOf(to) - angleOf(dir))) < gd.spray.cone / 2 + 0.15f;
+        return w.kind == StructureKind::Mine && mineElement(w.spell) != Life && glm::length(to) < gd.mineType(w.spell).blastRadius + gd.wizard.radius && std::abs(wrapAngle(angleOf(to) - angleOf(dir))) < gd.spray.cone / 2 + 0.15f;
     });
     auto after = [&](const ElementSet& s, float frost) { // what stays on them is worth something too. frost: how much of it this brings
         float v = 0;
@@ -407,7 +407,6 @@ void Bot::attacks(const Scene& c, Plan& best) {
             if (far > gd.lightning.range) continue;
             p.hold = 0.04f;
             amount = harm(c, m.spell, t, clever, gd.lightning.damageScale);
-            time = gd.lightning.cooldown;
             break;
         case Form::Spray:
             if (mirror || mined || far > gd.sprayRange(m.spell) - 0.5f) continue;
@@ -450,7 +449,11 @@ void Bot::magicks(const Scene& c, Plan& best) {
         case Magick::Thunderbolt: if (far < gd.thunderbolt.range && far > gd.thunderbolt.radius + 1.5f) amount = (t.wet ? 45.f : 30.f) * (t.frozen ? 1.6f : 1.f) * around(at, gd.thunderbolt.radius); break;
         case Magick::Blizzard: if (far < gd.blizzard.range && far > gd.blizzard.radius + 1) amount = 18 * around(at, gd.blizzard.radius) + (t.wet ? 20.f : 0.f); break;
         case Magick::Vortex: if (far < gd.vortex.range && far > gd.vortex.blastRadius + 2) amount = 20 * around(at, gd.vortex.radius); break;
-        case Magick::FrostNova: amount = 34 * around(c.pos, gd.nova.radius); break;
+        case Magick::FrostNova: // freezes only the wet
+            for (u8 k = 0; k < kMaxActors; ++k)
+                if (const Sight::Wizard& o = m_known[k].w; hostile(c, k) && inSight(c, k) && !o.safe && glm::length(guess(c, k, 0.4f) - c.pos) < gd.nova.radius)
+                    amount += o.wet && !o.frozen && gd.wardShare(o.resist, Cold) <= 0 ? 17 + kFreezeWorth : 17.f;
+            break;
         case Magick::Earthquake: amount = (gapBehind(c.w.arena, at, (at - c.pos) / std::max(far, 0.1f), 3.5f) ? 45.f : 16.f) * around(c.pos, gd.earthquake.radius - 1); break;
         case Magick::Sanctuary: if (c.me.health < 55) amount = 45; break;
         case Magick::Haste: if (far > 11) amount = 14; break;

@@ -78,7 +78,7 @@ static const char* tipFor(const SpellName& s, bool frozen, bool wet) {
     if (s.way == Way::Magick)
         switch (s.magick) {
         case Magick::MeteorStorm: return "The rocks fall inside the circle on the ground only. Run out of it at once.";
-        case Magick::FrostNova: return "It reaches everyone close to the caster. {shield} {cold} on yourself keeps you from freezing.";
+        case Magick::FrostNova: return "It only freezes the wet, close to the caster. Dry yourself with {fire}, or put {shield} {cold} on yourself.";
         case Magick::Thunderbolt: return "It strikes a moment after it is cast. Leave the mark on the ground, and dry yourself with {fire}.";
         case Magick::Blizzard: return "It freezes whoever is wet and stays in it. Leave the storm, or use {shield} {cold} on yourself.";
         case Magick::Vortex: return "It pulls you in and bursts at the end. Walk outwards as soon as it appears.";
@@ -89,7 +89,7 @@ static const char* tipFor(const SpellName& s, bool frozen, bool wet) {
         const StructureKind k = shieldStructure(s.elems);
         if (k == StructureKind::Mine) return "Mines lie on the ground. Walk around them, or set them off with a spray, or a spell cast around you: {self}.";
         if (k == StructureKind::StormWall) return "Storm walls hurt whoever stands in them. Go around, or put them out: {water} ends Fire and Lightning, {fire} ends Cold and Water.";
-        return "Walls with other elements burst when they break or their time is up. Do not stand close to them.";
+        return "Every piece of a wall with other elements bursts when it breaks or its time is up. Do not stand close to them.";
     }
     if (frozen) return "A frozen wizard is an easy target. When ice grows on you, {fire} on yourself stops it.";
     if (s.way == Way::Self) return "Bursts reach only a few steps. Keep your distance, and hit from further away.";

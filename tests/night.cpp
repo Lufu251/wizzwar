@@ -201,29 +201,54 @@ TEST(night_nobody_casts_without_a_warning) {
         CHECK(casts >= 5);
     }
 }
-TEST(night_throwers_miss_whoever_steps_aside_or_stays_close) {
-    float lost[3];
-    for (int how = 0; how < 3; ++how) { // stands far away, steps aside when the rock is almost ready, stays close
-        Fight x(field());
-        const u8 id = x.add(Foe::Thrower, {10, 0});
-        int walks = 0;
-        float side = 1;
-        x.play = [&, how](Fight& f) {
-            const Actor& t = f.w.actors[id];
-            if (how == 1 && walks == 0 && t.core.cast == CastState::Charging && t.core.castTime > testData().rock.chargeTime - 0.32f) walks = 40, side = -side; // two thirds of a second
-            if (walks > 0) {
-                --walks;
-                const vec2 d = glm::normalize(t.core.pos - f.pos());
-                return f.walk(f.pos() + vec2(-d.y, d.x) * 5.f * side);
-            }
-            if (how == 2 && glm::length(t.core.pos - f.pos()) > 2) return f.walk(t.core.pos);
-            return f.idle();
+TEST(night_every_attack_can_be_avoided) {
+    // What each of them takes from somebody who only stands there or runs on, and at most which share of that from somebody who reacts to it
+    using Play = std::function<InputCmd(Fight&, u8)>;
+    const Play stand = [](Fight& f, u8) { return f.idle(); };
+    auto away = [](Fight& f, u8 id) { const vec2 d = f.pos() - f.w.actors[id].core.pos; return d / std::max(0.1f, glm::length(d)); };
+    auto around = [](int turn) { // always at the same distance, and back again every "turn" ticks
+        return [turn, dir = 1.f](Fight& f, u8) mutable {
+            if (turn && f.w.tick % u32(turn) == 0) dir = -dir;
+            return f.walk(dirFromAngle(angleOf(f.pos()) + 0.25f * dir) * 9.f);
         };
-        x.run(40);
-        lost[how] = x.lost;
+    };
+    const Play aside = [walks = 0, side = 1.f, away](Fight& f, u8 id) mutable { // when the rock is almost ready, for two thirds of a second
+        const PlayerCore& t = f.w.actors[id].core;
+        if (walks == 0 && t.cast == CastState::Charging && t.castTime > testData().rock.chargeTime - 0.32f) walks = 40, side = -side;
+        if (walks == 0) return f.idle();
+        --walks;
+        const vec2 d = -away(f, id);
+        return f.walk(f.pos() + vec2(-d.y, d.x) * 5.f * side);
+    };
+    const Play close = [](Fight& f, u8 id) { const vec2 t = f.w.actors[id].core.pos; return glm::length(t - f.pos()) > 2 ? f.walk(t) : f.idle(); };
+    const Play leave = [away](Fight& f, u8 id) { return f.w.actors[id].state & FoeBursting ? f.walk(f.pos() + away(f, id) * 5.f) : f.idle(); };
+    struct { const char* name; Foe foe; vec2 at, me; bool fixed; float seconds; Play naive; float least; std::vector<std::tuple<const char*, Play, float>> better; } cases[] = {
+        {"a Thrower against somebody who stands", Foe::Thrower, {10, 0}, {0, 0}, false, 40, stand, 150, {{"stepping aside", aside, 0.35f}, {"staying close", close, 0.6f}}},
+        {"a Thrower against somebody who runs on", Foe::Thrower, {0, 0}, {9, 0}, true, 60, around(0), 250, {{"in a zigzag", around(22), 0.7f}}},
+        {"a Rusher against somebody who waits", Foe::Rusher, {12, 0}, {0, 0}, false, 30, stand, 80, {{"walking away", leave, 0.25f}}},
+    };
+    for (auto& c : cases) {
+        auto lost = [&](Play play) {
+            Fight x(field(), c.me);
+            const u8 id = x.add(c.foe, c.at);
+            x.play = [&, id](Fight& f) { return play(f, id); };
+            for (int i = 0; i < int(c.seconds * kTickRate); ++i) {
+                x.step();
+                if (c.fixed) x.w.actors[id].core.pos = c.at;
+            }
+            CHECK(x.w.actors[id].core.alive);
+            return x.lost;
+        };
+        const float all = lost(c.naive);
+        std::printf("    %.0f s with %s: %.0f", double(c.seconds), c.name, double(all));
+        CHECK(all > c.least);
+        for (auto& [name, play, share] : c.better) {
+            const float less = lost(play);
+            std::printf(", %s %.0f", name, double(less));
+            CHECK(less < all * share);
+        }
+        std::printf("\n");
     }
-    std::printf("    40 s with a Thrower: %.0f standing, %.0f stepping aside, %.0f close\n", lost[0], lost[1], lost[2]);
-    CHECK(lost[0] > 150 && lost[1] < lost[0] * 0.35f && lost[2] < lost[0] * 0.6f);
 }
 TEST(night_frostbinders_freeze_the_wet_and_fire_prevents_it) {
     int frozen[3];
@@ -629,43 +654,6 @@ TEST(night_menders_heal_the_others_until_something_stops_the_beam) {
     }
     std::printf("    healed in 6 s: %.0f, behind a wall %.0f\n", healed[0], healed[1]);
     CHECK(healed[0] > 25);
-}
-TEST(night_rushers_burst_next_to_whoever_waits_and_miss_whoever_walks_away) {
-    float lost[2];
-    for (bool away : {false, true}) {
-        Fight x(field());
-        const u8 id = x.add(Foe::Rusher, {12, 0});
-        x.play = [&, away](Fight& f) {
-            const Actor& r = f.w.actors[id];
-            if (!away || !(r.state & FoeBursting)) return f.idle();
-            const vec2 d = f.pos() - r.core.pos;
-            return f.walk(f.pos() + d / std::max(0.1f, glm::length(d)) * 5.f);
-        };
-        x.run(30);
-        lost[away] = x.lost;
-        CHECK(x.w.actors[id].core.alive);
-    }
-    std::printf("    30 s with a Rusher: %.0f waiting, %.0f walking away\n", lost[0], lost[1]);
-    CHECK(lost[0] > 80 && lost[1] < lost[0] * 0.25f);
-}
-TEST(night_throwers_lead_whoever_keeps_running_but_not_whoever_zigzags) {
-    float lost[2];
-    for (bool zigzag : {false, true}) {
-        Fight x(field(), {9, 0});
-        x.add(Foe::Thrower, {0, 0});
-        float dir = 1;
-        x.play = [&, zigzag](Fight& f) { // around it, always at the same distance
-            if (zigzag && f.w.tick % 22 == 0) dir = -dir;
-            return f.walk(dirFromAngle(angleOf(f.pos()) + 0.25f * dir) * 9.f);
-        };
-        for (int i = 0; i < 60 * kTickRate; ++i) {
-            x.step();
-            x.w.actors[kMaxPlayers].core.pos = {0, 0};
-        }
-        lost[zigzag] = x.lost;
-    }
-    std::printf("    60 s with a Thrower: %.0f running, %.0f in a zigzag\n", lost[0], lost[1]);
-    CHECK(lost[0] > 250 && lost[1] < lost[0] * 0.7f);
 }
 TEST(night_the_lich_answers_what_the_wizards_do) {
     auto casts = [](std::vector<vec2> at, float seconds, float share, bool beam, const std::function<void(Fight&, u8)>& prepare = {}) { // what it casts in that time

@@ -57,8 +57,11 @@ private:
         enum { Anywhere, Walls, Water, Gaps, Edge } near_ = Anywhere;
         float within = 1;
         int copies = 1;
+        struct Reach { vec2 mid; float far2; }; // beyond this distance, squared, a copy makes no difference
+        std::vector<Reach> reach;               // one for each copy of the shape
     };
     Layer layer(const nlohmann::json& j) const;
+    static void measure(Layer& l); // fills in "reach"
     float distance(const Layer& l, vec2 p) const; // negative inside
     const Layer& top(vec2 p, float& edge) const;
     glm::vec3 color(const Layer& l, vec2 p) const;

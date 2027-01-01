@@ -228,11 +228,11 @@ private:
     void rememberHit(u8 victim, u8 attacker);
     void forget(u8 id); // everything of this wizard that is still around
     void damageStructure(Structure& s, float amount);
-    void damageStructure(Structure& s, const Payload& p, float scale); // stone withstands stone better than anything else
+    void damageStructure(Structure& s, const Payload& p, float scale); // stone withstands stone better than anything else, and Water not at all
     void removeDeadStructures();
     void explodeMine(const Structure& s);
     void burstWalls(const std::vector<Structure>& pieces); // that broke at the same moment
-    void freeze(u8 id, u8 attacker, float duration);
+    void freeze(u8 id, u8 attacker);
     void countHit(u8 victim, u8 attacker);
     float might(u8 victim, u8 attacker) const { return victim < kMaxPlayers && attacker < kMaxActors && actors[attacker].foe != Foe::None ? actors[attacker].power.damage : 1.f; } // among themselves they stay as they are
     bool friends(u8 a, u8 b) const { return a == b || (teams && a < kMaxActors && b < kMaxActors && actors[a].team == actors[b].team); }
@@ -242,6 +242,7 @@ private:
     // First thing in the way of a ray: arena, solid wall (returned in wall).
     float blockDistance(vec2 from, vec2 dir, float range, int* wall) const; // for sprays: walls and barriers
     void putOut(Structure& s, const ElementSet& spray);
+    void weaken(Structure& s, const ElementSet& spray);
     bool canReach(vec2 a, vec2 b) const;
 
     std::mt19937 m_rng;

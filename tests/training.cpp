@@ -389,26 +389,6 @@ TEST(training_reset_and_options) {
     for (int i = 0; i < 60 * 4; ++i) m.tick();
     CHECK(me.core.alive && me.core.noCooldowns); // stays off after a respawn
 }
-TEST(training_messages_are_checked) {
-    TrainingMsg t;
-    t.dummies = 8;
-    t.mode = DummyMode::Barrier;
-    t.spell = DummySpell::Lightning;
-    t.comeBack = 0;
-    auto good = encode(t);
-    REQUIRE(decode<TrainingMsg>(good.data(), good.size()));
-    CHECK(decode<TrainingMsg>(good.data(), good.size())->mode == DummyMode::Barrier);
-    CHECK(decode<TrainingMsg>(good.data(), good.size())->spell == DummySpell::Lightning && !decode<TrainingMsg>(good.data(), good.size())->comeBack);
-    for (size_t cut = 0; cut < good.size(); ++cut) CHECK(!decode<TrainingMsg>(good.data(), cut));
-    for (size_t i = 1; i < good.size(); ++i) { // every value has a limit
-        auto bad = good;
-        bad[i] = 9;
-        CHECK(!decode<TrainingMsg>(bad.data(), bad.size()));
-    }
-    good.push_back(0);
-    CHECK(!decode<TrainingMsg>(good.data(), good.size()));
-    CHECK(u8(Msg::Hello) == 0 && u8(Msg::Reject) == 6); // other versions rely on these two
-}
 
 // ---------------------------------------------------------------- dummies that fight
 

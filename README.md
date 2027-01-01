@@ -33,7 +33,7 @@ There is no spell list to pick from. You press up to three elements, and what yo
 <tr>
 <td width="33%" valign="top"><img src="docs/images/barrier.webp" alt="A barrier stops a spray of fire, and a rock flies back through it" width="100%"><br><b>Hide behind a barrier</b><br>It stops sprays and sends beams back. Your own rocks fly right through.<br><code>E, then D D</code></td>
 <td width="33%" valign="top"><img src="docs/images/beam.webp" alt="A beam bounces off a barrier" width="100%"><br><b>Bounce a beam</b><br>Barriers are mirrors. Aim around the corner, or straight back at whoever is frying you.<br><code>S S A</code></td>
-<td width="33%" valign="top"><img src="docs/images/douse.webp" alt="Water puts out a wall of fire" width="100%"><br><b>Put out the fire</b><br>Water ends flames, Fire ends ice and water. A storm wall is only as good as what comes at it.<br><code>Q Q</code></td>
+<td width="33%" valign="top"><img src="docs/images/douse.webp" alt="Water puts out a wall of fire" width="100%"><br><b>Put out the fire</b><br>Water ends flames and washes stone away, Fire ends ice and water. A wall is only as good as what comes at it.<br><code>Q Q</code></td>
 </tr>
 <tr>
 <td width="33%" valign="top"><img src="docs/images/mines.webp" alt="A wizard runs into burning mines" width="100%"><br><b>Leave a surprise</b><br>Mines, with whatever you like in them. Do not forget where you put them.<br><code>E S F</code></td>
@@ -50,15 +50,15 @@ There is no spell list to pick from. You press up to three elements, and what yo
 
 Every mix can be cast **forward** or **on yourself**, where it bursts all around you. Barriers, walls and mines stand in a half circle towards your cursor. Water and Fire make Steam, Water and Cold make Ice, and some elements cancel each other out.
 
-Magic takes no sides. Your own mines and storms hurt you just like everybody else, and so does a wall with other elements when it breaks. Life mines heal whoever finds them first. Only what you cast forward or on yourself spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
+Magic takes no sides. Your own mines and storms hurt you just like everybody else, and so does a wall with other elements when it breaks. Life mines heal whoever finds them first, and whatever sprays or bursts next to a mine sets it off, your own too. Only what you cast forward or on yourself spares you, until a barrier sends the beam back, or a rock with other elements bursts at your feet.
 
-Life heals you, friends and enemies by the same amount, whichever spell it is in. Only a cast on yourself is for you alone, and a Sanctuary for your side.
+Life heals you, friends and enemies by the same amount. Every mine and every piece of a wall has half of it. Only a cast on yourself is for you alone, and a Sanctuary for your side.
 
 Some more tricks:
 
 - **Do not freeze.** If ice grows on you, get away or dry yourself with Fire. Without more Cold it is gone after two seconds.
 - **Shield yourself.** A plain Shield on yourself is a full circle. With another element it takes away half of the damage of that element, and the same element twice takes away 90 %.
-- **Hide something.** Shield with Arcane lays mines. The sprays of others set them off from a distance. Add Fire, Cold, Water, Lightning or Steam for a different surprise. You have one set of mines and one set of walls: a new one replaces the old one.
+- **Hide something.** Shield with Arcane lays mines. Any spray sets them off from a distance, yours too. Add Fire, Cold, Water, Lightning or Steam for a different surprise. You have one set of mines and one set of walls: a new one replaces the old one.
 
 ## Pick your magicks
 
@@ -74,7 +74,7 @@ Some mixes are also **magicks**, cast with `Space`. There are twelve, and you ta
 | **Blizzard** `R R D` | chills, and freezes the wet if they stay in it |
 | **Rain** `Q Q S` | makes everyone in it wet |
 | **Vortex** `S S S` | pulls everyone together, then bursts |
-| **Frost Nova** `R R S` | freezes everyone around you |
+| **Frost Nova** `R R S` | freezes the wet around you, and chills everyone else |
 | **Earthquake** `D D S` | throws everyone far away and breaks all walls |
 | **Sanctuary** `W W E` | heals your side, and nothing can throw or freeze them there |
 | **Nullify** `S S E` | ends all walls, mines, storms and effects around you |

@@ -679,7 +679,7 @@ struct Audio::Impl {
     vec2 listener{0};
     float duck = 0, duckRate = 1; // 0 = normal, 1 = loops silent
     Music music{std::random_device{}()};
-    std::thread preparing;
+    std::thread making, preparing; // the bank, and the notes of the music
     std::atomic<float> musicVolume{0}; // with the master volume
     std::array<float, kBlock * 2> score{};
     float musicGain = 0; // what was heard last
@@ -755,10 +755,15 @@ struct Audio::Impl {
 };
 
 Audio::Audio() : m(std::make_unique<Impl>()) {
-    parallel(m->bank.size(), [&](size_t i) {
-        g_rng.seed(uint32_t(1234 + i)); // each sound comes out the same, whichever thread makes it
-        m->bank[i] = synth(Sound(i));
+    m->making = std::thread([&bank = m->bank] {
+        parallel(bank.size(), [&](size_t i) {
+            g_rng.seed(uint32_t(1234 + i)); // each sound comes out the same, whichever thread makes it
+            bank[i] = synth(Sound(i));
+        });
     });
+}
+void Audio::start() {
+    if (m->making.joinable()) m->making.join();
     ma_device_config c = ma_device_config_init(ma_device_type_playback);
     c.playback.format = ma_format_f32;
     c.playback.channels = 2;
@@ -774,7 +779,8 @@ Audio::Audio() : m(std::make_unique<Impl>()) {
 }
 Audio::~Audio() {
     if (m->running) ma_device_uninit(&m->device);
-    if (m->preparing.joinable()) m->preparing.join();
+    for (std::thread* t : {&m->making, &m->preparing})
+        if (t->joinable()) t->join();
 }
 void Audio::setVolumes(float master, float effects, float ui, float music) {
     m->musicVolume = master * music * kMusicLevel;

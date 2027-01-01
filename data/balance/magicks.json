@@ -25,7 +25,8 @@
                     "blastRadius": 2.4, "damageScale": 0.6 },
 
   // ---- around the caster
-  "frostNova":    { "elements": ["cold", "cold", "arcane"],              "cooldown": 16, "radius": 6.0, "damageScale": 0.7, "freezeDuration": 1.8 },
+  // Freezes whoever is Wet at once, for as long as everything else that freezes (statuses.json). The dry are only chilled
+  "frostNova":    { "elements": ["cold", "cold", "arcane"],              "cooldown": 16, "radius": 4.0, "damageScale": 0.7 },
   // Runs through the ground: no wall protects from it, and all walls and barriers it reaches break. Everyone is thrown equally far
   "earthquake":   { "elements": ["earth", "earth", "arcane"],            "cooldown": 18, "radius": 8.5, "damageScale": 0.3, "knockback": 0.75 },
   // Heals its caster and their friends inside. Nothing can throw, freeze, chill or burn them there. Healing per second
